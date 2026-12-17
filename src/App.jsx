@@ -449,6 +449,12 @@ export function App() {
             <ShieldAlert className="w-4 h-4" />
             SOS EMERGENCY CALL
           </button>
+          <a
+            href="./customer/"
+            className="block text-center py-1.5 text-xs font-bold text-green-700 hover:text-green-800"
+          >
+            Open Customer Website →
+          </a>
           <button
             type="button"
             onClick={() => {
