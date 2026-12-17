@@ -317,7 +317,8 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
   })
 
   const [vehicle, setVehicle] = useState({
-    type: initialVehicle.type || 'Mini Ambulance',
+    name: initialVehicle.name || 'Maruti Suzuki Eeco',
+    type: initialVehicle.type || 'Maruti Suzuki Eeco',
     brand: initialVehicle.brand || 'Maruti Suzuki',
     model: initialVehicle.model || 'Eeco Ambulance',
     number: initialVehicle.number || 'UP32 AB 1234',
@@ -523,24 +524,15 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
 
             <div className="space-y-3">
               <div>
-                <label className="text-[11px] font-semibold text-slate-500 ml-1">Ambulance Type *</label>
+                <label className="text-[11px] font-semibold text-slate-500 ml-1">Vehicle Name (Gadi Name) *</label>
                 <div className="mt-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-white">
                   <Car className="w-4 h-4 text-slate-500" />
-                  <select
-                    value={vehicle.type}
-                    onChange={(e) => setVehicle({ ...vehicle, type: e.target.value })}
+                  <input
+                    value={vehicle.name}
+                    onChange={(e) => setVehicle({ ...vehicle, name: e.target.value, type: e.target.value })}
+                    placeholder="e.g. Maruti Suzuki Eeco, Force Traveller"
                     className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
-                  >
-                    <option>Micro Category Ambulance</option>
-                    <option>Mini Category Ambulance</option>
-                    <option>Mini Non AC</option>
-                    <option>Big Ambulance (Traveller)</option>
-                    <option>ICU Ambulance</option>
-                    <option>Dead Body Van</option>
-                    <option>Swargarath (स्वर्गरथ)</option>
-                    <option>Outstation Booking</option>
-                    <option>Local Rental</option>
-                  </select>
+                  />
                 </div>
               </div>
 

@@ -296,7 +296,8 @@ export const INITIAL_STATE = {
     status: 'Verified',
   },
   vehicle: {
-    type: 'Mini Category Ambulance',
+    name: 'Maruti Suzuki Eeco',
+    type: 'Maruti Suzuki Eeco',
     brand: 'Maruti Suzuki',
     model: 'Eeco Ambulance',
     number: 'UP32 AB 1234',

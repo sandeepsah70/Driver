@@ -298,8 +298,8 @@ export function ProfileScreen({ state, onNavigate, onUpdateDriver, onLogout, onC
             <span className="font-bold text-slate-800">{state.vehicle.number}</span>
           </div>
           <div className="bg-slate-50 rounded-xl p-2.5">
-            <span className="text-slate-400 block">Vehicle Type</span>
-            <span className="font-bold text-slate-800">{state.vehicle.type}</span>
+            <span className="text-slate-400 block">Vehicle Name</span>
+            <span className="font-bold text-slate-800">{state.vehicle.name || state.vehicle.type}</span>
           </div>
           <div className="bg-slate-50 rounded-xl p-2.5">
             <span className="text-slate-400 block">Package</span>
@@ -445,25 +445,28 @@ export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) 
 
         {editing ? (
           <div className="space-y-2.5">
-            <input
-              value={veh.number}
-              onChange={(e) => setVeh({ ...veh, number: e.target.value.toUpperCase() })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold uppercase"
-              placeholder="Vehicle Number"
-            />
-            <select
-              value={veh.type}
-              onChange={(e) => setVeh({ ...veh, type: e.target.value })}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium"
-            >
-              <option>Micro Category Ambulance</option>
-              <option>Mini Category Ambulance</option>
-              <option>Mini Non AC</option>
-              <option>Big Ambulance (Traveller)</option>
-              <option>ICU Ambulance</option>
-              <option>Dead Body Van</option>
-              <option>Swargarath (स्वर्गरथ)</option>
-            </select>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                Vehicle Number
+              </label>
+              <input
+                value={veh.number}
+                onChange={(e) => setVeh({ ...veh, number: e.target.value.toUpperCase() })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold uppercase"
+                placeholder="Vehicle Number"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                Vehicle Name (Gadi Name)
+              </label>
+              <input
+                value={veh.name || veh.type || ''}
+                onChange={(e) => setVeh({ ...veh, name: e.target.value, type: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium"
+                placeholder="e.g. Maruti Suzuki Eeco, Force Traveller"
+              />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -482,8 +485,10 @@ export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) 
               <span className="font-extrabold text-sm text-slate-900">{state.vehicle.number}</span>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-              <span className="text-slate-400 block">Vehicle Type</span>
-              <span className="font-extrabold text-xs text-slate-900">{state.vehicle.type}</span>
+              <span className="text-slate-400 block">Vehicle Name</span>
+              <span className="font-extrabold text-xs text-slate-900">
+                {state.vehicle.name || state.vehicle.type}
+              </span>
             </div>
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
               <span className="text-emerald-700 block">Odometer</span>

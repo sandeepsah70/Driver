@@ -1,22 +1,19 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Ambulance,
-  ArrowUpRight,
   Bot,
   Check,
   ChevronRight,
   Clock,
+  Crosshair,
   ExternalLink,
-  History,
   KeyRound,
   MapPin,
   Navigation,
   Phone,
-  PlusCircle,
   Power,
   Route,
   ShieldAlert,
-  Sparkles,
   Star,
   Wallet,
   X,
@@ -33,11 +30,44 @@ export function HomeScreen({
   onAcceptInquiry,
   onRejectInquiry,
   onOpenInquiryDetails,
-  onSimulateInquiry,
   onSetGoToAddress,
 }) {
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
+  const [coords, setCoords] = useState(null)
+  const [gpsLoading, setGpsLoading] = useState(false)
+
+  const detectCurrentLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    setGpsLoading(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+        setGpsLoading(false)
+      },
+      () => {
+        setGpsLoading(false)
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    )
+  }
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 8000 }
+    )
+  }, [])
 
   const topInquiry =
     state.isOnline && state.availableInquiries.length > 0
@@ -259,107 +289,67 @@ export function HomeScreen({
         <ChevronRight className="w-5 h-5 text-slate-400" />
       </button>
 
-      {/* Customer Order Location on Google Maps */}
+      {/* Current Location Google Map */}
       {(() => {
-        const orderTarget = state.activeTrip || topInquiry
-        const customerLocation = orderTarget?.pickup || state.goToAddress || 'Civil Hospital, Indore'
-        const dropLocation = orderTarget?.drop || 'Railway Station, Indore'
+        const locationQuery = coords
+          ? `${coords.lat},${coords.lng}`
+          : state.goToAddress || 'Indore, Madhya Pradesh'
         const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
-          customerLocation
-        )}&t=&z=14&ie=UTF8&iwloc=&output=embed`
-        const googleMapsDirUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
-          'Current Location'
-        )}&destination=${encodeURIComponent(customerLocation)}&travelmode=driving`
+          locationQuery
+        )}&t=&z=15&ie=UTF8&iwloc=&output=embed`
+        const openMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+          locationQuery
+        )}`
 
         return (
           <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-2xs space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-green-600 animate-pulse" />
                   <h3 className="font-display font-bold text-sm text-slate-900">
-                    Customer Location • Google Maps
+                    Current Location
                   </h3>
                 </div>
-                <p className="text-[11px] text-slate-600 mt-0.5 font-medium">
-                  {orderTarget ? (
-                    <>
-                      Order From: <span className="font-bold text-slate-900">{customerLocation}</span> →{' '}
-                      {dropLocation}
-                    </>
-                  ) : (
-                    <>
-                      Standby Hub: <span className="font-bold text-slate-900">{customerLocation}</span>
-                    </>
-                  )}
+                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
+                  {coords
+                    ? `Live GPS: ${coords.lat}, ${coords.lng}`
+                    : 'Indore, Madhya Pradesh (Tap Refresh GPS for live location)'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onSimulateInquiry('Local')}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
-                  Local
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSimulateInquiry('Outstation')}
-                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Route className="w-3.5 h-3.5 text-indigo-100" />
-                  Outstation
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={detectCurrentLocation}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-lime-300" />
+                {gpsLoading ? 'Locating...' : 'Refresh GPS'}
+              </button>
             </div>
 
             <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
               <iframe
-                title="Customer Pickup Location Google Map"
+                title="Driver Current Location Google Map"
                 src={mapEmbedUrl}
                 className="w-full h-full border-0"
                 loading="lazy"
                 referrerPolicy="no-referrer-when-downgrade"
               />
               <a
-                href={googleMapsDirUrl}
+                href={openMapsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="absolute bottom-3 right-3 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg flex items-center gap-1.5"
               >
                 <Navigation className="w-3.5 h-3.5" />
-                Navigate to Customer
+                Open in Google Maps
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>
           </div>
         )
       })()}
-
-      {/* Dark Promotional Banner */}
-      <div
-        onClick={() => onNavigate('incentives')}
-        className="relative rounded-2xl bg-gradient-to-r from-[#0B1F13] via-[#133821] to-[#166534] text-white p-5 overflow-hidden shadow-sm cursor-pointer hover:brightness-105 transition"
-      >
-        <div className="relative z-10 max-w-[65%] space-y-1">
-          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lime-300/20 text-lime-300 text-[10px] font-bold">
-            <Sparkles className="w-3 h-3" /> WEEKLY BONUS
-          </div>
-          <h3 className="font-display text-xl sm:text-2xl font-extrabold leading-tight text-lime-300">
-            {t.driveMore}
-          </h3>
-          <p className="text-xs text-emerald-100/90 leading-relaxed">{t.driveMoreSub}</p>
-          <div className="pt-1 inline-flex items-center gap-1 text-xs font-bold text-white">
-            View Incentives <ArrowUpRight className="w-3.5 h-3.5" />
-          </div>
-        </div>
-
-        <div className="absolute -right-4 bottom-0 opacity-95 pointer-events-none">
-          <AmbulanceIllustration className="w-44 h-24" />
-        </div>
-      </div>
 
       {/* Go To Address Modal */}
       {goToModal && (

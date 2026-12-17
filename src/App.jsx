@@ -46,7 +46,7 @@ import {
 } from './components/TripWorkflowScreens'
 import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
 
-const STORAGE_KEY = 'ambulance_driver_ola_portal_v2'
+const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
 
 export function App() {
   const [state, setState] = useState(() => {
