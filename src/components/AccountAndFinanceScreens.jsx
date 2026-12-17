@@ -462,6 +462,7 @@ export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) 
               <option>Big Ambulance (Traveller)</option>
               <option>ICU Ambulance</option>
               <option>Dead Body Van</option>
+              <option>Swargarath (स्वर्गरथ)</option>
             </select>
             <button
               type="button"

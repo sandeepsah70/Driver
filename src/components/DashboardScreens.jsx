@@ -2,14 +2,13 @@ import React, { useState } from 'react'
 import {
   Ambulance,
   ArrowUpRight,
+  Bot,
   Check,
   ChevronRight,
   Clock,
-  Gauge,
-  Headphones,
+  ExternalLink,
   History,
   KeyRound,
-  LayoutGrid,
   MapPin,
   Navigation,
   Phone,
@@ -24,7 +23,6 @@ import {
 } from 'lucide-react'
 import { SERVICE_OPTIONS } from '../data/initialData'
 import { AmbulanceIllustration } from './BrandAssets'
-import { CityMap } from './CityMap'
 
 export function HomeScreen({
   state,
@@ -241,107 +239,104 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Today's Earnings + Vehicle Odometer Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('incentives')}
-          className="sm:col-span-2 bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
-              <Wallet className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
-              <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
-                ₹{state.todayEarnings.toLocaleString('en-IN')}
-              </div>
-            </div>
-          </div>
-          <ChevronRight className="w-5 h-5 text-slate-400" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('documents')}
-          className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center gap-3 text-left cursor-pointer"
-        >
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center shrink-0">
-            <Gauge className="w-5 h-5" />
+      {/* Today's Earnings Card (Odometer & Trip/Wallet/Help/Services tiles removed as requested) */}
+      <button
+        type="button"
+        onClick={() => onNavigate('incentives')}
+        className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
+            <Wallet className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-[11px] font-semibold text-slate-400">Odometer</div>
-            <div className="font-display text-base font-extrabold text-slate-900">
-              {(state.vehicle.odometerKm || 42142).toLocaleString('en-IN')} km
+            <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
+              ₹{state.todayEarnings.toLocaleString('en-IN')}
             </div>
-          </div>
-        </button>
-      </div>
-
-      {/* Exact Ola Driver 4 Quick Action Tiles */}
-      <div className="grid grid-cols-4 gap-2.5">
-        {[
-          { label: t.tripHistory, icon: History, tab: 'trips' },
-          { label: t.wallet, icon: Wallet, tab: 'wallet' },
-          { label: t.help, icon: Headphones, tab: 'support' },
-          { label: t.more, icon: LayoutGrid, tab: 'duty' },
-        ].map((item) => {
-          const Icon = item.icon
-          return (
-            <button
-              key={item.tab}
-              type="button"
-              onClick={() => onNavigate(item.tab)}
-              className="bg-white rounded-2xl py-3.5 px-2 border border-slate-200/90 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center justify-center gap-2 shadow-2xs cursor-pointer"
-            >
-              <Icon className="w-5 h-5 text-slate-800" />
-              <span className="text-[11px] sm:text-xs font-semibold text-slate-700 text-center leading-tight">
-                {item.label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-
-      {/* Live Map Preview Card + Local & Outstation Inquiry Simulators */}
-      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="font-display font-bold text-sm text-slate-900">
-              Live GPS Radar • Indore Sector
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              {state.vehicle.number} ({state.vehicle.type})
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onSimulateInquiry('Local')}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
-              Local Inquiry
-            </button>
-            <button
-              type="button"
-              onClick={() => onSimulateInquiry('Outstation')}
-              className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-            >
-              <Route className="w-3.5 h-3.5 text-indigo-100" />
-              Outstation
-            </button>
           </div>
         </div>
+        <ChevronRight className="w-5 h-5 text-slate-400" />
+      </button>
 
-        <CityMap
-          mode={state.activeTrip ? 'navigation' : 'home'}
-          pickup={state.activeTrip ? state.activeTrip.pickup : state.goToAddress}
-          drop={state.activeTrip ? state.activeTrip.drop : 'Railway Station, Indore'}
-          heightClass="h-52 sm:h-60"
-        />
-      </div>
+      {/* Customer Order Location on Google Maps */}
+      {(() => {
+        const orderTarget = state.activeTrip || topInquiry
+        const customerLocation = orderTarget?.pickup || state.goToAddress || 'Civil Hospital, Indore'
+        const dropLocation = orderTarget?.drop || 'Railway Station, Indore'
+        const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
+          customerLocation
+        )}&t=&z=14&ie=UTF8&iwloc=&output=embed`
+        const googleMapsDirUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+          'Current Location'
+        )}&destination=${encodeURIComponent(customerLocation)}&travelmode=driving`
+
+        return (
+          <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse" />
+                  <h3 className="font-display font-bold text-sm text-slate-900">
+                    Customer Location • Google Maps
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5 font-medium">
+                  {orderTarget ? (
+                    <>
+                      Order From: <span className="font-bold text-slate-900">{customerLocation}</span> →{' '}
+                      {dropLocation}
+                    </>
+                  ) : (
+                    <>
+                      Standby Hub: <span className="font-bold text-slate-900">{customerLocation}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onSimulateInquiry('Local')}
+                  className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
+                  Local
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSimulateInquiry('Outstation')}
+                  className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Route className="w-3.5 h-3.5 text-indigo-100" />
+                  Outstation
+                </button>
+              </div>
+            </div>
+
+            <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+              <iframe
+                title="Customer Pickup Location Google Map"
+                src={mapEmbedUrl}
+                className="w-full h-full border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+              <a
+                href={googleMapsDirUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="absolute bottom-3 right-3 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg flex items-center gap-1.5"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                Navigate to Customer
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Dark Promotional Banner */}
       <div
@@ -406,11 +401,18 @@ export function HomeScreen({
   )
 }
 
-export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSaveServices }) {
+export function DutyStatusScreen({
+  state,
+  onToggleOnline,
+  onToggleService,
+  onToggleAutomator,
+  onSaveServices,
+}) {
   const badgeStyle = (badge) => {
     if (badge === 'Micro') return 'bg-sky-50 text-sky-700 border-sky-200'
     if (badge === 'Mini') return 'bg-emerald-50 text-emerald-700 border-emerald-200'
     if (badge === 'Big' || badge === 'Big / ICU') return 'bg-amber-50 text-amber-800 border-amber-200'
+    if (badge === 'Swargarath') return 'bg-orange-50 text-orange-800 border-orange-200'
     if (badge === 'Outstation') return 'bg-indigo-50 text-indigo-700 border-indigo-200'
     return 'bg-slate-100 text-slate-700 border-slate-200'
   }
@@ -478,43 +480,75 @@ export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSav
           {SERVICE_OPTIONS.map((svc) => {
             const enabled = !!state.enabledServices[svc.id]
             return (
-              <div key={svc.id} className="py-3.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      enabled ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'
+              <div key={svc.id} className="py-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                        enabled ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      <Ambulance className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-slate-900">
+                          {state.language === 'hi' ? svc.hiName : svc.name}
+                        </span>
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeStyle(
+                            svc.categoryBadge
+                          )}`}
+                        >
+                          {svc.categoryBadge}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {svc.desc} • Base ₹{svc.baseFare}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleService(svc.id)}
+                    className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer shrink-0 ${
+                      enabled ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
                     }`}
                   >
-                    <Ambulance className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-slate-900">
-                        {state.language === 'hi' ? svc.hiName : svc.name}
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeStyle(
-                          svc.categoryBadge
-                        )}`}
-                      >
-                        {svc.categoryBadge}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {svc.desc} • Base ₹{svc.baseFare}
-                    </div>
-                  </div>
+                    <span className="w-5 h-5 rounded-full bg-white shadow" />
+                  </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onToggleService(svc.id)}
-                  className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer shrink-0 ${
-                    enabled ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-                  }`}
-                >
-                  <span className="w-5 h-5 rounded-full bg-white shadow" />
-                </button>
+                {/* Outstation Booking -> Automator Sub-Option */}
+                {svc.id === 'outstation_rental' && enabled && (
+                  <div className="ml-13 p-3 rounded-xl bg-indigo-50/80 border border-indigo-200 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                        <Bot className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="text-xs font-extrabold text-indigo-950">
+                          Outstation Automator
+                        </div>
+                        <div className="text-[11px] text-indigo-700">
+                          Auto-match & instant priority alert for inter-city outstation bookings
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onToggleAutomator}
+                      className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center cursor-pointer shrink-0 ${
+                        state.outstationAutomator
+                          ? 'bg-indigo-600 justify-end'
+                          : 'bg-slate-300 justify-start'
+                      }`}
+                    >
+                      <span className="w-5 h-5 rounded-full bg-white shadow" />
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}

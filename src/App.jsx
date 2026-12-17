@@ -585,6 +585,18 @@ export function App() {
                   },
                 }))
               }
+              onToggleAutomator={() =>
+                setState((p) => {
+                  const next = !p.outstationAutomator
+                  showToast(
+                    next
+                      ? 'Outstation Automator enabled (Auto-Match ON)'
+                      : 'Outstation Automator turned OFF',
+                    next ? 'success' : 'info'
+                  )
+                  return { ...p, outstationAutomator: next }
+                })
+              }
               onSaveServices={() => showToast('Service categories & preferences saved!', 'success')}
             />
           )}

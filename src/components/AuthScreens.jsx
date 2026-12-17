@@ -537,6 +537,7 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
                     <option>Big Ambulance (Traveller)</option>
                     <option>ICU Ambulance</option>
                     <option>Dead Body Van</option>
+                    <option>Swargarath (स्वर्गरथ)</option>
                     <option>Outstation Booking</option>
                     <option>Local Rental</option>
                   </select>

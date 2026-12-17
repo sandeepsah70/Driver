@@ -48,12 +48,21 @@ export const SERVICE_OPTIONS = [
     baseFare: 600,
   },
   {
+    id: 'swargarath',
+    name: 'Swargarath (स्वर्गरथ)',
+    hiName: 'स्वर्गरथ (अंतिम यात्रा वाहन)',
+    categoryBadge: 'Swargarath',
+    desc: 'Dignified Antim Yatra & Swargarath vehicle with ceremonial setup',
+    baseFare: 1500,
+  },
+  {
     id: 'outstation_rental',
     name: 'Outstation Booking',
     hiName: 'आउटस्टेशन बुकिंग',
     categoryBadge: 'Outstation',
     desc: 'Inter-city patient transfer (One-Way & Round-Trip packages)',
     baseFare: 1800,
+    hasAutomator: true,
   },
   {
     id: 'local_rental',
@@ -307,9 +316,11 @@ export const INITIAL_STATE = {
     big_ambulance: true,
     icu_ambulance: true,
     dead_body_van: false,
+    swargarath: true,
     outstation_rental: true,
     local_rental: false,
   },
+  outstationAutomator: true,
   bankDetails: {
     holderName: 'Rakesh Kumar',
     bankName: 'State Bank of India',
