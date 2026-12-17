@@ -1,0 +1,758 @@
+import React, { useState } from 'react'
+import {
+  Ambulance,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Clock,
+  Headphones,
+  History,
+  LayoutGrid,
+  MapPin,
+  Navigation,
+  Phone,
+  PlusCircle,
+  Power,
+  ShieldAlert,
+  Sparkles,
+  Wallet,
+  X,
+} from 'lucide-react'
+import { SERVICE_OPTIONS } from '../data/initialData'
+import { AmbulanceIllustration } from './BrandAssets'
+import { CityMap } from './CityMap'
+
+export function HomeScreen({
+  state,
+  t,
+  onToggleOnline,
+  onSetDutyMode,
+  onNavigate,
+  onAcceptInquiry,
+  onRejectInquiry,
+  onOpenInquiryDetails,
+  onSimulateInquiry,
+  onSetGoToAddress,
+}) {
+  const [goToModal, setGoToModal] = useState(false)
+  const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
+
+  const topInquiry = state.isOnline && state.availableInquiries.length > 0
+    ? state.availableInquiries[0]
+    : null
+
+  return (
+    <div className="space-y-4">
+      {/* Duty Mode Bar (from Ambulance App Home Map: OFF DUTY | ON DUTY | GO TO) */}
+      <div className="bg-white rounded-2xl p-1.5 border border-slate-200 shadow-2xs grid grid-cols-3 gap-1">
+        {['OFF DUTY', 'ON DUTY', 'GO TO'].map((mode) => {
+          const active = state.dutyMode === mode
+          return (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => {
+                if (mode === 'GO TO') {
+                  setGoToModal(true)
+                }
+                onSetDutyMode(mode)
+              }}
+              className={`py-2 rounded-xl text-xs font-bold tracking-wide transition cursor-pointer ${
+                active
+                  ? mode === 'OFF DUTY'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-[#16A34A] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {mode}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Exact Ola Driver Online / Offline Hero Card */}
+      <div
+        className={`rounded-2xl p-4 sm:p-5 text-white shadow-sm transition-colors ${
+          state.isOnline
+            ? 'bg-gradient-to-r from-[#16A34A] to-[#15803D]'
+            : 'bg-gradient-to-r from-slate-800 to-slate-900'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  state.isOnline ? 'bg-lime-300 animate-pulse' : 'bg-slate-400'
+                }`}
+              />
+              <span className="font-display font-bold text-lg">
+                {state.isOnline ? t.online : t.offline}
+              </span>
+              {state.dutyMode === 'GO TO' && state.isOnline && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/20">
+                  GO TO: {state.goToAddress}
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm text-white/90">
+              {state.isOnline ? t.readyRequests : t.offDutyMsg}
+            </p>
+          </div>
+
+          {/* Exact Ola-style Big Pill Toggle Switch */}
+          <button
+            type="button"
+            onClick={onToggleOnline}
+            aria-label="Toggle Online Duty"
+            className={`w-16 h-9 rounded-full p-1 transition-colors flex items-center cursor-pointer border-2 border-white/80 shrink-0 ${
+              state.isOnline ? 'bg-white/20 justify-end' : 'bg-black/30 justify-start'
+            }`}
+          >
+            <span className="w-6 h-6 rounded-full bg-white shadow-md block" />
+          </button>
+        </div>
+      </div>
+
+      {/* Active Trip Alert Banner if a trip is currently running */}
+      {state.activeTrip && (
+        <div className="bg-emerald-950 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md border border-emerald-700">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-green-600 flex items-center justify-center animate-pulse-ring shrink-0">
+              <Navigation className="w-5 h-5 text-white" />
+            </span>
+            <div>
+              <div className="text-xs font-bold text-lime-300 uppercase tracking-wider">
+                Trip In Progress • {state.activeTrip.serviceType}
+              </div>
+              <div className="text-sm font-semibold truncate max-w-[210px] sm:max-w-xs">
+                {state.activeTrip.pickup} → {state.activeTrip.drop}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('navigation')}
+            className="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Open Map
+          </button>
+        </div>
+      )}
+
+      {/* Incoming New Inquiry Alert Card (when online & no active trip) */}
+      {topInquiry && !state.activeTrip && (
+        <div className="bg-white rounded-2xl border-2 border-green-500 shadow-md p-4 space-y-3 relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold flex items-center gap-1">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                {t.newInquiry} ({state.availableInquiries.length})
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                {topInquiry.serviceType}
+              </span>
+            </div>
+            <span className="text-base font-extrabold text-slate-900">₹{topInquiry.fare}</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
+            <div className="space-y-2">
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-semibold">Pickup Location</div>
+                  <div className="text-sm font-bold text-slate-900">{topInquiry.pickup}</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-semibold">Drop Location</div>
+                  <div className="text-sm font-bold text-slate-900">{topInquiry.drop}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
+                <span className="font-semibold">
+                  {topInquiry.distanceKm} km | {topInquiry.etaMin} min
+                </span>
+                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                  <Phone className="w-3.5 h-3.5 text-green-600" />
+                  {topInquiry.virtualNumber}
+                </span>
+              </div>
+            </div>
+
+            <div className="hidden sm:flex flex-col items-center">
+              <AmbulanceIllustration className="w-32 h-20" sirenOn />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onAcceptInquiry(topInquiry)}
+              className="col-span-1 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              {t.accept}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRejectInquiry(topInquiry.id)}
+              className="col-span-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              {t.reject}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInquiryDetails(topInquiry)}
+              className="col-span-1 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1 cursor-pointer"
+            >
+              Details
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Exact Ola Driver "Today's Earnings" Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('incentives')}
+        className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
+            <Wallet className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
+            <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
+              ₹{state.todayEarnings.toLocaleString('en-IN')}
+            </div>
+          </div>
+        </div>
+        <ChevronRight className="w-5 h-5 text-slate-400" />
+      </button>
+
+      {/* Exact Ola Driver 4 Quick Action Tiles */}
+      <div className="grid grid-cols-4 gap-2.5">
+        {[
+          { label: t.tripHistory, icon: History, tab: 'trips' },
+          { label: t.wallet, icon: Wallet, tab: 'wallet' },
+          { label: t.help, icon: Headphones, tab: 'support' },
+          { label: t.more, icon: LayoutGrid, tab: 'duty' },
+        ].map((item) => {
+          const Icon = item.icon
+          return (
+            <button
+              key={item.tab}
+              type="button"
+              onClick={() => onNavigate(item.tab)}
+              className="bg-white rounded-2xl py-3.5 px-2 border border-slate-200/90 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center justify-center gap-2 shadow-2xs cursor-pointer"
+            >
+              <Icon className="w-5 h-5 text-slate-800" />
+              <span className="text-[11px] sm:text-xs font-semibold text-slate-700 text-center leading-tight">
+                {item.label}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Live Map Preview Card + Quick Inquiry Trigger */}
+      <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-display font-bold text-sm text-slate-900">
+              Live GPS Radar • Indore Sector
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Vehicle: {state.vehicle.number} ({state.vehicle.type})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onSimulateInquiry}
+            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
+            Simulate Inquiry
+          </button>
+        </div>
+
+        <CityMap
+          mode={state.activeTrip ? 'navigation' : 'home'}
+          pickup={state.activeTrip ? state.activeTrip.pickup : state.goToAddress}
+          drop={state.activeTrip ? state.activeTrip.drop : 'Railway Station, Indore'}
+          heightClass="h-52 sm:h-60"
+        />
+      </div>
+
+      {/* Exact Ola Driver "Drive More Earn More" Dark Promotional Banner */}
+      <div
+        onClick={() => onNavigate('incentives')}
+        className="relative rounded-2xl bg-gradient-to-r from-[#0B1F13] via-[#133821] to-[#166534] text-white p-5 overflow-hidden shadow-sm cursor-pointer hover:brightness-105 transition"
+      >
+        <div className="relative z-10 max-w-[65%] space-y-1">
+          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-lime-300/20 text-lime-300 text-[10px] font-bold">
+            <Sparkles className="w-3 h-3" /> WEEKLY BONUS
+          </div>
+          <h3 className="font-display text-xl sm:text-2xl font-extrabold leading-tight text-lime-300">
+            {t.driveMore}
+          </h3>
+          <p className="text-xs text-emerald-100/90 leading-relaxed">{t.driveMoreSub}</p>
+          <div className="pt-1 inline-flex items-center gap-1 text-xs font-bold text-white">
+            View Incentives <ArrowUpRight className="w-3.5 h-3.5" />
+          </div>
+        </div>
+
+        <div className="absolute -right-4 bottom-0 opacity-95 pointer-events-none">
+          <AmbulanceIllustration className="w-44 h-24" />
+        </div>
+      </div>
+
+      {/* Go To Address Modal */}
+      {goToModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+            <h3 className="font-display font-bold text-lg text-slate-900">Set Go-To Destination</h3>
+            <p className="text-xs text-slate-500">
+              Receive emergency inquiries along your preferred route towards a hospital or hub.
+            </p>
+            <input
+              value={tempGoTo}
+              onChange={(e) => setTempGoTo(e.target.value)}
+              placeholder="e.g. Civil Hospital, Indore"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setGoToModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSetGoToAddress(tempGoTo)
+                  setGoToModal(false)
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-sm font-semibold cursor-pointer"
+              >
+                Save Route
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSaveServices }) {
+  return (
+    <div className="space-y-4">
+      {/* Status Hero Card matching Image 2 Duty Status */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-2xs space-y-4">
+        <div className="flex justify-center">
+          <div
+            className={`w-16 h-16 rounded-full flex items-center justify-center shadow-sm ${
+              state.isOnline
+                ? 'bg-green-600 text-white animate-pulse-ring'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {state.isOnline ? (
+              <Check className="w-9 h-9 stroke-[3]" />
+            ) : (
+              <Power className="w-8 h-8" />
+            )}
+          </div>
+        </div>
+
+        <div>
+          <h2 className="font-display text-xl font-extrabold text-slate-900">
+            {state.isOnline ? 'You are On Duty' : 'You are Off Duty'}
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            {state.isOnline
+              ? 'You will receive inquiries for your enabled ambulance services.'
+              : 'Turn On Duty to start receiving live emergency & hospital requests.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onToggleOnline}
+          className={`w-full py-3 rounded-xl font-bold text-sm text-white transition shadow-xs cursor-pointer ${
+            state.isOnline
+              ? 'bg-red-600 hover:bg-red-700'
+              : 'bg-[#16A34A] hover:bg-[#15803D]'
+          }`}
+        >
+          {state.isOnline ? 'Go Off Duty' : 'Go On Duty'}
+        </button>
+      </div>
+
+      {/* Your Services Toggles (from Duty Status & Select Services screens) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="font-display font-bold text-base text-slate-900">
+              Your Services & Selection
+            </h3>
+            <p className="text-xs text-slate-500">
+              Choose which ambulance categories you are available to accept
+            </p>
+          </div>
+          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+            {Object.values(state.enabledServices).filter(Boolean).length} Active
+          </span>
+        </div>
+
+        <div className="divide-y divide-slate-100">
+          {SERVICE_OPTIONS.map((svc) => {
+            const enabled = !!state.enabledServices[svc.id]
+            return (
+              <div key={svc.id} className="py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                      enabled ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    <Ambulance className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {state.language === 'hi' ? svc.hiName : svc.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500">{svc.desc}</div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleService(svc.id)}
+                  className={`w-12 h-7 rounded-full p-1 transition-colors flex items-center cursor-pointer shrink-0 ${
+                    enabled ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow" />
+                </button>
+              </div>
+            )
+          })}
+        </div>
+
+        <button
+          type="button"
+          onClick={onSaveServices}
+          className="w-full mt-2 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm shadow-xs cursor-pointer"
+        >
+          Save Changes
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function TripsScreen({
+  state,
+  onAcceptInquiry,
+  onRejectInquiry,
+  onOpenInquiryDetails,
+  onOpenNavigation,
+  onSimulateInquiry,
+}) {
+  const [subTab, setSubTab] = useState('available') // 'live' | 'available' | 'history'
+  const [sortOrder, setSortOrder] = useState('new') // 'new' | 'old'
+  const [selectedTrip, setSelectedTrip] = useState(null)
+  const [visibleCount, setVisibleCount] = useState(4)
+
+  const sortedHistory = [...state.tripHistory].sort((a, b) =>
+    sortOrder === 'new' ? b.timestamp - a.timestamp : a.timestamp - b.timestamp
+  )
+
+  return (
+    <div className="space-y-4">
+      {/* Total Rides Header Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-green-700 flex items-center justify-center">
+            <Ambulance className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500">Total Rides</div>
+            <div className="font-display text-xl font-extrabold text-slate-900">
+              {state.tripHistory.length + (state.activeTrip ? 1 : 0)} Trips
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <select
+            value={sortOrder}
+            onChange={(e) => setSortOrder(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 outline-none"
+          >
+            <option value="new">New to Old</option>
+            <option value="old">Old to New</option>
+          </select>
+          <button
+            type="button"
+            onClick={onSimulateInquiry}
+            className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-black cursor-pointer"
+          >
+            + New Request
+          </button>
+        </div>
+      </div>
+
+      {/* Live / Available / Trip History Segmented Tabs */}
+      <div className="grid grid-cols-3 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
+        {[
+          { id: 'live', label: `Live (${state.activeTrip ? 1 : 0})` },
+          { id: 'available', label: `Available (${state.availableInquiries.length})` },
+          { id: 'history', label: `History (${state.tripHistory.length})` },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSubTab(tab.id)}
+            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              subTab === tab.id
+                ? 'bg-[#16A34A] text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB: LIVE TRIP */}
+      {subTab === 'live' && (
+        state.activeTrip ? (
+          <div className="bg-white rounded-2xl border-2 border-green-500 p-5 space-y-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs font-bold">
+                ON TRIP IN PROGRESS
+              </span>
+              <span className="font-bold text-slate-900">₹{state.activeTrip.fare}</span>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-green-600" /> {state.activeTrip.pickup}
+              </div>
+              <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-red-600" /> {state.activeTrip.drop}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenNavigation}
+              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
+            >
+              Open Live Navigation
+            </button>
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <div className="w-16 h-16 rounded-full bg-slate-100 mx-auto flex items-center justify-center text-slate-400">
+              <Ambulance className="w-8 h-8" />
+            </div>
+            <h3 className="font-display font-bold text-base text-slate-900">No Live Trips Yet</h3>
+            <p className="text-xs text-slate-500 max-w-xs mx-auto">
+              Stay on duty, new emergency & patient transport rides will pop up here.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSubTab('available')}
+              className="px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Check Available Inquiries
+            </button>
+          </div>
+        )
+      )}
+
+      {/* TAB: AVAILABLE INQUIRIES */}
+      {subTab === 'available' && (
+        state.availableInquiries.length > 0 ? (
+          <div className="space-y-3">
+            {state.availableInquiries.map((inq) => (
+              <div
+                key={inq.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
+                      {inq.serviceType}
+                    </span>
+                    <span className="text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
+                      {inq.urgency}
+                    </span>
+                  </div>
+                  <span className="font-display font-extrabold text-lg text-slate-900">
+                    ₹{inq.fare}
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 text-sm">
+                  <div className="flex items-center gap-2 text-slate-800 font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0" />
+                    {inq.pickup}
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-800 font-semibold">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
+                    {inq.drop}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-2.5">
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" /> {inq.distanceKm} km • {inq.etaMin} min
+                  </span>
+                  <span className="flex items-center gap-1 font-medium text-slate-700">
+                    <Phone className="w-3.5 h-3.5 text-green-600" /> {inq.virtualNumber}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onAcceptInquiry(inq)}
+                    className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
+                  >
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRejectInquiry(inq.id)}
+                    className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenInquiryDetails(inq)}
+                    className="py-2.5 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+                  >
+                    View Details
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+            <h3 className="font-display font-bold text-base text-slate-900">No Trips Yet</h3>
+            <p className="text-xs text-slate-500">
+              Stay on duty, new rides will pop up here. You can also simulate a new inquiry.
+            </p>
+            <button
+              type="button"
+              onClick={onSimulateInquiry}
+              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+            >
+              Simulate Incoming Inquiry
+            </button>
+          </div>
+        )
+      )}
+
+      {/* TAB: TRIP HISTORY */}
+      {subTab === 'history' && (
+        <div className="space-y-3">
+          {sortedHistory.slice(0, visibleCount).map((trip) => (
+            <div
+              key={trip.id}
+              onClick={() => setSelectedTrip(trip)}
+              className="bg-white rounded-2xl border border-slate-200 p-4 hover:border-green-400 transition cursor-pointer shadow-2xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs text-slate-400 font-medium">{trip.dateLabel}</div>
+                  <div className="text-sm font-bold text-slate-900 mt-0.5">{trip.routeShort}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    {trip.serviceType} • {trip.distanceKm} km
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="font-display font-extrabold text-base text-slate-900">
+                    ₹{trip.fare}
+                  </div>
+                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[11px] font-bold">
+                    {trip.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {visibleCount < sortedHistory.length && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 4)}
+              className="w-full py-2.5 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              Load More
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Trip Detail Modal */}
+      {selectedTrip && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-lg text-slate-900">Trip Summary</h3>
+              <button
+                onClick={() => setSelectedTrip(null)}
+                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <div>
+                <div className="text-xs text-emerald-700 font-semibold">{selectedTrip.id}</div>
+                <div className="text-xs text-slate-600">{selectedTrip.dateLabel}</div>
+              </div>
+              <div className="text-xl font-extrabold text-emerald-700">₹{selectedTrip.fare}</div>
+            </div>
+            <div className="space-y-2 text-sm">
+              <div>
+                <span className="text-xs text-slate-400 block">Pickup</span>
+                <span className="font-semibold text-slate-900">{selectedTrip.pickup}</span>
+              </div>
+              <div>
+                <span className="text-xs text-slate-400 block">Drop</span>
+                <span className="font-semibold text-slate-900">{selectedTrip.drop}</span>
+              </div>
+              <div className="flex justify-between text-xs text-slate-600 pt-2 border-t border-slate-100">
+                <span>Service: {selectedTrip.serviceType}</span>
+                <span>Distance: {selectedTrip.distanceKm} km</span>
+              </div>
+            </div>
+            <button
+              onClick={() => setSelectedTrip(null)}
+              className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-sm font-semibold cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

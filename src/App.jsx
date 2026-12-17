@@ -1,0 +1,893 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Ambulance,
+  ArrowLeft,
+  Bell,
+  FileCheck2,
+  Headphones,
+  History,
+  Home,
+  Landmark,
+  LogOut,
+  Map,
+  Menu,
+  PackageCheck,
+  PhoneCall,
+  PhoneOff,
+  Power,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trophy,
+  User,
+  Wallet,
+  X,
+} from 'lucide-react'
+import {
+  BankDetailsScreen,
+  IncentivesScreen,
+  NotificationsScreen,
+  PackageDetailsScreen,
+  ProfileScreen,
+  SettingsScreen,
+  SupportScreen,
+  VehicleDocumentsScreen,
+  WalletScreen,
+} from './components/AccountAndFinanceScreens'
+import { LoginScreen, RegistrationFlow, SplashScreen } from './components/AuthScreens'
+import { BrandLogo, DriverAvatar } from './components/BrandAssets'
+import { DutyStatusScreen, HomeScreen, TripsScreen } from './components/DashboardScreens'
+import {
+  ActiveNavigationScreen,
+  InquiryDetailsScreen,
+  TripCompletedScreen,
+} from './components/TripWorkflowScreens'
+import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
+
+const STORAGE_KEY = 'ambulance_driver_ola_portal_v1'
+
+export function App() {
+  const [state, setState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY)
+      if (saved) {
+        return { ...INITIAL_STATE, ...JSON.parse(saved) }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INITIAL_STATE
+  })
+
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [toast, setToast] = useState(null)
+  const [activeCall, setActiveCall] = useState(null) // { number, name }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    } catch {
+      // ignore storage errors
+    }
+  }, [state])
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type, id: Date.now() })
+    setTimeout(() => {
+      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
+    }, 3000)
+  }
+
+  const t = TRANSLATIONS[state.language] || TRANSLATIONS.en
+  const unreadCount = state.notifications.filter((n) => !n.read).length
+
+  const navigateTab = (tab) => {
+    setState((prev) => ({ ...prev, activeTab: tab }))
+    setDrawerOpen(false)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const toggleOnline = () => {
+    setState((prev) => {
+      const nextOnline = !prev.isOnline
+      showToast(
+        nextOnline ? 'You are now On Duty & Online' : 'You are now Off Duty',
+        nextOnline ? 'success' : 'info'
+      )
+      return {
+        ...prev,
+        isOnline: nextOnline,
+        dutyMode: nextOnline ? 'ON DUTY' : 'OFF DUTY',
+      }
+    })
+  }
+
+  const handleSetDutyMode = (mode) => {
+    setState((prev) => ({
+      ...prev,
+      dutyMode: mode,
+      isOnline: mode !== 'OFF DUTY',
+    }))
+    showToast(`Duty mode changed to ${mode}`, 'success')
+  }
+
+  const handleSimulateInquiry = () => {
+    const template =
+      SAMPLE_INQUIRIES[Math.floor(Math.random() * SAMPLE_INQUIRIES.length)]
+    const newInq = {
+      ...template,
+      id: `INQ-${Math.floor(1000 + Math.random() * 9000)}`,
+      createdAt: 'Just now',
+    }
+    setState((prev) => ({
+      ...prev,
+      isOnline: true,
+      dutyMode: prev.dutyMode === 'OFF DUTY' ? 'ON DUTY' : prev.dutyMode,
+      availableInquiries: [newInq, ...prev.availableInquiries],
+      notifications: [
+        {
+          id: `NTF-${Date.now()}`,
+          title: 'New Inquiry Received',
+          subtitle: `${newInq.serviceType}: ${newInq.pickup} → ${newInq.drop}`,
+          time: 'Just now',
+          read: false,
+          targetTab: 'trips',
+        },
+        ...prev.notifications,
+      ],
+    }))
+    showToast(`New ${newInq.serviceType} inquiry received!`, 'success')
+  }
+
+  const handleAcceptInquiry = (inquiry) => {
+    if (state.activeTrip) {
+      showToast('Complete your current active trip first', 'error')
+      return
+    }
+    setState((prev) => ({
+      ...prev,
+      activeTrip: inquiry,
+      availableInquiries: prev.availableInquiries.filter((i) => i.id !== inquiry.id),
+      activeTab: 'navigation',
+      sirenActive: true,
+    }))
+    showToast('Inquiry accepted! Starting GPS navigation.', 'success')
+  }
+
+  const handleRejectInquiry = (inquiryId) => {
+    setState((prev) => ({
+      ...prev,
+      availableInquiries: prev.availableInquiries.filter((i) => i.id !== inquiryId),
+      activeTab: prev.activeTab === 'inquiry_details' ? 'trips' : prev.activeTab,
+    }))
+    showToast('Inquiry declined', 'info')
+  }
+
+  const handleEndTrip = (trip) => {
+    const completed = {
+      id: `TRP-2026-${Math.floor(200 + Math.random() * 700)}`,
+      dateLabel: '17 Dec, Just now',
+      timestamp: Date.now(),
+      pickup: trip.pickup,
+      drop: trip.drop,
+      routeShort: `${trip.pickup.split(',')[0]} → ${trip.drop.split(',')[0]}`,
+      serviceType: trip.serviceType,
+      patientName: trip.patientName,
+      distanceKm: trip.distanceKm,
+      durationMin: trip.etaMin,
+      fare: trip.fare,
+      status: 'Completed',
+    }
+
+    const txn = {
+      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+      date: '17 Dec',
+      title: `Trip Earnings (${completed.id})`,
+      type: 'credit',
+      amount: trip.fare,
+    }
+
+    setState((prev) => ({
+      ...prev,
+      activeTrip: null,
+      sirenActive: false,
+      lastCompletedTrip: completed,
+      todayEarnings: prev.todayEarnings + trip.fare,
+      walletBalance: prev.walletBalance + trip.fare,
+      weeklyTripsCount: prev.weeklyTripsCount + 1,
+      tripHistory: [completed, ...prev.tripHistory],
+      transactions: [txn, ...prev.transactions],
+      notifications: [
+        {
+          id: `NTF-${Date.now()}`,
+          title: 'Trip Completed',
+          subtitle: `₹${trip.fare} credited for ${completed.routeShort}`,
+          time: 'Just now',
+          read: false,
+          targetTab: 'wallet',
+        },
+        ...prev.notifications,
+      ],
+      activeTab: 'trip_completed',
+    }))
+    showToast(`Trip completed! ₹${trip.fare} added to wallet.`, 'success')
+  }
+
+  // Auth screens
+  if (state.screen === 'splash') {
+    return (
+      <>
+        <SplashScreen
+          onGetStarted={() => setState((p) => ({ ...p, screen: 'register' }))}
+          onLogin={() => setState((p) => ({ ...p, screen: 'login' }))}
+          onDemo={() => setState((p) => ({ ...p, screen: 'app', activeTab: 'home' }))}
+        />
+        <ToastBanner toast={toast} />
+      </>
+    )
+  }
+
+  if (state.screen === 'login') {
+    return (
+      <>
+        <LoginScreen
+          onBack={() => setState((p) => ({ ...p, screen: 'splash' }))}
+          onRegister={() => setState((p) => ({ ...p, screen: 'register' }))}
+          onSuccess={(mobile) =>
+            setState((p) => ({
+              ...p,
+              screen: 'app',
+              activeTab: 'home',
+              driver: { ...p.driver, mobile },
+            }))
+          }
+          showToast={showToast}
+        />
+        <ToastBanner toast={toast} />
+      </>
+    )
+  }
+
+  if (state.screen === 'register') {
+    return (
+      <>
+        <RegistrationFlow
+          initialDriver={state.driver}
+          initialVehicle={state.vehicle}
+          initialDocs={state.documents}
+          onBackToLogin={() => setState((p) => ({ ...p, screen: 'login' }))}
+          onComplete={({ driver, vehicle, docs }) =>
+            setState((p) => ({
+              ...p,
+              screen: 'app',
+              activeTab: 'home',
+              driver: { ...p.driver, ...driver },
+              vehicle: { ...p.vehicle, ...vehicle },
+              documents: docs,
+            }))
+          }
+          showToast={showToast}
+        />
+        <ToastBanner toast={toast} />
+      </>
+    )
+  }
+
+  // Main App Navigation Definitions
+  const sidebarLinks = [
+    { id: 'home', label: t.home, icon: Home },
+    { id: 'duty', label: 'Duty & Services', icon: SlidersHorizontal },
+    { id: 'trips', label: 'Trips & Inquiries', icon: History },
+    { id: 'navigation', label: 'Live Map / Active Trip', icon: Map },
+    { id: 'incentives', label: t.incentives, icon: Trophy },
+    { id: 'wallet', label: t.wallet, icon: Wallet },
+    { id: 'documents', label: 'Vehicle & Documents', icon: FileCheck2 },
+    { id: 'package', label: 'Package Details', icon: PackageCheck },
+    { id: 'bank', label: 'Bank Details', icon: Landmark },
+    { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+    { id: 'support', label: 'Help & Support', icon: Headphones },
+    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'profile', label: t.profile, icon: User },
+  ]
+
+  const bottomNav = [
+    { id: 'home', label: t.home, icon: Home },
+    { id: 'trips', label: t.trips, icon: Ambulance },
+    { id: 'incentives', label: t.incentives, icon: Trophy },
+    { id: 'wallet', label: t.wallet, icon: Wallet },
+    { id: 'profile', label: t.profile, icon: User },
+  ]
+
+  const pageTitles = {
+    home: 'Driver Dashboard',
+    duty: 'Duty Status & Services',
+    trips: 'Trips & Inquiries',
+    inquiry_details: 'Inquiry Details',
+    navigation: 'Live Navigation',
+    trip_completed: 'Trip Completed',
+    incentives: 'Incentives & Earnings',
+    wallet: 'My Wallet',
+    profile: 'Driver Profile',
+    documents: 'Vehicle & Documents',
+    package: 'Package Details',
+    notifications: 'Notifications',
+    bank: 'Bank Details',
+    support: 'Help & Support',
+    settings: 'Settings',
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F3F5F7] text-slate-900 flex">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
+        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+          <BrandLogo size="sm" />
+          <span
+            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+              state.isOnline
+                ? 'bg-green-100 text-green-700'
+                : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {state.isOnline ? 'ON DUTY' : 'OFF DUTY'}
+          </span>
+        </div>
+
+        {/* Driver Quick Card */}
+        <div
+          onClick={() => navigateTab('profile')}
+          className="m-4 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3 cursor-pointer hover:border-green-400 transition"
+        >
+          <DriverAvatar name={state.driver.name} photoUrl={state.driver.photoUrl} size="sm" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-slate-900 truncate">{state.driver.name}</div>
+            <div className="text-[11px] text-slate-500 truncate">
+              {state.vehicle.number} • ★ {state.driver.rating}
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 px-3 pb-4 space-y-1 overflow-y-auto">
+          {sidebarLinks.map((item) => {
+            const Icon = item.icon
+            const active = state.activeTab === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between text-sm font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-[#16A34A] text-white shadow-xs'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </span>
+                {item.badge > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      active ? 'bg-white text-green-700' : 'bg-red-600 text-white'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={() => {
+              setState((p) => ({ ...p, screen: 'splash' }))
+              showToast('Logged out successfully', 'info')
+            }}
+            className="w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Logout
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
+        {/* Sticky Top Header (Ola Driver Header on Mobile + Clean Web Toolbar on Desktop) */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="lg:hidden">
+              <BrandLogo size="sm" />
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2.5">
+              {state.activeTab !== 'home' && (
+                <button
+                  type="button"
+                  onClick={() => navigateTab('home')}
+                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )}
+              <h1 className="font-display font-bold text-lg text-slate-900">
+                {pageTitles[state.activeTab] || 'Dashboard'}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setState((p) => ({
+                  ...p,
+                  language: p.language === 'en' ? 'hi' : 'en',
+                }))
+              }
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              {state.language === 'en' ? 'EN / हिं' : 'हिं / EN'}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleOnline}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer ${
+                state.isOnline ? 'bg-green-600 hover:bg-green-700' : 'bg-slate-700 hover:bg-slate-800'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              {state.isOnline ? 'On Duty' : 'Off Duty'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTab('notifications')}
+              className="relative w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer"
+              aria-label="Notifications"
+            >
+              <Bell className="w-5 h-5" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-red-600 border-2 border-white" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        {/* Responsive Page Container */}
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
+          {state.activeTab === 'home' && (
+            <HomeScreen
+              state={state}
+              t={t}
+              onToggleOnline={toggleOnline}
+              onSetDutyMode={handleSetDutyMode}
+              onNavigate={navigateTab}
+              onAcceptInquiry={handleAcceptInquiry}
+              onRejectInquiry={handleRejectInquiry}
+              onOpenInquiryDetails={(inq) =>
+                setState((p) => ({
+                  ...p,
+                  selectedInquiry: inq,
+                  activeTab: 'inquiry_details',
+                }))
+              }
+              onSimulateInquiry={handleSimulateInquiry}
+              onSetGoToAddress={(addr) => {
+                setState((p) => ({ ...p, goToAddress: addr, dutyMode: 'GO TO', isOnline: true }))
+                showToast(`Go-To route set: ${addr}`, 'success')
+              }}
+            />
+          )}
+
+          {state.activeTab === 'duty' && (
+            <DutyStatusScreen
+              state={state}
+              onToggleOnline={toggleOnline}
+              onToggleService={(svcId) =>
+                setState((p) => ({
+                  ...p,
+                  enabledServices: {
+                    ...p.enabledServices,
+                    [svcId]: !p.enabledServices[svcId],
+                  },
+                }))
+              }
+              onSaveServices={() => showToast('Service preferences saved!', 'success')}
+            />
+          )}
+
+          {state.activeTab === 'trips' && (
+            <TripsScreen
+              state={state}
+              onAcceptInquiry={handleAcceptInquiry}
+              onRejectInquiry={handleRejectInquiry}
+              onOpenInquiryDetails={(inq) =>
+                setState((p) => ({
+                  ...p,
+                  selectedInquiry: inq,
+                  activeTab: 'inquiry_details',
+                }))
+              }
+              onOpenNavigation={() => navigateTab('navigation')}
+              onSimulateInquiry={handleSimulateInquiry}
+            />
+          )}
+
+          {state.activeTab === 'inquiry_details' && (
+            <InquiryDetailsScreen
+              inquiry={state.selectedInquiry}
+              onBack={() => navigateTab('trips')}
+              onAccept={handleAcceptInquiry}
+              onReject={handleRejectInquiry}
+              onCall={(number, name) => setActiveCall({ number, name })}
+            />
+          )}
+
+          {state.activeTab === 'navigation' && (
+            <ActiveNavigationScreen
+              trip={state.activeTrip}
+              sirenActive={state.sirenActive}
+              onToggleSiren={() =>
+                setState((p) => ({ ...p, sirenActive: !p.sirenActive }))
+              }
+              onEndTrip={handleEndTrip}
+              onCall={(number, name) => setActiveCall({ number, name })}
+              onBackHome={() => navigateTab('home')}
+            />
+          )}
+
+          {state.activeTab === 'trip_completed' && (
+            <TripCompletedScreen
+              trip={state.lastCompletedTrip}
+              onViewHistory={() => navigateTab('trips')}
+              onBackHome={() => navigateTab('home')}
+            />
+          )}
+
+          {state.activeTab === 'incentives' && <IncentivesScreen state={state} />}
+
+          {state.activeTab === 'wallet' && (
+            <WalletScreen
+              state={state}
+              onAddMoney={(amt) => {
+                setState((p) => ({
+                  ...p,
+                  walletBalance: p.walletBalance + amt,
+                  transactions: [
+                    {
+                      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+                      date: '17 Dec',
+                      title: 'Added Money via UPI',
+                      type: 'credit',
+                      amount: amt,
+                    },
+                    ...p.transactions,
+                  ],
+                }))
+                showToast(`₹${amt} added to wallet`, 'success')
+              }}
+              onWithdraw={(amt) => {
+                if (amt > state.walletBalance) {
+                  showToast('Insufficient wallet balance', 'error')
+                  return
+                }
+                setState((p) => ({
+                  ...p,
+                  walletBalance: p.walletBalance - amt,
+                  transactions: [
+                    {
+                      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+                      date: '17 Dec',
+                      title: 'Bank Withdrawal',
+                      type: 'debit',
+                      amount: amt,
+                    },
+                    ...p.transactions,
+                  ],
+                }))
+                showToast(`₹${amt} transferred to ${state.bankDetails.bankName}`, 'success')
+              }}
+            />
+          )}
+
+          {state.activeTab === 'profile' && (
+            <ProfileScreen
+              state={state}
+              onNavigate={navigateTab}
+              onUpdateDriver={(driverForm) => {
+                setState((p) => ({ ...p, driver: { ...p.driver, ...driverForm } }))
+                showToast('Profile updated!', 'success')
+              }}
+              onLogout={() => {
+                setState((p) => ({ ...p, screen: 'splash' }))
+                showToast('Logged out', 'info')
+              }}
+              onCallSupport={() =>
+                setActiveCall({ number: '080-3355-3355', name: 'Ambulance Driver Support' })
+              }
+            />
+          )}
+
+          {state.activeTab === 'documents' && (
+            <VehicleDocumentsScreen
+              state={state}
+              onToggleDoc={(key) => {
+                setState((p) => ({
+                  ...p,
+                  documents: {
+                    ...p.documents,
+                    [key]: {
+                      ...p.documents[key],
+                      uploaded: !p.documents[key].uploaded,
+                      verified: !p.documents[key].uploaded,
+                    },
+                  },
+                }))
+                showToast('Document status updated', 'success')
+              }}
+              onUpdateVehicle={(veh) => {
+                setState((p) => ({ ...p, vehicle: { ...p.vehicle, ...veh } }))
+                showToast('Vehicle details saved', 'success')
+              }}
+            />
+          )}
+
+          {state.activeTab === 'package' && (
+            <PackageDetailsScreen
+              state={state}
+              onSubscribe={() => {
+                if (state.walletBalance < state.subscription.price) {
+                  showToast('Add ₹5,000 to Wallet or pay via UPI to renew', 'info')
+                  return
+                }
+                setState((p) => ({
+                  ...p,
+                  walletBalance: p.walletBalance - p.subscription.price,
+                  subscription: {
+                    ...p.subscription,
+                    active: true,
+                    validTill: '17 Jan 2027',
+                  },
+                  transactions: [
+                    {
+                      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
+                      date: '17 Dec',
+                      title: 'Monthly Package Subscription',
+                      type: 'debit',
+                      amount: p.subscription.price,
+                    },
+                    ...p.transactions,
+                  ],
+                }))
+                showToast('Monthly Package renewed successfully!', 'success')
+              }}
+            />
+          )}
+
+          {state.activeTab === 'notifications' && (
+            <NotificationsScreen
+              notifications={state.notifications}
+              onMarkAllRead={() =>
+                setState((p) => ({
+                  ...p,
+                  notifications: p.notifications.map((n) => ({ ...n, read: true })),
+                }))
+              }
+              onSelectNotification={(notif) => {
+                setState((p) => ({
+                  ...p,
+                  notifications: p.notifications.map((n) =>
+                    n.id === notif.id ? { ...n, read: true } : n
+                  ),
+                  activeTab: notif.targetTab || 'home',
+                }))
+              }}
+            />
+          )}
+
+          {state.activeTab === 'bank' && (
+            <BankDetailsScreen
+              bankDetails={state.bankDetails}
+              onSave={(bank) => {
+                setState((p) => ({ ...p, bankDetails: bank }))
+                showToast('Bank details updated!', 'success')
+              }}
+            />
+          )}
+
+          {state.activeTab === 'support' && (
+            <SupportScreen
+              messages={state.supportMessages}
+              onCallSupport={() =>
+                setActiveCall({ number: '080-3355-3355', name: '24×7 Driver Support' })
+              }
+              onSendMessage={(msgText) => {
+                const now = new Date().toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+                const userMsg = {
+                  id: `u-${Date.now()}`,
+                  sender: 'driver',
+                  text: msgText,
+                  time: now,
+                }
+                const botReply = {
+                  id: `b-${Date.now() + 1}`,
+                  sender: 'bot',
+                  text: 'Thank you! Our Ambulance Support Desk has logged your query (#SUP-409) and a coordinator will assist shortly.',
+                  time: now,
+                }
+                setState((p) => ({
+                  ...p,
+                  supportMessages: [...p.supportMessages, userMsg, botReply],
+                }))
+              }}
+            />
+          )}
+
+          {state.activeTab === 'settings' && (
+            <SettingsScreen
+              state={state}
+              onToggleOnline={toggleOnline}
+              onChangeLanguage={(lang) => {
+                setState((p) => ({ ...p, language: lang }))
+                showToast(lang === 'hi' ? 'भाषा हिन्दी चुनी गई' : 'Language set to English', 'success')
+              }}
+              onChangePassword={(pwd) => {
+                if (!pwd) return
+                showToast('Password updated successfully!', 'success')
+              }}
+              onLogout={() => {
+                setState((p) => ({ ...p, screen: 'splash' }))
+                showToast('Logged out', 'info')
+              }}
+            />
+          )}
+        </main>
+
+        {/* Sticky Mobile Bottom Navigation */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5">
+          {bottomNav.map((item) => {
+            const Icon = item.icon
+            const active = state.activeTab === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                className={`py-1 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
+                  active ? 'text-[#16A34A]' : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-bold">{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      {/* Mobile Hamburger Slide-out Drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <div className="relative w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+              <BrandLogo size="sm" />
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-600" />
+              </button>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-b border-slate-100 flex items-center gap-3">
+              <DriverAvatar name={state.driver.name} photoUrl={state.driver.photoUrl} size="sm" />
+              <div>
+                <div className="text-sm font-bold text-slate-900">{state.driver.name}</div>
+                <div className="text-xs text-slate-500">{state.driver.driverId} • ★ {state.driver.rating}</div>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              {sidebarLinks.map((item) => {
+                const Icon = item.icon
+                const active = state.activeTab === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTab(item.id)}
+                    className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-sm font-semibold cursor-pointer ${
+                      active ? 'bg-[#16A34A] text-white' : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="w-4 h-4" />
+                      {item.label}
+                    </span>
+                    {item.badge > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Simulated Virtual Call Overlay */}
+      {activeCall && (
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-900 text-white rounded-3xl max-w-xs w-full p-6 text-center space-y-5 border border-slate-700 shadow-2xl">
+            <div className="w-16 h-16 rounded-full bg-green-600 mx-auto flex items-center justify-center animate-pulse-ring">
+              <PhoneCall className="w-8 h-8" />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-lime-300 uppercase tracking-wider">
+                Connecting Masked Call
+              </div>
+              <div className="font-display text-xl font-bold mt-1">{activeCall.name}</div>
+              <div className="text-sm text-slate-300 mt-0.5">{activeCall.number}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveCall(null)}
+              className="w-full py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <PhoneOff className="w-4 h-4" />
+              End Call
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ToastBanner toast={toast} />
+    </div>
+  )
+}
+
+function ToastBanner({ toast }) {
+  if (!toast) return null
+  const styles =
+    toast.type === 'error'
+      ? 'bg-red-600 text-white'
+      : toast.type === 'info'
+      ? 'bg-slate-900 text-white'
+      : 'bg-[#16A34A] text-white'
+
+  return (
+    <div className="fixed top-5 right-5 z-[60] max-w-xs animate-bounce-in">
+      <div className={`px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 ${styles}`}>
+        <ShieldCheck className="w-4 h-4 shrink-0" />
+        <span>{toast.message}</span>
+      </div>
+    </div>
+  )
+}
+
+export default App
