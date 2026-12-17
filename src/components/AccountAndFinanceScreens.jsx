@@ -456,8 +456,10 @@ export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) 
               onChange={(e) => setVeh({ ...veh, type: e.target.value })}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium"
             >
-              <option>Mini Ambulance</option>
+              <option>Micro Category Ambulance</option>
+              <option>Mini Category Ambulance</option>
               <option>Mini Non AC</option>
+              <option>Big Ambulance (Traveller)</option>
               <option>ICU Ambulance</option>
               <option>Dead Body Van</option>
             </select>
@@ -473,14 +475,20 @@ export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) 
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-3 gap-2.5 text-xs">
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
               <span className="text-slate-400 block">Vehicle No.</span>
               <span className="font-extrabold text-sm text-slate-900">{state.vehicle.number}</span>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
               <span className="text-slate-400 block">Vehicle Type</span>
-              <span className="font-extrabold text-sm text-slate-900">{state.vehicle.type}</span>
+              <span className="font-extrabold text-xs text-slate-900">{state.vehicle.type}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+              <span className="text-emerald-700 block">Odometer</span>
+              <span className="font-extrabold text-sm text-emerald-900">
+                {(state.vehicle.odometerKm || 42142).toLocaleString('en-IN')} km
+              </span>
             </div>
           </div>
         )}

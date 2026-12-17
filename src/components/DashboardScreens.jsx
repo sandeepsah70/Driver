@@ -5,16 +5,20 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Gauge,
   Headphones,
   History,
+  KeyRound,
   LayoutGrid,
   MapPin,
   Navigation,
   Phone,
   PlusCircle,
   Power,
+  Route,
   ShieldAlert,
   Sparkles,
+  Star,
   Wallet,
   X,
 } from 'lucide-react'
@@ -37,13 +41,14 @@ export function HomeScreen({
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
 
-  const topInquiry = state.isOnline && state.availableInquiries.length > 0
-    ? state.availableInquiries[0]
-    : null
+  const topInquiry =
+    state.isOnline && state.availableInquiries.length > 0
+      ? state.availableInquiries[0]
+      : null
 
   return (
     <div className="space-y-4">
-      {/* Duty Mode Bar (from Ambulance App Home Map: OFF DUTY | ON DUTY | GO TO) */}
+      {/* Duty Mode Bar: OFF DUTY | ON DUTY | GO TO */}
       <div className="bg-white rounded-2xl p-1.5 border border-slate-200 shadow-2xs grid grid-cols-3 gap-1">
         {['OFF DUTY', 'ON DUTY', 'GO TO'].map((mode) => {
           const active = state.dutyMode === mode
@@ -81,7 +86,7 @@ export function HomeScreen({
       >
         <div className="flex items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span
                 className={`w-2.5 h-2.5 rounded-full ${
                   state.isOnline ? 'bg-lime-300 animate-pulse' : 'bg-slate-400'
@@ -101,7 +106,6 @@ export function HomeScreen({
             </p>
           </div>
 
-          {/* Exact Ola-style Big Pill Toggle Switch */}
           <button
             type="button"
             onClick={onToggleOnline}
@@ -115,7 +119,7 @@ export function HomeScreen({
         </div>
       </div>
 
-      {/* Active Trip Alert Banner if a trip is currently running */}
+      {/* Active Trip Alert Banner */}
       {state.activeTrip && (
         <div className="bg-emerald-950 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md border border-emerald-700">
           <div className="flex items-center gap-3">
@@ -123,8 +127,9 @@ export function HomeScreen({
               <Navigation className="w-5 h-5 text-white" />
             </span>
             <div>
-              <div className="text-xs font-bold text-lime-300 uppercase tracking-wider">
-                Trip In Progress • {state.activeTrip.serviceType}
+              <div className="text-xs font-bold text-lime-300 uppercase tracking-wider flex items-center gap-2">
+                <span>{state.activeTrip.otpVerified ? 'ON TRIP' : 'VERIFY OTP & ODOMETER'}</span>
+                <span>• {state.activeTrip.serviceType}</span>
               </div>
               <div className="text-sm font-semibold truncate max-w-[210px] sm:max-w-xs">
                 {state.activeTrip.pickup} → {state.activeTrip.drop}
@@ -141,21 +146,39 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Incoming New Inquiry Alert Card (when online & no active trip) */}
+      {/* Incoming New Inquiry Card with OTP + Outstation Badge */}
       {topInquiry && !state.activeTrip && (
         <div className="bg-white rounded-2xl border-2 border-green-500 shadow-md p-4 space-y-3 relative overflow-hidden">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold flex items-center gap-1">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 {t.newInquiry} ({state.availableInquiries.length})
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  topInquiry.bookingType === 'Outstation'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                {topInquiry.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} •{' '}
                 {topInquiry.serviceType}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
+                <KeyRound className="w-3 h-3" />
+                OTP: {topInquiry.otp}
               </span>
             </div>
             <span className="text-base font-extrabold text-slate-900">₹{topInquiry.fare}</span>
           </div>
+
+          {topInquiry.scheduleLabel && (
+            <div className="px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] font-semibold text-indigo-800 flex items-center gap-1.5">
+              <Route className="w-3.5 h-3.5 shrink-0" />
+              {topInquiry.tripMode}: {topInquiry.scheduleLabel}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
             <div className="space-y-2">
@@ -218,25 +241,43 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Exact Ola Driver "Today's Earnings" Card */}
-      <button
-        type="button"
-        onClick={() => onNavigate('incentives')}
-        className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
-      >
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
-              ₹{state.todayEarnings.toLocaleString('en-IN')}
+      {/* Today's Earnings + Vehicle Odometer Summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('incentives')}
+          className="sm:col-span-2 bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
+              <Wallet className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
+              <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
+                ₹{state.todayEarnings.toLocaleString('en-IN')}
+              </div>
             </div>
           </div>
-        </div>
-        <ChevronRight className="w-5 h-5 text-slate-400" />
-      </button>
+          <ChevronRight className="w-5 h-5 text-slate-400" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('documents')}
+          className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center gap-3 text-left cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center shrink-0">
+            <Gauge className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-[11px] font-semibold text-slate-400">Odometer</div>
+            <div className="font-display text-base font-extrabold text-slate-900">
+              {(state.vehicle.odometerKm || 42142).toLocaleString('en-IN')} km
+            </div>
+          </div>
+        </button>
+      </div>
 
       {/* Exact Ola Driver 4 Quick Action Tiles */}
       <div className="grid grid-cols-4 gap-2.5">
@@ -263,25 +304,35 @@ export function HomeScreen({
         })}
       </div>
 
-      {/* Live Map Preview Card + Quick Inquiry Trigger */}
+      {/* Live Map Preview Card + Local & Outstation Inquiry Simulators */}
       <div className="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display font-bold text-sm text-slate-900">
               Live GPS Radar • Indore Sector
             </h3>
             <p className="text-[11px] text-slate-500">
-              Vehicle: {state.vehicle.number} ({state.vehicle.type})
+              {state.vehicle.number} ({state.vehicle.type})
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onSimulateInquiry}
-            className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
-            Simulate Inquiry
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onSimulateInquiry('Local')}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <PlusCircle className="w-3.5 h-3.5 text-lime-300" />
+              Local Inquiry
+            </button>
+            <button
+              type="button"
+              onClick={() => onSimulateInquiry('Outstation')}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Route className="w-3.5 h-3.5 text-indigo-100" />
+              Outstation
+            </button>
+          </div>
         </div>
 
         <CityMap
@@ -292,7 +343,7 @@ export function HomeScreen({
         />
       </div>
 
-      {/* Exact Ola Driver "Drive More Earn More" Dark Promotional Banner */}
+      {/* Dark Promotional Banner */}
       <div
         onClick={() => onNavigate('incentives')}
         className="relative rounded-2xl bg-gradient-to-r from-[#0B1F13] via-[#133821] to-[#166534] text-white p-5 overflow-hidden shadow-sm cursor-pointer hover:brightness-105 transition"
@@ -356,9 +407,16 @@ export function HomeScreen({
 }
 
 export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSaveServices }) {
+  const badgeStyle = (badge) => {
+    if (badge === 'Micro') return 'bg-sky-50 text-sky-700 border-sky-200'
+    if (badge === 'Mini') return 'bg-emerald-50 text-emerald-700 border-emerald-200'
+    if (badge === 'Big' || badge === 'Big / ICU') return 'bg-amber-50 text-amber-800 border-amber-200'
+    if (badge === 'Outstation') return 'bg-indigo-50 text-indigo-700 border-indigo-200'
+    return 'bg-slate-100 text-slate-700 border-slate-200'
+  }
+
   return (
     <div className="space-y-4">
-      {/* Status Hero Card matching Image 2 Duty Status */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-2xs space-y-4">
         <div className="flex justify-center">
           <div
@@ -382,7 +440,7 @@ export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSav
           </h2>
           <p className="text-sm text-slate-500 mt-1">
             {state.isOnline
-              ? 'You will receive inquiries for your enabled ambulance services.'
+              ? 'You will receive inquiries for your enabled Micro, Mini, Big & Outstation services.'
               : 'Turn On Duty to start receiving live emergency & hospital requests.'}
           </p>
         </div>
@@ -400,15 +458,15 @@ export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSav
         </button>
       </div>
 
-      {/* Your Services Toggles (from Duty Status & Select Services screens) */}
+      {/* Ambulance Categories & Service Toggles */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-display font-bold text-base text-slate-900">
-              Your Services & Selection
+              Your Services & Vehicle Categories
             </h3>
             <p className="text-xs text-slate-500">
-              Choose which ambulance categories you are available to accept
+              Micro Category, Mini Category, Big Ambulance & Outstation toggles
             </p>
           </div>
           <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
@@ -420,20 +478,31 @@ export function DutyStatusScreen({ state, onToggleOnline, onToggleService, onSav
           {SERVICE_OPTIONS.map((svc) => {
             const enabled = !!state.enabledServices[svc.id]
             return (
-              <div key={svc.id} className="py-3 flex items-center justify-between gap-3">
+              <div key={svc.id} className="py-3.5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                       enabled ? 'bg-green-50 text-green-600' : 'bg-slate-100 text-slate-400'
                     }`}
                   >
                     <Ambulance className="w-5 h-5" />
                   </div>
                   <div>
-                    <div className="text-sm font-bold text-slate-900">
-                      {state.language === 'hi' ? svc.hiName : svc.name}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-bold text-slate-900">
+                        {state.language === 'hi' ? svc.hiName : svc.name}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeStyle(
+                          svc.categoryBadge
+                        )}`}
+                      >
+                        {svc.categoryBadge}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-500">{svc.desc}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {svc.desc} • Base ₹{svc.baseFare}
+                    </div>
                   </div>
                 </div>
 
@@ -471,18 +540,126 @@ export function TripsScreen({
   onOpenNavigation,
   onSimulateInquiry,
 }) {
-  const [subTab, setSubTab] = useState('available') // 'live' | 'available' | 'history'
-  const [sortOrder, setSortOrder] = useState('new') // 'new' | 'old'
+  const [subTab, setSubTab] = useState('available') // 'live' | 'available' | 'outstation' | 'history'
+  const [sortOrder, setSortOrder] = useState('new')
   const [selectedTrip, setSelectedTrip] = useState(null)
-  const [visibleCount, setVisibleCount] = useState(4)
+  const [visibleCount, setVisibleCount] = useState(5)
+
+  const outstationInquiries = state.availableInquiries.filter(
+    (i) => i.bookingType === 'Outstation'
+  )
 
   const sortedHistory = [...state.tripHistory].sort((a, b) =>
     sortOrder === 'new' ? b.timestamp - a.timestamp : a.timestamp - b.timestamp
   )
 
+  const renderInquiryList = (list) =>
+    list.length > 0 ? (
+      <div className="space-y-3">
+        {list.map((inq) => (
+          <div
+            key={inq.id}
+            className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs"
+          >
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                    inq.bookingType === 'Outstation'
+                      ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}
+                >
+                  {inq.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} • {inq.serviceType}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
+                  <KeyRound className="w-3 h-3" /> OTP: {inq.otp}
+                </span>
+              </div>
+              <span className="font-display font-extrabold text-lg text-slate-900">
+                ₹{inq.fare}
+              </span>
+            </div>
+
+            {inq.scheduleLabel && (
+              <div className="px-3 py-1.5 rounded-xl bg-indigo-50/70 text-[11px] font-semibold text-indigo-800">
+                {inq.tripMode} • {inq.scheduleLabel}
+              </div>
+            )}
+
+            <div className="space-y-1.5 text-sm">
+              <div className="flex items-center gap-2 text-slate-800 font-semibold">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0" />
+                {inq.pickup}
+              </div>
+              <div className="flex items-center gap-2 text-slate-800 font-semibold">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
+                {inq.drop}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-2.5">
+              <span className="flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5" /> {inq.distanceKm} km • {inq.etaMin} min
+              </span>
+              <span className="flex items-center gap-1 font-medium text-slate-700">
+                <Phone className="w-3.5 h-3.5 text-green-600" /> {inq.virtualNumber}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => onAcceptInquiry(inq)}
+                className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                onClick={() => onRejectInquiry(inq.id)}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInquiryDetails(inq)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+              >
+                View Details
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    ) : (
+      <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
+        <h3 className="font-display font-bold text-base text-slate-900">No Inquiries Yet</h3>
+        <p className="text-xs text-slate-500">
+          Stay on duty, new rides will pop up here. You can simulate Local or Outstation inquiries below.
+        </p>
+        <div className="flex justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSimulateInquiry('Local')}
+            className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+          >
+            + Local Inquiry
+          </button>
+          <button
+            type="button"
+            onClick={() => onSimulateInquiry('Outstation')}
+            className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+          >
+            + Outstation Booking
+          </button>
+        </div>
+      </div>
+    )
+
   return (
     <div className="space-y-4">
-      {/* Total Rides Header Card */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-green-700 flex items-center justify-center">
@@ -496,7 +673,7 @@ export function TripsScreen({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <select
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value)}
@@ -507,26 +684,34 @@ export function TripsScreen({
           </select>
           <button
             type="button"
-            onClick={onSimulateInquiry}
+            onClick={() => onSimulateInquiry('Local')}
             className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-black cursor-pointer"
           >
-            + New Request
+            + Local
+          </button>
+          <button
+            type="button"
+            onClick={() => onSimulateInquiry('Outstation')}
+            className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 cursor-pointer"
+          >
+            + Outstation
           </button>
         </div>
       </div>
 
-      {/* Live / Available / Trip History Segmented Tabs */}
-      <div className="grid grid-cols-3 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
+      {/* Segmented Tabs: Live | Available | Outstation | History */}
+      <div className="grid grid-cols-4 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
         {[
           { id: 'live', label: `Live (${state.activeTrip ? 1 : 0})` },
-          { id: 'available', label: `Available (${state.availableInquiries.length})` },
+          { id: 'available', label: `All (${state.availableInquiries.length})` },
+          { id: 'outstation', label: `Outstation (${outstationInquiries.length})` },
           { id: 'history', label: `History (${state.tripHistory.length})` },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setSubTab(tab.id)}
-            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+            className={`py-2.5 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer ${
               subTab === tab.id
                 ? 'bg-[#16A34A] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50'
@@ -537,13 +722,12 @@ export function TripsScreen({
         ))}
       </div>
 
-      {/* TAB: LIVE TRIP */}
-      {subTab === 'live' && (
-        state.activeTrip ? (
+      {subTab === 'live' &&
+        (state.activeTrip ? (
           <div className="bg-white rounded-2xl border-2 border-green-500 p-5 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs font-bold">
-                ON TRIP IN PROGRESS
+                {state.activeTrip.otpVerified ? 'ON TRIP IN PROGRESS' : 'OTP & ODOMETER PENDING'}
               </span>
               <span className="font-bold text-slate-900">₹{state.activeTrip.fare}</span>
             </div>
@@ -570,7 +754,7 @@ export function TripsScreen({
             </div>
             <h3 className="font-display font-bold text-base text-slate-900">No Live Trips Yet</h3>
             <p className="text-xs text-slate-500 max-w-xs mx-auto">
-              Stay on duty, new emergency & patient transport rides will pop up here.
+              Stay on duty, new emergency & outstation rides will pop up here.
             </p>
             <button
               type="button"
@@ -580,96 +764,11 @@ export function TripsScreen({
               Check Available Inquiries
             </button>
           </div>
-        )
-      )}
+        ))}
 
-      {/* TAB: AVAILABLE INQUIRIES */}
-      {subTab === 'available' && (
-        state.availableInquiries.length > 0 ? (
-          <div className="space-y-3">
-            {state.availableInquiries.map((inq) => (
-              <div
-                key={inq.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
-                      {inq.serviceType}
-                    </span>
-                    <span className="text-[11px] font-semibold text-red-600 bg-red-50 px-2 py-0.5 rounded-full">
-                      {inq.urgency}
-                    </span>
-                  </div>
-                  <span className="font-display font-extrabold text-lg text-slate-900">
-                    ₹{inq.fare}
-                  </span>
-                </div>
+      {subTab === 'available' && renderInquiryList(state.availableInquiries)}
+      {subTab === 'outstation' && renderInquiryList(outstationInquiries)}
 
-                <div className="space-y-1.5 text-sm">
-                  <div className="flex items-center gap-2 text-slate-800 font-semibold">
-                    <span className="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0" />
-                    {inq.pickup}
-                  </div>
-                  <div className="flex items-center gap-2 text-slate-800 font-semibold">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
-                    {inq.drop}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between text-xs text-slate-500 border-t border-slate-100 pt-2.5">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" /> {inq.distanceKm} km • {inq.etaMin} min
-                  </span>
-                  <span className="flex items-center gap-1 font-medium text-slate-700">
-                    <Phone className="w-3.5 h-3.5 text-green-600" /> {inq.virtualNumber}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onAcceptInquiry(inq)}
-                    className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRejectInquiry(inq.id)}
-                    className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-                  >
-                    Reject
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenInquiryDetails(inq)}
-                    className="py-2.5 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">
-            <h3 className="font-display font-bold text-base text-slate-900">No Trips Yet</h3>
-            <p className="text-xs text-slate-500">
-              Stay on duty, new rides will pop up here. You can also simulate a new inquiry.
-            </p>
-            <button
-              type="button"
-              onClick={onSimulateInquiry}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
-            >
-              Simulate Incoming Inquiry
-            </button>
-          </div>
-        )
-      )}
-
-      {/* TAB: TRIP HISTORY */}
       {subTab === 'history' && (
         <div className="space-y-3">
           {sortedHistory.slice(0, visibleCount).map((trip) => (
@@ -680,19 +779,40 @@ export function TripsScreen({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="text-xs text-slate-400 font-medium">{trip.dateLabel}</div>
+                  <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
+                    <span>{trip.dateLabel}</span>
+                    {trip.bookingType === 'Outstation' && (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                        OUTSTATION
+                      </span>
+                    )}
+                  </div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">{trip.routeShort}</div>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    {trip.serviceType} • {trip.distanceKm} km
+                  <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                    <span>{trip.serviceType}</span>
+                    <span>• {trip.distanceKm} km</span>
+                    {trip.startOdometer != null && trip.endOdometer != null && (
+                      <span className="text-slate-600 font-medium">
+                        • Odo: {trip.startOdometer}→{trip.endOdometer} km
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="font-display font-extrabold text-base text-slate-900">
                     ₹{trip.fare}
                   </div>
-                  <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[11px] font-bold">
-                    {trip.status}
-                  </span>
+                  <div className="flex items-center justify-end gap-1 mt-1">
+                    {trip.customerRatingGiven && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold inline-flex items-center gap-0.5">
+                        {trip.customerRatingGiven}
+                        <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                      </span>
+                    )}
+                    <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[11px] font-bold">
+                      {trip.status}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -739,9 +859,31 @@ export function TripsScreen({
                 <span className="text-xs text-slate-400 block">Drop</span>
                 <span className="font-semibold text-slate-900">{selectedTrip.drop}</span>
               </div>
-              <div className="flex justify-between text-xs text-slate-600 pt-2 border-t border-slate-100">
-                <span>Service: {selectedTrip.serviceType}</span>
-                <span>Distance: {selectedTrip.distanceKm} km</span>
+              <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-100">
+                <div>
+                  <span className="text-slate-400 block">Start Odometer</span>
+                  <span className="font-bold text-slate-900">
+                    {selectedTrip.startOdometer || '—'} km
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">End Odometer</span>
+                  <span className="font-bold text-slate-900">
+                    {selectedTrip.endOdometer || '—'} km
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Trip OTP</span>
+                  <span className="font-bold text-slate-900">{selectedTrip.otp || 'Verified'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Customer Rating</span>
+                  <span className="font-bold text-amber-600">
+                    {selectedTrip.customerRatingGiven
+                      ? `${selectedTrip.customerRatingGiven} ★`
+                      : 'Not rated'}
+                  </span>
+                </div>
               </div>
             </div>
             <button

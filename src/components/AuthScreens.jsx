@@ -531,11 +531,13 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
                     onChange={(e) => setVehicle({ ...vehicle, type: e.target.value })}
                     className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
                   >
-                    <option>Mini Ambulance</option>
+                    <option>Micro Category Ambulance</option>
+                    <option>Mini Category Ambulance</option>
                     <option>Mini Non AC</option>
+                    <option>Big Ambulance (Traveller)</option>
                     <option>ICU Ambulance</option>
                     <option>Dead Body Van</option>
-                    <option>Outstation Rental</option>
+                    <option>Outstation Booking</option>
                     <option>Local Rental</option>
                   </select>
                 </div>

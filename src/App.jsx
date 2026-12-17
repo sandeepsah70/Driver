@@ -10,12 +10,14 @@ import {
   Landmark,
   LogOut,
   Map,
+  MapPin,
   Menu,
   PackageCheck,
   PhoneCall,
   PhoneOff,
   Power,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Trophy,
@@ -44,7 +46,7 @@ import {
 } from './components/TripWorkflowScreens'
 import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
 
-const STORAGE_KEY = 'ambulance_driver_ola_portal_v1'
+const STORAGE_KEY = 'ambulance_driver_ola_portal_v2'
 
 export function App() {
   const [state, setState] = useState(() => {
@@ -62,6 +64,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [activeCall, setActiveCall] = useState(null) // { number, name }
+  const [sosModalOpen, setSosModalOpen] = useState(false)
 
   useEffect(() => {
     try {
@@ -111,12 +114,15 @@ export function App() {
     showToast(`Duty mode changed to ${mode}`, 'success')
   }
 
-  const handleSimulateInquiry = () => {
-    const template =
-      SAMPLE_INQUIRIES[Math.floor(Math.random() * SAMPLE_INQUIRIES.length)]
+  const handleSimulateInquiry = (kind = 'Local') => {
+    const pool = SAMPLE_INQUIRIES.filter((item) => item.bookingType === kind)
+    const source = pool.length > 0 ? pool : SAMPLE_INQUIRIES
+    const template = source[Math.floor(Math.random() * source.length)]
+    const freshOtp = String(Math.floor(1000 + Math.random() * 9000))
     const newInq = {
       ...template,
       id: `INQ-${Math.floor(1000 + Math.random() * 9000)}`,
+      otp: freshOtp,
       createdAt: 'Just now',
     }
     setState((prev) => ({
@@ -127,7 +133,7 @@ export function App() {
       notifications: [
         {
           id: `NTF-${Date.now()}`,
-          title: 'New Inquiry Received',
+          title: `New ${newInq.bookingType} Inquiry (OTP: ${freshOtp})`,
           subtitle: `${newInq.serviceType}: ${newInq.pickup} → ${newInq.drop}`,
           time: 'Just now',
           read: false,
@@ -136,7 +142,7 @@ export function App() {
         ...prev.notifications,
       ],
     }))
-    showToast(`New ${newInq.serviceType} inquiry received!`, 'success')
+    showToast(`New ${newInq.bookingType} inquiry received! OTP: ${freshOtp}`, 'success')
   }
 
   const handleAcceptInquiry = (inquiry) => {
@@ -146,12 +152,30 @@ export function App() {
     }
     setState((prev) => ({
       ...prev,
-      activeTrip: inquiry,
+      activeTrip: {
+        ...inquiry,
+        otpVerified: false,
+        startOdometer: prev.vehicle.odometerKm || 42142,
+      },
       availableInquiries: prev.availableInquiries.filter((i) => i.id !== inquiry.id),
       activeTab: 'navigation',
       sirenActive: true,
     }))
-    showToast('Inquiry accepted! Starting GPS navigation.', 'success')
+    showToast('Inquiry accepted! Verify customer OTP & Start Odometer.', 'success')
+  }
+
+  const handleVerifyStartTrip = (startOdometer) => {
+    setState((prev) => ({
+      ...prev,
+      vehicle: {
+        ...prev.vehicle,
+        odometerKm: startOdometer,
+      },
+      activeTrip: prev.activeTrip
+        ? { ...prev.activeTrip, otpVerified: true, startOdometer }
+        : null,
+    }))
+    showToast(`OTP verified! Trip started at ${startOdometer} km.`, 'success')
   }
 
   const handleRejectInquiry = (inquiryId) => {
@@ -163,9 +187,14 @@ export function App() {
     showToast('Inquiry declined', 'info')
   }
 
-  const handleEndTrip = (trip) => {
+  const handleEndTrip = (trip, endOdometer) => {
+    const startOdo = trip.startOdometer || state.vehicle.odometerKm || 42142
+    const finalEndOdo = endOdometer || Math.round(startOdo + Number(trip.distanceKm || 2))
+    const drivenKm = Math.max(1, finalEndOdo - startOdo)
+
     const completed = {
       id: `TRP-2026-${Math.floor(200 + Math.random() * 700)}`,
+      bookingType: trip.bookingType || 'Local',
       dateLabel: '17 Dec, Just now',
       timestamp: Date.now(),
       pickup: trip.pickup,
@@ -173,7 +202,11 @@ export function App() {
       routeShort: `${trip.pickup.split(',')[0]} → ${trip.drop.split(',')[0]}`,
       serviceType: trip.serviceType,
       patientName: trip.patientName,
-      distanceKm: trip.distanceKm,
+      distanceKm: drivenKm,
+      startOdometer: startOdo,
+      endOdometer: finalEndOdo,
+      otp: trip.otp,
+      customerRatingGiven: null,
       durationMin: trip.etaMin,
       fare: trip.fare,
       status: 'Completed',
@@ -182,7 +215,7 @@ export function App() {
     const txn = {
       id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
       date: '17 Dec',
-      title: `Trip Earnings (${completed.id})`,
+      title: `${completed.bookingType} Earnings (${completed.id})`,
       type: 'credit',
       amount: trip.fare,
     }
@@ -191,6 +224,10 @@ export function App() {
       ...prev,
       activeTrip: null,
       sirenActive: false,
+      vehicle: {
+        ...prev.vehicle,
+        odometerKm: finalEndOdo,
+      },
       lastCompletedTrip: completed,
       todayEarnings: prev.todayEarnings + trip.fare,
       walletBalance: prev.walletBalance + trip.fare,
@@ -201,7 +238,7 @@ export function App() {
         {
           id: `NTF-${Date.now()}`,
           title: 'Trip Completed',
-          subtitle: `₹${trip.fare} credited for ${completed.routeShort}`,
+          subtitle: `₹${trip.fare} credited • ${drivenKm} km driven (${startOdo}→${finalEndOdo})`,
           time: 'Just now',
           read: false,
           targetTab: 'wallet',
@@ -210,10 +247,35 @@ export function App() {
       ],
       activeTab: 'trip_completed',
     }))
-    showToast(`Trip completed! ₹${trip.fare} added to wallet.`, 'success')
+    showToast(`Trip completed! ${drivenKm} km recorded & ₹${trip.fare} credited.`, 'success')
   }
 
-  // Auth screens
+  const handleRateCustomer = (tripId, stars, tags, note) => {
+    setState((prev) => ({
+      ...prev,
+      lastCompletedTrip:
+        prev.lastCompletedTrip?.id === tripId
+          ? {
+              ...prev.lastCompletedTrip,
+              customerRatingGiven: stars,
+              customerRatingTags: tags,
+              customerRatingNote: note,
+            }
+          : prev.lastCompletedTrip,
+      tripHistory: prev.tripHistory.map((trp) =>
+        trp.id === tripId
+          ? {
+              ...trp,
+              customerRatingGiven: stars,
+              customerRatingTags: tags,
+              customerRatingNote: note,
+            }
+          : trp
+      ),
+    }))
+    showToast(`Customer rated ${stars} ★ — Thank you!`, 'success')
+  }
+
   if (state.screen === 'splash') {
     return (
       <>
@@ -273,11 +335,10 @@ export function App() {
     )
   }
 
-  // Main App Navigation Definitions
   const sidebarLinks = [
     { id: 'home', label: t.home, icon: Home },
     { id: 'duty', label: 'Duty & Services', icon: SlidersHorizontal },
-    { id: 'trips', label: 'Trips & Inquiries', icon: History },
+    { id: 'trips', label: 'Trips & Outstation', icon: History },
     { id: 'navigation', label: 'Live Map / Active Trip', icon: Map },
     { id: 'incentives', label: t.incentives, icon: Trophy },
     { id: 'wallet', label: t.wallet, icon: Wallet },
@@ -300,15 +361,15 @@ export function App() {
 
   const pageTitles = {
     home: 'Driver Dashboard',
-    duty: 'Duty Status & Services',
-    trips: 'Trips & Inquiries',
+    duty: 'Duty Status & Categories',
+    trips: 'Trips & Outstation Bookings',
     inquiry_details: 'Inquiry Details',
-    navigation: 'Live Navigation',
-    trip_completed: 'Trip Completed',
+    navigation: 'Live Navigation & OTP',
+    trip_completed: 'Trip Completed & Rating',
     incentives: 'Incentives & Earnings',
     wallet: 'My Wallet',
     profile: 'Driver Profile',
-    documents: 'Vehicle & Documents',
+    documents: 'Vehicle, Odometer & Documents',
     package: 'Package Details',
     notifications: 'Notifications',
     bank: 'Bank Details',
@@ -333,7 +394,6 @@ export function App() {
           </span>
         </div>
 
-        {/* Driver Quick Card */}
         <div
           onClick={() => navigateTab('profile')}
           className="m-4 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-3 cursor-pointer hover:border-green-400 transition"
@@ -380,7 +440,15 @@ export function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-100">
+        <div className="p-3 border-t border-slate-100 space-y-2">
+          <button
+            type="button"
+            onClick={() => setSosModalOpen(true)}
+            className="w-full px-3.5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white flex items-center justify-center gap-2 text-xs font-extrabold cursor-pointer shadow-xs"
+          >
+            <ShieldAlert className="w-4 h-4" />
+            SOS EMERGENCY CALL
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -397,7 +465,7 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
-        {/* Sticky Top Header (Ola Driver Header on Mobile + Clean Web Toolbar on Desktop) */}
+        {/* Sticky Top Header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
@@ -429,7 +497,18 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2">
+            {/* Global SOS Emergency Call Button */}
+            <button
+              type="button"
+              onClick={() => setSosModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Emergency SOS Call"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              SOS
+            </button>
+
             <button
               type="button"
               onClick={() =>
@@ -468,7 +547,6 @@ export function App() {
           </div>
         </header>
 
-        {/* Responsive Page Container */}
         <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
           {state.activeTab === 'home' && (
             <HomeScreen
@@ -507,7 +585,7 @@ export function App() {
                   },
                 }))
               }
-              onSaveServices={() => showToast('Service preferences saved!', 'success')}
+              onSaveServices={() => showToast('Service categories & preferences saved!', 'success')}
             />
           )}
 
@@ -540,20 +618,26 @@ export function App() {
 
           {state.activeTab === 'navigation' && (
             <ActiveNavigationScreen
+              key={state.activeTrip?.id || 'no-trip'}
               trip={state.activeTrip}
+              vehicleOdometer={state.vehicle.odometerKm}
               sirenActive={state.sirenActive}
               onToggleSiren={() =>
                 setState((p) => ({ ...p, sirenActive: !p.sirenActive }))
               }
+              onVerifyStartTrip={handleVerifyStartTrip}
               onEndTrip={handleEndTrip}
               onCall={(number, name) => setActiveCall({ number, name })}
+              onOpenSos={() => setSosModalOpen(true)}
               onBackHome={() => navigateTab('home')}
+              showToast={showToast}
             />
           )}
 
           {state.activeTab === 'trip_completed' && (
             <TripCompletedScreen
               trip={state.lastCompletedTrip}
+              onRateCustomer={handleRateCustomer}
               onViewHistory={() => navigateTab('trips')}
               onBackHome={() => navigateTab('home')}
             />
@@ -783,7 +867,7 @@ export function App() {
         </nav>
       </div>
 
-      {/* Mobile Hamburger Slide-out Drawer */}
+      {/* Mobile Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
@@ -840,7 +924,73 @@ export function App() {
         </div>
       )}
 
-      {/* Simulated Virtual Call Overlay */}
+      {/* SOS Emergency Modal */}
+      {sosModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4 border-2 border-red-500">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-10 h-10 rounded-full bg-red-600 text-white flex items-center justify-center animate-pulse">
+                  <ShieldAlert className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="font-display font-extrabold text-lg text-red-700">
+                    SOS Emergency Call
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Instant 24×7 Police, Ambulance & Fleet Control
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSosModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {[
+                { label: 'National Ambulance Control', number: '108', color: 'bg-red-600 hover:bg-red-700' },
+                { label: 'Police / Emergency Helpline', number: '112', color: 'bg-slate-900 hover:bg-black' },
+                { label: 'Fleet SOS & Hospital Desk', number: '080-3355-3355', color: 'bg-emerald-700 hover:bg-emerald-800' },
+              ].map((item) => (
+                <button
+                  key={item.number}
+                  type="button"
+                  onClick={() => {
+                    setSosModalOpen(false)
+                    setActiveCall({ number: item.number, name: `SOS: ${item.label}` })
+                  }}
+                  className={`w-full p-3.5 rounded-2xl text-white flex items-center justify-between font-bold text-sm shadow-xs cursor-pointer ${item.color}`}
+                >
+                  <span className="text-left">
+                    <span className="block text-xs opacity-90">{item.label}</span>
+                    <span className="text-base font-extrabold">{item.number}</span>
+                  </span>
+                  <PhoneCall className="w-5 h-5" />
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSosModalOpen(false)
+                showToast('Live GPS coordinates shared with Fleet Control & Police (112)', 'success')
+              }}
+              className="w-full py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MapPin className="w-4 h-4" />
+              Share Live GPS Location Now
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Simulated Virtual / SOS Call Overlay */}
       {activeCall && (
         <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-slate-900 text-white rounded-3xl max-w-xs w-full p-6 text-center space-y-5 border border-slate-700 shadow-2xl">
@@ -849,7 +999,7 @@ export function App() {
             </div>
             <div>
               <div className="text-xs font-semibold text-lime-300 uppercase tracking-wider">
-                Connecting Masked Call
+                Connecting Call
               </div>
               <div className="font-display text-xl font-bold mt-1">{activeCall.name}</div>
               <div className="text-sm text-slate-300 mt-0.5">{activeCall.number}</div>
