@@ -75,16 +75,6 @@ export const AMBULANCE_CATALOG = {
       price: 4000,
       desc: 'Advanced Cardiac Life Support (ACLS) + Doctor',
     },
-    {
-      id: 'icu_ventilator',
-      name: 'ICU with Ventilator',
-      shortName: 'ICU Ventilator',
-      category: 'ICU',
-      etaMin: 9,
-      distanceKm: 2.8,
-      price: 4500,
-      desc: 'Full life-support ventilator + multipara monitor',
-    },
   ],
   'Dead Body': [
     {
@@ -161,23 +151,13 @@ export const AMBULANCE_CATALOG = {
     },
     {
       id: 'out_winger',
-      name: 'Winger Outstation',
-      shortName: 'Winger',
+      name: 'Winger BLS Outstation',
+      shortName: 'Winger BLS Outstation',
       category: 'Outstation',
       etaMin: 14,
       distanceKm: 120,
       price: 3200,
       desc: 'Spacious family + patient outstation cabin',
-    },
-    {
-      id: 'out_icu_bls_winger',
-      name: 'ICU BLS Winger',
-      shortName: 'ICU BLS Winger',
-      category: 'Outstation',
-      etaMin: 15,
-      distanceKm: 150,
-      price: 3900,
-      desc: 'Dual BLS + ICU equipment for inter-city routes',
     },
     {
       id: 'out_bls_force_traveller',
@@ -428,9 +408,9 @@ export const POPULAR_AMBULANCES = [
   {
     id: 'pa-2',
     cat: 'ICU',
-    vehicleId: 'icu_ventilator',
-    name: 'ICU with Ventilator',
-    subtitle: 'Paramedic + Cardiac Monitor',
+    vehicleId: 'icu_force',
+    name: 'Force ICU',
+    subtitle: 'ACLS + Cardiac Monitor & Doctor',
     tag: 'ICU',
   },
   {

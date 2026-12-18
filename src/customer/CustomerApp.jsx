@@ -99,8 +99,46 @@ export default function CustomerApp() {
   const navigate = (tab) => {
     setState((p) => ({ ...p, activeTab: tab }))
     setDrawerOpen(false)
+    window.history.pushState({ screen: 'app', tab }, '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  // Keep browser/mobile Back button inside the app instead of leaving the website
+  useEffect(() => {
+    if (!window.history.state?.saiseva) {
+      window.history.replaceState({ saiseva: true, screen: state.screen, tab: state.activeTab }, '')
+      window.history.pushState({ saiseva: true, screen: state.screen, tab: state.activeTab }, '')
+    }
+    const onPopState = (e) => {
+      if (drawerOpen) {
+        setDrawerOpen(false)
+        window.history.pushState({ saiseva: true, screen: state.screen, tab: state.activeTab }, '')
+        return
+      }
+      if (activeCall) {
+        setActiveCall(null)
+        window.history.pushState({ saiseva: true, screen: state.screen, tab: state.activeTab }, '')
+        return
+      }
+      const targetTab = e.state?.tab
+      const targetScreen = e.state?.screen
+      setState((prev) => {
+        if (prev.screen === 'auth') {
+          return { ...prev, screen: 'splash' }
+        }
+        if (prev.screen === 'app' && prev.activeTab !== 'home') {
+          return { ...prev, activeTab: targetTab && targetTab !== prev.activeTab ? targetTab : 'home' }
+        }
+        if (targetScreen && targetScreen !== prev.screen) {
+          return { ...prev, screen: targetScreen }
+        }
+        return prev
+      })
+      window.history.pushState({ saiseva: true, screen: 'app', tab: 'home' }, '')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [drawerOpen, activeCall, state.screen, state.activeTab])
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -205,6 +243,7 @@ export default function CustomerApp() {
     docMode,
     docFileName,
     paymentScheme,
+    goToAmbulance,
   }) => {
     const bedRecord = {
       id: `BED-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -234,11 +273,14 @@ export default function CustomerApp() {
       ...p,
       bookings: [bedRecord, ...p.bookings],
       dropAddress: `${hospital.name}, ${hospital.area}`,
-      activeTab: 'book',
+      activeTab: goToAmbulance ? 'book' : 'bookings',
     }))
+    window.history.pushState({ saiseva: true, screen: 'app', tab: goToAmbulance ? 'book' : 'bookings' }, '')
     syncCustomerBooking(state.user, bedRecord)
     showToast(
-      `${bedType} reserved at ${hospital.name} (${paymentScheme})! Now choose ambulance.`,
+      goToAmbulance
+        ? `Bed reserved at ${hospital.name} (${paymentScheme})! Select ambulance now.`
+        : `Bed reserved successfully at ${hospital.name} (${paymentScheme})!`,
       'success'
     )
   }

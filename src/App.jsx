@@ -95,8 +95,41 @@ export function App() {
   const navigateTab = (tab) => {
     setState((prev) => ({ ...prev, activeTab: tab }))
     setDrawerOpen(false)
+    window.history.pushState({ saisevaDriver: true, tab }, '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+
+  // Keep mobile/browser Back button inside the Driver Portal
+  useEffect(() => {
+    if (!window.history.state?.saisevaDriver) {
+      window.history.replaceState({ saisevaDriver: true, tab: state.activeTab }, '')
+      window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
+    }
+    const onPopState = () => {
+      if (drawerOpen) {
+        setDrawerOpen(false)
+        window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
+        return
+      }
+      if (sosModalOpen) {
+        setSosModalOpen(false)
+        window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
+        return
+      }
+      setState((prev) => {
+        if (prev.screen === 'login' || prev.screen === 'register') {
+          return { ...prev, screen: 'splash' }
+        }
+        if (prev.screen === 'app' && prev.activeTab !== 'home') {
+          return { ...prev, activeTab: prev.activeTab === 'inquiry_details' ? 'trips' : 'home' }
+        }
+        return prev
+      })
+      window.history.pushState({ saisevaDriver: true, tab: 'home' }, '')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [drawerOpen, sosModalOpen, state.activeTab])
 
   const toggleOnline = () => {
     setState((prev) => {

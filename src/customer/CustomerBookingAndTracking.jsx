@@ -39,6 +39,7 @@ export function BookAmbulanceScreen({
   onChangeAddonField,
   onConfirmBooking,
 }) {
+  const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
   const cat = state.selectedCategory || 'BLS'
   const vehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
   const chosenVehicle =
@@ -57,7 +58,7 @@ export function BookAmbulanceScreen({
   if ((cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && state.addons.oxygen) {
     addonsTotal += 250
   }
-  if (state.addons.ac) {
+  if (cat !== 'ICU' && state.addons.ac) {
     addonsTotal += 200
   }
   if (cat === 'Dead Body' && state.addons.freezerBox) {
@@ -407,27 +408,29 @@ export function BookAmbulanceScreen({
             </div>
           )}
 
-          {/* AC Facility */}
-          <div className="py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
-                <Snowflake className="w-4 h-4" />
+          {/* AC Facility (Removed for ICU category) */}
+          {cat !== 'ICU' && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                  <Snowflake className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
+                  <div className="text-[11px] text-slate-500">+₹200</div>
+                </div>
               </div>
-              <div>
-                <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
-                <div className="text-[11px] text-slate-500">+₹200</div>
-              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAddon('ac')}
+                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                  state.addons.ac ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onToggleAddon('ac')}
-              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                state.addons.ac ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-white shadow" />
-            </button>
-          </div>
+          )}
 
           {/* Shifting Boy Number / Quantity Input (Across all categories) */}
           <div className="py-2.5 flex items-center justify-between gap-3">
@@ -485,11 +488,54 @@ export function BookAmbulanceScreen({
       {/* Confirm Book Ambulance CTA */}
       <button
         type="button"
-        onClick={() => onConfirmBooking(chosenVehicle, totalFare)}
+        onClick={() => setFareConfirmOpen(true)}
         className="w-full py-4 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-display font-extrabold text-base shadow-md transition cursor-pointer"
       >
         Book Ambulance • ₹{totalFare.toLocaleString('en-IN')}
       </button>
+
+      {/* Dynamic Fare Notice Popup */}
+      {fareConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Fare &amp; Booking Notice
+                </h3>
+                <p className="text-[11px] text-slate-500">Estimated Total: ₹{totalFare.toLocaleString('en-IN')}</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 leading-relaxed">
+              Fare will be changed based on actual time and distance. This amount is not fixed and may change according to travel time or distance.
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setFareConfirmOpen(false)}
+                className="py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFareConfirmOpen(false)
+                  onConfirmBooking(chosenVehicle, totalFare)
+                }}
+                className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+              >
+                OK, Confirm Booking
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

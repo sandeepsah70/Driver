@@ -537,6 +537,7 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
   const [docMode, setDocMode] = useState('no_document') // 'no_document' | 'with_document'
   const [docFileName, setDocFileName] = useState('')
   const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
+  const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | 'book_ambulance' | null
 
   const listSource = facilityKind === 'rehab' ? REHAB_CENTERS_LIST : HOSPITALS_LIST
   const filtered = listSource.filter(
@@ -805,36 +806,102 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (!patientName.trim()) {
-                  showToast('Please enter Patient Name', 'error')
-                  return
-                }
-                if (docMode === 'with_document' && !docFileName) {
-                  showToast('Please upload document or select No Document', 'error')
-                  return
-                }
-                onConfirmBed({
-                  hospital: selectedPlace,
-                  bedType: selectedPlace.kind === 'Rehab / Physiotherapy' ? 'Rehab Bed' : 'Hospital Bed',
-                  patientName: patientName.trim(),
-                  disease: disease.trim() || 'General Care',
-                  docMode,
-                  docFileName,
-                  paymentScheme,
-                })
-                setSelectedPlace(null)
-                setPatientName('')
-                setDisease('')
-                setDocFileName('')
-              }}
-              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Reserve Bed &amp; Book Ambulance
-            </button>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!patientName.trim()) {
+                    showToast('Please enter Patient Name', 'error')
+                    return
+                  }
+                  if (docMode === 'with_document' && !docFileName) {
+                    showToast('Please upload document or select No Document', 'error')
+                    return
+                  }
+                  setPendingAction('reserve_only')
+                }}
+                className="py-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <ShieldCheck className="w-4 h-4 text-lime-300" />
+                Reserve Bed
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!patientName.trim()) {
+                    showToast('Please enter Patient Name', 'error')
+                    return
+                  }
+                  if (docMode === 'with_document' && !docFileName) {
+                    showToast('Please upload document or select No Document', 'error')
+                    return
+                  }
+                  setPendingAction('book_ambulance')
+                }}
+                className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+              >
+                <Navigation className="w-4 h-4" />
+                Book Ambulance
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fare & Booking Notice Popup for Hospital / Ambulance */}
+      {pendingAction && selectedPlace && (
+        <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-center gap-2.5">
+              <span className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Siren className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  {pendingAction === 'reserve_only' ? 'Confirm Bed Reservation' : 'Confirm Ambulance Booking'}
+                </h3>
+                <p className="text-[11px] text-slate-500">{selectedPlace.name}</p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 leading-relaxed">
+              Fare will be changed based on actual time and distance. This amount is not fixed and may change according to time or distance.
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingAction
+                  setPendingAction(null)
+                  onConfirmBed({
+                    hospital: selectedPlace,
+                    bedType: selectedPlace.kind === 'Rehab / Physiotherapy' ? 'Rehab Bed' : 'Hospital Bed',
+                    patientName: patientName.trim(),
+                    disease: disease.trim() || 'General Care',
+                    docMode,
+                    docFileName,
+                    paymentScheme,
+                    goToAmbulance: action === 'book_ambulance',
+                  })
+                  setSelectedPlace(null)
+                  setPatientName('')
+                  setDisease('')
+                  setDocFileName('')
+                }}
+                className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+              >
+                OK, Proceed
+              </button>
+            </div>
           </div>
         </div>
       )}
