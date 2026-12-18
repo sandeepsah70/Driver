@@ -532,7 +532,6 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
   const [facilityKind, setFacilityKind] = useState(null) // null | 'hospital' | 'rehab'
   const [query, setQuery] = useState('')
   const [selectedPlace, setSelectedPlace] = useState(null)
-  const [bedType, setBedType] = useState('ICU Bed')
   const [patientName, setPatientName] = useState('')
   const [disease, setDisease] = useState('')
   const [docMode, setDocMode] = useState('no_document') // 'no_document' | 'with_document'
@@ -708,28 +707,6 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
 
             <div>
               <label className="text-xs font-semibold text-slate-600 block mb-1">
-                Select Bed Type
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {['ICU Bed', 'Oxygen Bed', 'General Ward'].map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setBedType(type)}
-                    className={`py-2 px-1 rounded-xl text-[11px] font-bold border cursor-pointer ${
-                      bedType === type
-                        ? 'bg-green-600 text-white border-green-600'
-                        : 'bg-slate-50 text-slate-700 border-slate-200'
-                    }`}
-                  >
-                    {type}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">
                 Patient Name *
               </label>
               <input
@@ -841,7 +818,7 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
                 }
                 onConfirmBed({
                   hospital: selectedPlace,
-                  bedType,
+                  bedType: selectedPlace.kind === 'Rehab / Physiotherapy' ? 'Rehab Bed' : 'Hospital Bed',
                   patientName: patientName.trim(),
                   disease: disease.trim() || 'General Care',
                   docMode,
