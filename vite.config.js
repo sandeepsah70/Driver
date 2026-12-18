@@ -12,6 +12,8 @@ export default defineConfig({
         main: resolve(import.meta.dirname, 'index.html'),
         customer: resolve(import.meta.dirname, 'customer/index.html'),
         admin: resolve(import.meta.dirname, 'customer/admin/index.html'),
+        hospital: resolve(import.meta.dirname, 'customer/admin/hospital/index.html'),
+        hosptial: resolve(import.meta.dirname, 'customer/admin/hosptial/index.html'),
       },
     },
   },

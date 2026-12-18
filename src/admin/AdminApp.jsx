@@ -1,35 +1,59 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Activity,
-  BadgeCheck,
-  BedDouble,
-  Bot,
+  Ban,
+  Bell,
+  Building2,
   Car,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  FileCheck2,
+  ChevronDown,
+  ChevronRight,
+  CircleDot,
+  Cog,
+  Database,
+  FileText,
   Gauge,
+  GitBranch,
+  Globe,
+  Headphones,
   KeyRound,
   Landmark,
   LayoutDashboard,
-  ListChecks,
   Lock,
   LogOut,
-  Phone,
+  Map,
+  MapPin,
+  Menu,
+  MessageSquare,
+  PhoneCall,
   RefreshCw,
-  Settings,
   ShieldAlert,
   ShieldCheck,
-  Star,
+  Tag,
   Truck,
   User,
+  UserCheck,
   Users,
-  Wallet,
+  X,
 } from 'lucide-react'
-import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
-import { HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData'
+import { SaiSevaLogo } from '../components/BrandAssets'
 import { supabase } from '../lib/supabaseClient'
+import {
+  ADMIN_CONFIG_LOCAL_KEY,
+  DEFAULT_ADMIN_CONFIG,
+  getDriverApprovalStatus,
+  mergeAdminConfig,
+} from './adminConfig'
+import { AdminDashboardView, AdminDriversSection } from './AdminDashboardAndDrivers'
+import {
+  DEFAULT_HOSPITALS,
+  fetchHospitalAccounts,
+  fetchHospitalRequests,
+  saveHospitalAccounts,
+} from '../hospital/hospitalStore'
+import {
+  AdminConfigurationsSection,
+  AdminMasterDataSection,
+  AdminTripsAndUsersSection,
+} from './AdminManagementSections'
 
 const ADMIN_SESSION_KEY = 'sai_seva_admin_auth_session'
 
@@ -48,15 +72,31 @@ export default function AdminApp() {
   const [showPass, setShowPass] = useState(false)
   const [loginError, setLoginError] = useState('')
 
-  const [activeTab, setActiveTab] = useState('overview') // 'overview' | 'customer' | 'beds' | 'driver' | 'customers_dir' | 'settings'
+  const [config, setConfig] = useState(() => {
+    try {
+      const saved = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
+      if (saved) return mergeAdminConfig(JSON.parse(saved))
+    } catch {
+      // ignore
+    }
+    return DEFAULT_ADMIN_CONFIG
+  })
+
+  const [activeView, setActiveView] = useState('dashboard')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [expandedGroup, setExpandedGroup] = useState('drivers')
+  const [adminLang, setAdminLang] = useState('en')
+
   const [drivers, setDrivers] = useState([])
   const [customers, setCustomers] = useState([])
   const [customerBookings, setCustomerBookings] = useState([])
   const [driverTrips, setDriverTrips] = useState([])
   const [transactions, setTransactions] = useState([])
+  const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
+  const [hospitalRequests, setHospitalRequests] = useState([])
   const [loading, setLoading] = useState(false)
   const [toast, setToast] = useState(null)
-  const [newAdminPass, setNewAdminPass] = useState('')
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -65,42 +105,64 @@ export default function AdminApp() {
     }, 3000)
   }, [])
 
-  const fetchAllSupabaseData = useCallback(async (quiet = false) => {
-    try {
-      const [drvRes, custRes, bookRes, tripRes, txnRes, cfgRes] = await Promise.all([
-        supabase.from('drivers').select('*').order('updated_at', { ascending: false }),
-        supabase.from('customers').select('*').order('updated_at', { ascending: false }),
-        supabase.from('customer_bookings').select('*').order('created_at', { ascending: false }),
-        supabase.from('driver_trips').select('*').order('created_at', { ascending: false }),
-        supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }),
-        supabase.from('admin_settings').select('*').eq('key', 'admin_password').maybeSingle(),
-      ])
+  const fetchAllSupabaseData = useCallback(
+    async (quiet = false) => {
+      try {
+        const [drvRes, custRes, bookRes, tripRes, txnRes, cfgRes] = await Promise.all([
+          supabase.from('drivers').select('*').order('updated_at', { ascending: false }),
+          supabase.from('customers').select('*').order('updated_at', { ascending: false }),
+          supabase.from('customer_bookings').select('*').order('created_at', { ascending: false }),
+          supabase.from('driver_trips').select('*').order('created_at', { ascending: false }),
+          supabase.from('wallet_transactions').select('*').order('created_at', { ascending: false }),
+          supabase.from('admin_settings').select('*'),
+        ])
 
-      if (drvRes.data) setDrivers(drvRes.data)
-      if (custRes.data) setCustomers(custRes.data)
-      if (bookRes.data) setCustomerBookings(bookRes.data)
-      if (tripRes.data) setDriverTrips(tripRes.data)
-      if (txnRes.data) setTransactions(txnRes.data)
-      if (cfgRes.data?.value) setAdminPassword(cfgRes.data.value)
+        if (drvRes.data) setDrivers(drvRes.data)
+        if (custRes.data) setCustomers(custRes.data)
+        if (bookRes.data) setCustomerBookings(bookRes.data)
+        if (tripRes.data) setDriverTrips(tripRes.data)
+        if (txnRes.data) setTransactions(txnRes.data)
 
-      if (!quiet) {
-        showToast('Synced live data from Supabase', 'success')
+        const [hospAccts, hospReqs] = await Promise.all([
+          fetchHospitalAccounts(),
+          fetchHospitalRequests(),
+        ])
+        setHospitals(hospAccts)
+        setHospitalRequests(hospReqs)
+
+        if (cfgRes.data && Array.isArray(cfgRes.data)) {
+          const passRow = cfgRes.data.find((r) => r.key === 'admin_password')
+          if (passRow?.value) setAdminPassword(passRow.value)
+
+          const panelRow = cfgRes.data.find((r) => r.key === 'admin_panel_config')
+          if (panelRow?.value) {
+            try {
+              const parsed =
+                typeof panelRow.value === 'string' ? JSON.parse(panelRow.value) : panelRow.value
+              const merged = mergeAdminConfig(parsed)
+              setConfig(merged)
+              localStorage.setItem(ADMIN_CONFIG_LOCAL_KEY, JSON.stringify(merged))
+            } catch {
+              // ignore malformed JSON
+            }
+          }
+        }
+
+        if (!quiet) showToast('Synced live data from Supabase', 'success')
+      } catch {
+        if (!quiet) showToast('Failed to fetch Supabase data', 'error')
+      } finally {
+        setLoading(false)
       }
-    } catch {
-      if (!quiet) {
-        showToast('Failed to fetch Supabase data', 'error')
-      }
-    } finally {
-      setLoading(false)
-    }
-  }, [showToast])
+    },
+    [showToast]
+  )
 
   useEffect(() => {
-    // Load admin password & initial records
     fetchAllSupabaseData(true)
 
     const channel = supabase
-      .channel('admin-realtime-sync')
+      .channel('admin-realtime-sync-v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'drivers' }, () => {
         fetchAllSupabaseData(true)
       })
@@ -113,12 +175,38 @@ export default function AdminApp() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_trips' }, () => {
         fetchAllSupabaseData(true)
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_transactions' }, () => {
+        fetchAllSupabaseData(true)
+      })
       .subscribe()
 
     return () => {
       supabase.removeChannel(channel)
     }
   }, [fetchAllSupabaseData])
+
+  const saveAdminConfig = useCallback(
+    async (nextConfig, message = 'Settings saved') => {
+      const merged = mergeAdminConfig(nextConfig)
+      setConfig(merged)
+      try {
+        localStorage.setItem(ADMIN_CONFIG_LOCAL_KEY, JSON.stringify(merged))
+      } catch {
+        // ignore
+      }
+      const { error } = await supabase.from('admin_settings').upsert({
+        key: 'admin_panel_config',
+        value: JSON.stringify(merged),
+        updated_at: new Date().toISOString(),
+      })
+      if (error) {
+        showToast('Saved locally (Supabase sync failed)', 'error')
+      } else if (message) {
+        showToast(message, 'success')
+      }
+    },
+    [showToast]
+  )
 
   const handleLogin = (e) => {
     e.preventDefault()
@@ -151,22 +239,135 @@ export default function AdminApp() {
     }
   }
 
-  const updateBookingStatus = async (bookingId, nextStatus) => {
+  // Driver Approval / Disapproval / Docs Handlers
+  const handleApproveDriver = async (driver) => {
+    const existingDocs = driver.documents || {}
+    const updatedDocs = { ...existingDocs }
+    Object.keys(updatedDocs).forEach((k) => {
+      if (k !== '_adminMeta' && updatedDocs[k] && typeof updatedDocs[k] === 'object') {
+        updatedDocs[k] = {
+          ...updatedDocs[k],
+          verified: true,
+          declined: false,
+          reason: '',
+        }
+      }
+    })
+    updatedDocs._adminMeta = {
+      ...(existingDocs._adminMeta || {}),
+      declinedReason: '',
+      approvedAt: new Date().toISOString(),
+    }
+
     const { error } = await supabase
-      .from('customer_bookings')
-      .update({ status: nextStatus, updated_at: new Date().toISOString() })
-      .eq('id', bookingId)
+      .from('drivers')
+      .update({
+        status: 'Verified',
+        documents: updatedDocs,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', driver.id)
+
     if (error) {
-      showToast('Failed to update booking status', 'error')
+      showToast('Failed to approve driver', 'error')
       return
     }
-    setCustomerBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: nextStatus } : b))
+    setDrivers((prev) =>
+      prev.map((d) =>
+        d.id === driver.id ? { ...d, status: 'Verified', documents: updatedDocs } : d
+      )
     )
-    showToast(`Booking ${bookingId} updated to ${nextStatus}`, 'success')
+    showToast(`Driver ${driver.name} Approved!`, 'success')
   }
 
-  const toggleDriverDuty = async (driver) => {
+  const handleDisapproveDriver = async (driver, reason) => {
+    const existingDocs = driver.documents || {}
+    const updatedDocs = {
+      ...existingDocs,
+      _adminMeta: {
+        ...(existingDocs._adminMeta || {}),
+        declinedReason: reason,
+        disapprovedAt: new Date().toISOString(),
+      },
+    }
+
+    const { error } = await supabase
+      .from('drivers')
+      .update({
+        status: 'Disapproved',
+        is_online: false,
+        duty_mode: 'OFF DUTY',
+        documents: updatedDocs,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', driver.id)
+
+    if (error) {
+      showToast('Failed to disapprove driver', 'error')
+      return
+    }
+    setDrivers((prev) =>
+      prev.map((d) =>
+        d.id === driver.id
+          ? {
+              ...d,
+              status: 'Disapproved',
+              is_online: false,
+              duty_mode: 'OFF DUTY',
+              documents: updatedDocs,
+            }
+          : d
+      )
+    )
+    showToast(`Driver ${driver.name} Disapproved`, 'error')
+  }
+
+  const handleMarkPendingDriver = async (driver) => {
+    const { error } = await supabase
+      .from('drivers')
+      .update({ status: 'Pending Review', updated_at: new Date().toISOString() })
+      .eq('id', driver.id)
+    if (error) {
+      showToast('Failed to update driver status', 'error')
+      return
+    }
+    setDrivers((prev) =>
+      prev.map((d) => (d.id === driver.id ? { ...d, status: 'Pending Review' } : d))
+    )
+    showToast(`Driver ${driver.name} moved to Pending Approval`, 'success')
+  }
+
+  const handleUpdateDriverDocStatus = async (driver, docKey, approved, reason) => {
+    const existingDocs = driver.documents || {}
+    const targetDoc = existingDocs[docKey] || { label: docKey, uploaded: true }
+    const updatedDocs = {
+      ...existingDocs,
+      [docKey]: {
+        ...targetDoc,
+        uploaded: true,
+        verified: approved,
+        declined: !approved,
+        reason: approved ? '' : reason,
+      },
+    }
+    const { error } = await supabase
+      .from('drivers')
+      .update({ documents: updatedDocs, updated_at: new Date().toISOString() })
+      .eq('id', driver.id)
+    if (error) {
+      showToast('Failed to update document status', 'error')
+      return
+    }
+    setDrivers((prev) =>
+      prev.map((d) => (d.id === driver.id ? { ...d, documents: updatedDocs } : d))
+    )
+    showToast(
+      `${targetDoc.label || docKey} ${approved ? 'Approved' : 'Declined'}`,
+      approved ? 'success' : 'error'
+    )
+  }
+
+  const handleToggleDriverDuty = async (driver) => {
     const nextOnline = !driver.is_online
     const nextMode = nextOnline ? 'ON DUTY' : 'OFF DUTY'
     const { error } = await supabase
@@ -189,42 +390,349 @@ export default function AdminApp() {
     showToast(`Driver ${driver.name} set to ${nextMode}`, 'success')
   }
 
-  const toggleDriverVerification = async (driver) => {
-    const nextStatus = driver.status === 'Verified' ? 'Pending Review' : 'Verified'
-    const { error } = await supabase
-      .from('drivers')
-      .update({ status: nextStatus, updated_at: new Date().toISOString() })
-      .eq('id', driver.id)
+  const handleAddDriver = async (form) => {
+    const id = `DRV${Date.now().toString().slice(-4)}`
+    const isApproved = form.initialStatus === 'Verified'
+    const record = {
+      id,
+      name: form.name.trim(),
+      mobile: form.mobile.trim(),
+      email: form.email.trim(),
+      dob: '01-01-1994',
+      gender: 'Male',
+      rating: 5.0,
+      status: form.initialStatus,
+      is_online: false,
+      duty_mode: 'OFF DUTY',
+      go_to_address: form.serviceLocation,
+      vehicle_name: form.vehicleName,
+      vehicle_number: form.vehicleNumber.trim() || 'MP09 NEW 108',
+      vehicle_brand: form.vehicleBrand,
+      vehicle_model: form.vehicleModel,
+      odometer_km: 0,
+      today_earnings: 0,
+      wallet_balance: 500,
+      total_incentives: 0,
+      weekly_trips_count: 0,
+      subscription_plan: 'Monthly Package',
+      subscription_price: 5000,
+      subscription_active: true,
+      subscription_valid_till: '31 Dec 2026',
+      outstation_automator: false,
+      enabled_services: { mini_ambulance: true },
+      documents: {
+        drivingLicence: { label: 'Driving Licence', uploaded: true, verified: isApproved },
+        rcBook: { label: 'RC Book', uploaded: true, verified: isApproved },
+        insurance: { label: 'Insurance', uploaded: true, verified: isApproved },
+        profilePhoto: { label: 'Profile Photo', uploaded: true, verified: isApproved },
+        _adminMeta: { serviceLocation: form.serviceLocation, declinedReason: '' },
+      },
+      bank_details: {},
+      updated_at: new Date().toISOString(),
+    }
+
+    const { error } = await supabase.from('drivers').upsert(record)
     if (error) {
-      showToast('Failed to update driver status', 'error')
+      showToast('Failed to save driver in Supabase', 'error')
       return
     }
-    setDrivers((prev) =>
-      prev.map((d) => (d.id === driver.id ? { ...d, status: nextStatus } : d))
-    )
-    showToast(`Driver ${driver.name} marked ${nextStatus}`, 'success')
+    setDrivers((prev) => [record, ...prev])
+    showToast(`Driver ${record.name} added (${record.status})`, 'success')
   }
 
-  // Password Login Screen (No Customer/Driver links shown)
+  const handleDeleteDriver = async (driver) => {
+    const { error } = await supabase.from('drivers').delete().eq('id', driver.id)
+    if (error) {
+      showToast('Failed to delete driver', 'error')
+      return
+    }
+    setDrivers((prev) => prev.filter((d) => d.id !== driver.id))
+    showToast(`Driver ${driver.name} removed`, 'success')
+  }
+
+  const handleAdjustDriverWallet = async (driver, delta) => {
+    const nextBalance = Number(driver.wallet_balance || 0) + Number(delta)
+    const { error } = await supabase
+      .from('drivers')
+      .update({ wallet_balance: nextBalance, updated_at: new Date().toISOString() })
+      .eq('id', driver.id)
+    if (error) {
+      showToast('Failed to update wallet', 'error')
+      return
+    }
+    const txn = {
+      id: `TXN-${Date.now().toString().slice(-5)}`,
+      owner_type: 'driver',
+      owner_id: driver.id,
+      title: delta >= 0 ? 'Admin Wallet Credit' : 'Admin Wallet Deduction',
+      txn_type: delta >= 0 ? 'credit' : 'debit',
+      amount: Math.abs(delta),
+      txn_date: 'Today',
+    }
+    await supabase.from('wallet_transactions').upsert(txn)
+    setDrivers((prev) =>
+      prev.map((d) => (d.id === driver.id ? { ...d, wallet_balance: nextBalance } : d))
+    )
+    setTransactions((prev) => [txn, ...prev])
+    showToast(`Driver wallet updated to ₹${nextBalance}`, 'success')
+  }
+
+  const handleHandleWithdrawal = async (reqId, nextStatus, reason) => {
+    const reqItem = (config.withdrawalRequests || []).find((w) => w.id === reqId)
+    const nextRequests = (config.withdrawalRequests || []).map((w) =>
+      w.id === reqId ? { ...w, status: nextStatus, reason } : w
+    )
+    await saveAdminConfig(
+      { ...config, withdrawalRequests: nextRequests },
+      `Withdrawal ${reqId} ${nextStatus}`
+    )
+    if (nextStatus === 'Approved' && reqItem) {
+      const drv = drivers.find((d) => d.id === reqItem.driverId)
+      if (drv) {
+        await handleAdjustDriverWallet(drv, -Number(reqItem.amount || 0))
+      }
+    }
+  }
+
+  // Bookings & Customers Handlers
+  const updateBookingStatus = async (bookingId, nextStatus) => {
+    const { error } = await supabase
+      .from('customer_bookings')
+      .update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .eq('id', bookingId)
+    if (error) {
+      showToast('Failed to update booking status', 'error')
+      return
+    }
+    setCustomerBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status: nextStatus } : b))
+    )
+    showToast(`Booking ${bookingId} updated to ${nextStatus}`, 'success')
+  }
+
+  const handleAssignDriverToBooking = async (bookingId, drv) => {
+    const { error } = await supabase
+      .from('customer_bookings')
+      .update({
+        driver_id: drv.id,
+        driver_name: drv.name,
+        driver_phone: drv.mobile,
+        vehicle_number: drv.vehicle_number,
+        status: 'Driver Assigned',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', bookingId)
+    if (error) {
+      showToast('Failed to assign driver', 'error')
+      return
+    }
+    setCustomerBookings((prev) =>
+      prev.map((b) =>
+        b.id === bookingId
+          ? {
+              ...b,
+              driver_id: drv.id,
+              driver_name: drv.name,
+              driver_phone: drv.mobile,
+              vehicle_number: drv.vehicle_number,
+              status: 'Driver Assigned',
+            }
+          : b
+      )
+    )
+    showToast(`Assigned ${drv.name} to booking ${bookingId}`, 'success')
+  }
+
+  const handleAdjustCustomerWallet = async (customer, amount) => {
+    const nextBal = Number(customer.wallet_balance || 0) + Number(amount)
+    const { error } = await supabase
+      .from('customers')
+      .update({ wallet_balance: nextBal, updated_at: new Date().toISOString() })
+      .eq('id', customer.id)
+    if (error) {
+      showToast('Failed to credit customer wallet', 'error')
+      return
+    }
+    const txn = {
+      id: `TXN-${Date.now().toString().slice(-5)}`,
+      owner_type: 'customer',
+      owner_id: customer.id,
+      title: 'Admin Wallet Top-Up',
+      txn_type: 'credit',
+      amount: Number(amount),
+      txn_date: 'Today',
+    }
+    await supabase.from('wallet_transactions').upsert(txn)
+    setCustomers((prev) =>
+      prev.map((c) => (c.id === customer.id ? { ...c, wallet_balance: nextBal } : c))
+    )
+    setTransactions((prev) => [txn, ...prev])
+    showToast(`Credited ₹${amount} to ${customer.name}`, 'success')
+  }
+
+  const handleAddCustomer = async (form) => {
+    const digits = form.mobile.replace(/\D/g, '').slice(-10) || Date.now().toString().slice(-10)
+    const record = {
+      id: `CUST-${digits}`,
+      name: form.name.trim(),
+      mobile: form.mobile.trim(),
+      email: form.email.trim(),
+      emergency_contact: '',
+      location_label: form.address || 'Indore',
+      pickup_address: form.address || '',
+      drop_address: '',
+      wallet_balance: 0,
+      updated_at: new Date().toISOString(),
+    }
+    const { error } = await supabase.from('customers').upsert(record)
+    if (error) {
+      showToast('Failed to add customer', 'error')
+      return
+    }
+    setCustomers((prev) => [record, ...prev])
+    showToast(`Customer ${record.name} added`, 'success')
+  }
+
+  const handleUpdateAdminPassword = async (nextPass) => {
+    const { error } = await supabase.from('admin_settings').upsert({
+      key: 'admin_password',
+      value: nextPass,
+      updated_at: new Date().toISOString(),
+    })
+    if (error) {
+      showToast('Failed to update password in Supabase', 'error')
+      return
+    }
+    setAdminPassword(nextPass)
+    showToast('Admin password updated in Supabase!', 'success')
+  }
+
+  const navGroups = useMemo(() => {
+    const pendingDriversCount = drivers.filter((d) => getDriverApprovalStatus(d) === 'Pending').length
+    const disapprovedDriversCount = drivers.filter(
+      (d) => getDriverApprovalStatus(d) === 'Disapproved'
+    ).length
+    const bedCount = customerBookings.filter((b) => b.kind && b.kind !== 'Ambulance').length
+
+    return [
+      { id: 'dashboard', label: adminLang === 'hi' ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
+      {
+        id: 'configurations',
+        label: 'Configurations',
+        icon: Cog,
+        children: [
+          { id: 'config_privileges', label: 'Privileges (Roles)' },
+          { id: 'config_settings', label: 'System Settings' },
+          { id: 'config_translations', label: 'Translations' },
+        ],
+      },
+      {
+        id: 'master_data',
+        label: 'Master Data',
+        icon: GitBranch,
+        children: [
+          { id: 'master_makes', label: 'Vehicle Make' },
+          { id: 'master_models', label: 'Vehicle Model' },
+          { id: 'master_countries', label: 'Country' },
+          { id: 'master_driver_docs', label: 'Driver Needed Documents' },
+          { id: 'master_owner_docs', label: 'Owner Needed Documents' },
+          { id: 'master_fleet_docs', label: 'Fleet Needed Documents' },
+          { id: 'master_rental_packages', label: 'Rental Package Type' },
+          { id: 'master_banners', label: 'Banner Image' },
+        ],
+      },
+      { id: 'service_locations', label: 'Service Locations', icon: MapPin },
+      { id: 'hospitals_manage', label: `Hospitals & Rehab (${hospitals.length})`, icon: Building2 },
+      {
+        id: 'owners',
+        label: 'Manage Owners',
+        icon: Building2,
+        children: [
+          { id: 'owners_approved', label: 'Approved Owners' },
+          { id: 'owners_pending', label: 'Pending / Disapproved' },
+        ],
+      },
+      { id: 'manage_fleet', label: 'Manage Fleet', icon: Truck },
+      { id: 'admins_list', label: 'Admins', icon: User },
+      {
+        id: 'trips',
+        label: `Trip Requests (${customerBookings.length})`,
+        icon: Map,
+        children: [
+          { id: 'trips_all', label: 'All / Ongoing Rides' },
+          { id: 'trips_completed', label: 'Completed Rides' },
+          { id: 'trips_scheduled', label: 'Scheduled Rides' },
+          { id: 'trips_cancelled', label: 'Cancellation Rides' },
+          { id: 'trips_beds', label: `Bed & Rehab (${bedCount})` },
+        ],
+      },
+      { id: 'vehicle_types', label: 'Vehicle Types', icon: Car },
+      { id: 'geofencing', label: 'Geofencing', icon: Globe },
+      { id: 'set_price', label: 'Set Price', icon: Landmark },
+      {
+        id: 'drivers',
+        label: `Drivers (${drivers.length})`,
+        icon: UserCheck,
+        badge: pendingDriversCount > 0 ? pendingDriversCount : null,
+        children: [
+          { id: 'drivers_approved', label: 'Approved Drivers' },
+          {
+            id: 'drivers_pending',
+            label: `Approval Pending (${pendingDriversCount})`,
+          },
+          {
+            id: 'drivers_disapproved',
+            label: `Disapproved (${disapprovedDriversCount})`,
+          },
+          { id: 'drivers_all', label: 'All Drivers List' },
+          { id: 'drivers_ratings', label: 'Driver Ratings' },
+          { id: 'drivers_withdrawals', label: 'Withdrawal Requests' },
+          { id: 'drivers_negative', label: 'Negative Balance Drivers' },
+        ],
+      },
+      { id: 'fleet_drivers', label: 'Fleet Drivers', icon: Gauge },
+      {
+        id: 'users',
+        label: `User (${customers.length})`,
+        icon: Users,
+        children: [{ id: 'users_list', label: 'User Details' }],
+      },
+      { id: 'emergency_sos', label: 'Emergency Number', icon: PhoneCall },
+      { id: 'chat', label: 'Chat', icon: MessageSquare },
+      { id: 'promo_code', label: 'Promo Code', icon: Tag },
+      { id: 'custom_notifications', label: 'Custom Notification', icon: Bell },
+      { id: 'cancellation', label: 'Cancellation', icon: Ban },
+      { id: 'complaints', label: 'Complaints', icon: Headphones },
+      { id: 'reports', label: 'Report', icon: FileText },
+    ]
+  }, [adminLang, customerBookings, customers.length, drivers, hospitals.length])
+
+  const selectNavView = (viewId, parentGroupId) => {
+    setActiveView(viewId)
+    if (parentGroupId) setExpandedGroup(parentGroupId)
+    setMobileMenuOpen(false)
+  }
+
+  // Protected Login Screen
   if (!isAuthed) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-[#0F291A] to-slate-950 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-[#0B2559] to-slate-950 flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl max-w-md w-full p-7 shadow-2xl border border-slate-200 space-y-6">
           <div className="flex flex-col items-center text-center">
             <SaiSevaLogo size="lg" />
-            <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-800 text-xs font-bold">
-              <Lock className="w-3.5 h-3.5 text-green-700" />
+            <div className="mt-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 text-xs font-bold">
+              <Lock className="w-3.5 h-3.5 text-[#0B4DD8]" />
               Admin Control Panel • Protected Access
             </div>
             <p className="text-xs text-slate-500 mt-2">
-              Sign in with Admin credentials to manage Drivers, Customers &amp; Bookings
+              Sign in to manage Driver Approvals, Disapprovals, Bookings, Pricing &amp; Live Fleet
             </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">Admin Username</label>
-              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-green-600">
+              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-[#0B4DD8]">
                 <User className="w-4 h-4 text-slate-400" />
                 <input
                   value={loginUser}
@@ -237,7 +745,7 @@ export default function AdminApp() {
 
             <div>
               <label className="text-xs font-bold text-slate-600 block mb-1">Admin Password</label>
-              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-green-600">
+              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-[#0B4DD8]">
                 <KeyRound className="w-4 h-4 text-slate-400" />
                 <input
                   type={showPass ? 'text' : 'password'}
@@ -249,9 +757,9 @@ export default function AdminApp() {
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
-                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showPass ? 'Hide' : 'Show'}
                 </button>
               </div>
             </div>
@@ -264,7 +772,7 @@ export default function AdminApp() {
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm shadow-md cursor-pointer"
+              className="w-full py-3.5 rounded-xl bg-[#0B4DD8] hover:bg-blue-800 text-white font-bold text-sm shadow-md cursor-pointer"
             >
               Login to Admin Dashboard
             </button>
@@ -274,740 +782,376 @@ export default function AdminApp() {
     )
   }
 
-  const bedBookings = customerBookings.filter((b) => b.kind && b.kind !== 'Ambulance')
-  const ambulanceBookings = customerBookings.filter((b) => b.kind === 'Ambulance')
-  const totalCustomerRevenue = ambulanceBookings
-    .filter((b) => b.status !== 'Cancelled')
-    .reduce((acc, b) => acc + Number(b.fare || 0), 0)
-  const onlineDriversCount = drivers.filter((d) => d.is_online).length
+  const appTheme = config.systemSettings.app
+  const navBarBg = appTheme.navBarColor || '#0B4DD8'
+  const sideBarBg = appTheme.sideBarColor || '#2a3042'
+  const sideBarText = appTheme.sideBarTextColor || '#a2a5af'
 
-  const navItems = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'driver', label: `Drivers & Fleet (${drivers.length})`, icon: Truck },
-    { id: 'customer', label: `Bookings (${customerBookings.length})`, icon: ListChecks },
-    { id: 'beds', label: `Bed & Rehab (${bedBookings.length})`, icon: BedDouble },
-    { id: 'customers_dir', label: `Customers (${customers.length})`, icon: Users },
-    { id: 'settings', label: 'Admin Settings', icon: Settings },
-  ]
+  const activeSosCount = (config.sosAlerts || []).filter((s) => s.status !== 'Resolved').length
+  const pendingDriversCount = drivers.filter((d) => getDriverApprovalStatus(d) === 'Pending').length
 
-  return (
-    <div className="min-h-screen bg-[#F3F5F7] text-slate-900 flex">
-      {/* Sidebar (No Customer Website / Driver Website links) */}
-      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
-        <div className="p-5 border-b border-slate-100">
-          <SaiSevaLogo size="sm" />
-          <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 text-lime-300 text-[10px] font-extrabold">
-            SUPABASE LIVE ADMIN
-          </div>
-        </div>
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full">
+      <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto">
+        {navGroups.map((group) => {
+          const Icon = group.icon
+          const hasChildren = Array.isArray(group.children) && group.children.length > 0
+          const isGroupActive =
+            activeView === group.id ||
+            (hasChildren && group.children.some((c) => c.id === activeView))
+          const isExpanded = expandedGroup === group.id
 
-        <nav className="flex-1 p-3 space-y-1">
-          {navItems.map((item) => {
-            const Icon = item.icon
-            const active = activeTab === item.id
-            return (
+          return (
+            <div key={group.id}>
               <button
-                key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-semibold transition cursor-pointer ${
-                  active ? 'bg-[#16A34A] text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
-                }`}
+                onClick={() => {
+                  if (hasChildren) {
+                    setExpandedGroup(isExpanded ? '' : group.id)
+                  } else {
+                    selectNavView(group.id)
+                  }
+                }}
+                style={{
+                  backgroundColor: isGroupActive && !hasChildren ? navBarBg : isExpanded ? navBarBg : 'transparent',
+                  color: isGroupActive || isExpanded ? '#FFFFFF' : sideBarText,
+                }}
+                className="w-full px-3 py-2.5 rounded-md flex items-center justify-between text-[13px] font-medium transition hover:text-white cursor-pointer"
               >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && <span className="truncate">{group.label}</span>}
+                </span>
+                {!sidebarCollapsed && (
+                  <span className="flex items-center gap-1.5">
+                    {group.badge && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                        {group.badge}
+                      </span>
+                    )}
+                    {hasChildren &&
+                      (isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 opacity-80" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 opacity-80" />
+                      ))}
+                  </span>
+                )}
               </button>
-            )
-          })}
-        </nav>
 
-        <div className="p-4 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full py-2.5 px-3 rounded-xl text-red-600 hover:bg-red-50 flex items-center gap-2 text-xs font-bold cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            Logout Admin
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="lg:hidden">
-              <SaiSevaLogo size="sm" />
-            </div>
-            <h1 className="hidden lg:block font-display font-bold text-lg text-slate-900">
-              Sai Seva Admin Panel • Supabase Live Database
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setLoading(true)
-                fetchAllSupabaseData(false)
-              }}
-              className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-lime-300 ${loading ? 'animate-spin' : ''}`} />
-              {loading ? 'Syncing...' : 'Refresh Data'}
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="lg:hidden px-3 py-1.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold cursor-pointer"
-            >
-              Logout
-            </button>
-          </div>
-        </header>
-
-        {/* Mobile Tab Strip */}
-        <div className="lg:hidden bg-white border-b border-slate-200 px-3 py-2 flex gap-1.5 overflow-x-auto">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
-                activeTab === item.id ? 'bg-green-600 text-white' : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-          {/* KPI Summary Grid */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Total Bookings</div>
-              <div className="font-display text-2xl font-extrabold text-slate-900 mt-1">
-                {customerBookings.length}
-              </div>
-              <div className="text-[11px] font-bold text-green-700 mt-1">
-                {ambulanceBookings.length} Ambulance • {bedBookings.length} Bed/Rehab
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Registered Drivers</div>
-              <div className="font-display text-2xl font-extrabold text-slate-900 mt-1">
-                {drivers.length} ({onlineDriversCount} Online)
-              </div>
-              <div className="text-[11px] font-bold text-slate-600 mt-1">
-                {driverTrips.length} Completed Trips
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Total Billing</div>
-              <div className="font-display text-2xl font-extrabold text-green-700 mt-1">
-                ₹{totalCustomerRevenue.toLocaleString('en-IN')}
-              </div>
-              <div className="text-[11px] font-bold text-slate-500 mt-1">
-                {customers.length} Customers Registered
-              </div>
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Helpline &amp; SOS</div>
-              <div className="font-display text-lg font-extrabold text-slate-900 mt-1 flex items-center gap-1.5">
-                <Phone className="w-4 h-4 text-green-600" />
-                {HELPLINE_NUMBER}
-              </div>
-              <div className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5" /> SOS Emergency: {SOS_NUMBER}
-              </div>
-            </div>
-          </div>
-
-          {/* OVERVIEW TAB */}
-          {activeTab === 'overview' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {/* All Drivers Snapshot */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display font-bold text-base text-slate-900">
-                    Registered Drivers ({drivers.length})
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('driver')}
-                    className="text-xs font-bold text-green-700 hover:underline cursor-pointer"
-                  >
-                    View Full Details →
-                  </button>
-                </div>
-
-                {drivers.map((d) => (
-                  <div
-                    key={d.id}
-                    className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3">
-                        <DriverAvatar name={d.name} size="sm" />
-                        <div className="text-xs">
-                          <div className="font-bold text-slate-900">
-                            {d.name} ({d.id})
-                          </div>
-                          <div className="text-slate-500">
-                            {d.mobile} • {d.vehicle_name} ({d.vehicle_number})
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                          d.is_online
-                            ? 'bg-green-100 text-green-700'
-                            : 'bg-slate-200 text-slate-700'
+              {hasChildren && isExpanded && !sidebarCollapsed && (
+                <div className="bg-black/20 rounded-md my-1 py-1 space-y-0.5">
+                  {group.children.map((child) => {
+                    const childActive = activeView === child.id
+                    return (
+                      <button
+                        key={child.id}
+                        type="button"
+                        onClick={() => selectNavView(child.id, group.id)}
+                        className={`w-full pl-8 pr-3 py-2 text-left text-[12px] flex items-center gap-2 transition cursor-pointer ${
+                          childActive
+                            ? 'text-white font-bold bg-white/10'
+                            : 'text-slate-300/80 hover:text-white'
                         }`}
                       >
-                        {d.is_online ? 'ON DUTY' : 'OFF DUTY'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 text-[11px] pt-1">
-                      <div className="bg-white rounded-lg p-2 border border-slate-100">
-                        <span className="text-slate-400 block">Today</span>
-                        <span className="font-bold text-slate-900">₹{d.today_earnings}</span>
-                      </div>
-                      <div className="bg-white rounded-lg p-2 border border-slate-100">
-                        <span className="text-slate-400 block">Wallet</span>
-                        <span className="font-bold text-green-700">₹{d.wallet_balance}</span>
-                      </div>
-                      <div className="bg-white rounded-lg p-2 border border-slate-100">
-                        <span className="text-slate-400 block">Odometer</span>
-                        <span className="font-bold text-slate-900">{d.odometer_km} km</span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Recent Customer Bookings */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display font-bold text-base text-slate-900">
-                    Recent Bookings ({customerBookings.length})
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('customer')}
-                    className="text-xs font-bold text-green-700 hover:underline cursor-pointer"
-                  >
-                    Manage All →
-                  </button>
+                        <CircleDot className="w-2.5 h-2.5 shrink-0 opacity-75" />
+                        <span className="truncate">{child.label}</span>
+                      </button>
+                    )
+                  })}
                 </div>
-
-                <div className="space-y-2.5">
-                  {customerBookings.slice(0, 5).map((b) => (
-                    <div
-                      key={b.id}
-                      className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-slate-900 truncate">
-                          {b.vehicle_name} ({b.kind})
-                        </div>
-                        <div className="text-slate-500 truncate">
-                          {b.customer_name} • {b.pickup} → {b.drop_location}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-bold text-slate-900">
-                          {b.fare > 0 ? `₹${b.fare}` : b.payment_mode}
-                        </div>
-                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-green-700 text-[10px] font-bold">
-                          {b.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              )}
             </div>
-          )}
+          )
+        })}
+      </nav>
 
-          {/* DRIVERS & FLEET FULL DETAILS TAB */}
-          {activeTab === 'driver' && (
-            <div className="space-y-5">
-              {drivers.map((d) => {
-                const servicesObj = d.enabled_services || {}
-                const docsObj = d.documents || {}
-                const bank = d.bank_details || {}
-                const myTrips = driverTrips.filter((t) => t.driver_id === d.id)
-                const myTxns = transactions.filter(
-                  (tx) => tx.owner_type === 'driver' && tx.owner_id === d.id
-                )
+      <div className="p-3 border-t border-white/10">
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full py-2 px-3 rounded-lg text-rose-300 hover:bg-rose-500/20 flex items-center gap-2 text-xs font-bold cursor-pointer"
+        >
+          <LogOut className="w-4 h-4 shrink-0" />
+          {!sidebarCollapsed && <span>Logout Admin</span>}
+        </button>
+      </div>
+    </div>
+  )
 
-                return (
-                  <div
-                    key={d.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-5"
-                  >
-                    {/* Header Profile + Actions */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
-                      <div className="flex items-center gap-3.5">
-                        <DriverAvatar name={d.name} size="md" />
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h2 className="font-display font-extrabold text-lg text-slate-900">
-                              {d.name}
-                            </h2>
-                            <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 text-xs font-bold">
-                              {d.id}
-                            </span>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-xs font-bold inline-flex items-center gap-1 ${
-                                d.status === 'Verified'
-                                  ? 'bg-green-100 text-green-700'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              <BadgeCheck className="w-3.5 h-3.5" />
-                              {d.status}
-                            </span>
-                          </div>
-                          <div className="text-xs text-slate-500 mt-0.5">
-                            Mobile: <strong className="text-slate-800">{d.mobile}</strong> • Email:{' '}
-                            {d.email} • DOB: {d.dob} • Gender: {d.gender} • ★ {d.rating}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => toggleDriverDuty(d)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white cursor-pointer ${
-                            d.is_online ? 'bg-green-600' : 'bg-slate-700'
-                          }`}
-                        >
-                          {d.is_online ? 'ON DUTY' : 'OFF DUTY'} ({d.duty_mode})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toggleDriverVerification(d)}
-                          className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer"
-                        >
-                          {d.status === 'Verified' ? 'Mark Pending' : 'Verify Driver'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Vehicle, Odometer & Earnings */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <span className="text-slate-400 flex items-center gap-1">
-                          <Car className="w-3.5 h-3.5" /> Vehicle Name &amp; No
-                        </span>
-                        <span className="font-extrabold text-sm text-slate-900 block mt-0.5">
-                          {d.vehicle_name}
-                        </span>
-                        <span className="text-[11px] font-bold text-slate-600">
-                          {d.vehicle_number} ({d.vehicle_brand} {d.vehicle_model})
-                        </span>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <span className="text-slate-400 flex items-center gap-1">
-                          <Gauge className="w-3.5 h-3.5" /> Odometer &amp; Go-To
-                        </span>
-                        <span className="font-extrabold text-sm text-slate-900 block mt-0.5">
-                          {Number(d.odometer_km || 0).toLocaleString('en-IN')} km
-                        </span>
-                        <span className="text-[11px] text-slate-500 truncate block">
-                          Go-To: {d.go_to_address || '—'}
-                        </span>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <span className="text-emerald-700 flex items-center gap-1">
-                          <Wallet className="w-3.5 h-3.5" /> Earnings &amp; Wallet
-                        </span>
-                        <span className="font-extrabold text-sm text-emerald-900 block mt-0.5">
-                          Wallet: ₹{Number(d.wallet_balance || 0).toLocaleString('en-IN')}
-                        </span>
-                        <span className="text-[11px] font-semibold text-emerald-800">
-                          Today: ₹{d.today_earnings} • Incentives: ₹{d.total_incentives}
-                        </span>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <span className="text-slate-400 flex items-center gap-1">
-                          <Landmark className="w-3.5 h-3.5" /> Bank &amp; Package
-                        </span>
-                        <span className="font-bold text-slate-900 block mt-0.5">
-                          {bank.bankName || '—'} ({bank.ifsc || '—'})
-                        </span>
-                        <span className="text-[11px] text-slate-500 block">
-                          {bank.upiId} • Plan: ₹{d.subscription_price}/mo ({d.subscription_valid_till})
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Enabled Services + Documents */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                        <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-                          <span>Enabled Services &amp; Categories</span>
-                          {d.outstation_automator && (
-                            <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] inline-flex items-center gap-1">
-                              <Bot className="w-3 h-3" /> Outstation Automator ON
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {Object.entries(servicesObj).map(([k, v]) => (
-                            <span
-                              key={k}
-                              className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                                v
-                                  ? 'bg-green-50 text-green-800 border-green-200'
-                                  : 'bg-white text-slate-400 border-slate-200'
-                              }`}
-                            >
-                              {k.replace(/_/g, ' ')}: {v ? 'ON' : 'OFF'}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                        <div className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                          <FileCheck2 className="w-4 h-4 text-green-600" />
-                          Uploaded Documents
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          {Object.entries(docsObj).map(([k, doc]) => (
-                            <div
-                              key={k}
-                              className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs"
-                            >
-                              <span className="font-semibold text-slate-800">{doc.label}</span>
-                              <CheckCircle2
-                                className={`w-4 h-4 ${
-                                  doc.uploaded ? 'text-green-600' : 'text-slate-300'
-                                }`}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Driver Trip History + Wallet Transactions */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <div className="text-xs font-bold text-slate-700">
-                          Driver Trip History ({myTrips.length})
-                        </div>
-                        <div className="space-y-2 max-h-56 overflow-y-auto">
-                          {myTrips.map((trp) => (
-                            <div
-                              key={trp.id}
-                              className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
-                            >
-                              <div>
-                                <div className="font-bold text-slate-900">
-                                  {trp.route_short || `${trp.pickup} → ${trp.drop_location}`}
-                                </div>
-                                <div className="text-slate-500">
-                                  {trp.date_label} • {trp.service_type} • Odo: {trp.start_odometer}→
-                                  {trp.end_odometer} km
-                                </div>
-                              </div>
-                              <div className="text-right">
-                                <div className="font-bold text-green-700">₹{trp.fare}</div>
-                                {trp.customer_rating_given && (
-                                  <span className="text-[10px] font-bold text-amber-600 inline-flex items-center gap-0.5">
-                                    {trp.customer_rating_given}{' '}
-                                    <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="text-xs font-bold text-slate-700">
-                          Driver Wallet Transactions ({myTxns.length})
-                        </div>
-                        <div className="space-y-2 max-h-56 overflow-y-auto">
-                          {myTxns.map((tx) => (
-                            <div
-                              key={tx.id}
-                              className="p-3 rounded-xl border border-slate-200 flex items-center justify-between text-xs"
-                            >
-                              <div>
-                                <div className="font-bold text-slate-900">{tx.title}</div>
-                                <div className="text-slate-400">
-                                  {tx.txn_date} • {tx.id}
-                                </div>
-                              </div>
-                              <span
-                                className={`font-bold ${
-                                  tx.txn_type === 'credit' ? 'text-green-600' : 'text-red-600'
-                                }`}
-                              >
-                                {tx.txn_type === 'credit' ? '+' : '-'}₹{tx.amount}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
+  return (
+    <div className="min-h-screen bg-[#f4f6f9] text-slate-900 flex flex-col">
+      {/* Top Royal Blue Header Bar (Video Style) */}
+      <header
+        style={{ backgroundColor: navBarBg }}
+        className="sticky top-0 z-40 h-14 text-white flex items-center justify-between px-3 sm:px-5 shadow-md"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 pr-2">
+            <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center font-extrabold text-lime-300 text-xs">
+              SS
             </div>
-          )}
+            <span className="font-display font-bold text-sm sm:text-base tracking-tight truncate max-w-[180px] sm:max-w-xs">
+              {appTheme.appName}
+            </span>
+          </div>
 
-          {/* CUSTOMER BOOKINGS TAB */}
-          {activeTab === 'customer' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <h2 className="font-display font-bold text-base text-slate-900">
-                All Customer Bookings (Ambulance, Rental, Outstation, Hospital &amp; Rehab)
-              </h2>
-              <div className="space-y-3">
-                {customerBookings.map((b) => (
-                  <div
-                    key={b.id}
-                    className="p-4 rounded-2xl border border-slate-200 space-y-2.5 bg-slate-50/40"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-[10px] font-bold">
-                          {b.id}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-green-800 text-[10px] font-bold">
-                          {b.kind} {b.category ? `• ${b.category}` : ''}
-                        </span>
-                        {b.otp && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
-                            OTP: {b.otp}
-                          </span>
-                        )}
-                        {b.shifting_boys > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-                            Shifting Boys: {b.shifting_boys}
-                          </span>
-                        )}
-                        {b.patient_age && (
-                          <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[10px] font-bold">
-                            Patient Age: {b.patient_age} yrs
-                          </span>
-                        )}
-                        {b.freezer_box && (
-                          <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
-                            Freezer Box
-                          </span>
-                        )}
-                        {b.rental_hours && (
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                            Rental: {b.rental_hours} hrs ({b.rental_start_time})
-                          </span>
-                        )}
-                      </div>
-                      <span className="font-display font-extrabold text-base text-slate-900">
-                        {b.fare > 0 ? `₹${Number(b.fare).toLocaleString('en-IN')}` : b.payment_mode}
-                      </span>
-                    </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth < 1024) setMobileMenuOpen((v) => !v)
+              else setSidebarCollapsed((v) => !v)
+            }}
+            className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+            title="Toggle Navigation"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
 
-                    <div className="text-sm font-bold text-slate-900">{b.vehicle_name}</div>
-                    <div className="text-xs text-slate-600">
-                      Customer: <strong className="text-slate-900">{b.customer_name}</strong> (
-                      {b.customer_phone}) • {b.pickup} → {b.drop_location}
-                    </div>
+          <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
+            <Database className="w-3 h-3 text-lime-300" />
+            SUPABASE LIVE
+          </span>
+        </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
-                      <span className="text-xs font-bold text-slate-700">
-                        Status: <span className="text-green-700">{b.status}</span> • Driver:{' '}
-                        {b.driver_name}
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => updateBookingStatus(b.id, 'Driver Assigned')}
-                          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          Assign Driver
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateBookingStatus(b.id, 'Completed')}
-                          className="px-3 py-1.5 rounded-lg bg-green-600 text-white text-[11px] font-bold cursor-pointer"
-                        >
-                          Mark Completed
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateBookingStatus(b.id, 'Cancelled')}
-                          className="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 border border-red-200 text-[11px] font-bold cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+        <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true)
+              fetchAllSupabaseData(false)
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">{loading ? 'Syncing...' : 'Sync'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              selectNavView(pendingDriversCount > 0 ? 'drivers_pending' : 'custom_notifications', 'drivers')
+            }
+            className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+            title="Pending Approvals & Notifications"
+          >
+            <Bell className="w-5 h-5" />
+            {pendingDriversCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center">
+                {pendingDriversCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectNavView('emergency_sos')}
+            className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow-xs cursor-pointer inline-flex items-center gap-1"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>SOS Request{activeSosCount > 0 ? ` (${activeSosCount})` : ''}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAdminLang((l) => (l === 'en' ? 'hi' : 'en'))}
+            className="px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+            title="Switch Language"
+          >
+            {adminLang.toUpperCase()}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectNavView('admins_list')}
+            className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+            title="Admin Profile & Password"
+          >
+            <User className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 min-h-0">
+        {/* Desktop Dark Sidebar */}
+        <aside
+          style={{ backgroundColor: sideBarBg }}
+          className={`hidden lg:flex lg:flex-col shrink-0 transition-all duration-200 ${
+            sidebarCollapsed ? 'w-16' : 'w-64'
+          }`}
+        >
+          {renderSidebarContent()}
+        </aside>
+
+        {/* Mobile Slide-Over Sidebar */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <div
+              className="fixed inset-0 bg-black/50"
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <aside
+              style={{ backgroundColor: sideBarBg }}
+              className="relative w-64 max-w-[80vw] h-full flex flex-col z-10 shadow-2xl"
+            >
+              <div className="p-3 border-b border-white/10 flex items-center justify-between text-white">
+                <span className="font-bold text-sm">{appTheme.appName}</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="p-1 rounded hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            </div>
-          )}
+              {renderSidebarContent()}
+            </aside>
+          </div>
+        )}
 
-          {/* BED & REHAB TAB */}
-          {activeTab === 'beds' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <h2 className="font-display font-bold text-base text-slate-900">
-                Hospital &amp; Rehab / Physiotherapy Bed Reservations ({bedBookings.length})
-              </h2>
-              <div className="space-y-3">
-                {bedBookings.map((b) => (
-                  <div
-                    key={b.id}
-                    className="p-4 rounded-2xl border border-slate-200 space-y-2 bg-slate-50/40"
-                  >
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
-                        <Activity className="w-4 h-4 text-indigo-600" />
-                        <span className="font-bold text-sm text-slate-900">{b.vehicle_name}</span>
-                      </div>
-                      <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-xs font-bold">
-                        {b.payment_scheme || b.payment_mode}
-                      </span>
-                    </div>
-                    <div className="text-xs text-slate-600">
-                      Customer: <strong>{b.customer_name}</strong> ({b.customer_phone}) •{' '}
-                      Facility: <strong className="text-slate-900">{b.pickup}</strong> •{' '}
-                      {b.drop_location}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
-                      <span>
-                        Document:{' '}
-                        <strong className="text-slate-800">
-                          {b.doc_mode === 'with_document'
-                            ? `Uploaded (${b.doc_file_name})`
-                            : 'No Document'}
-                        </strong>{' '}
-                        • Status: <strong className="text-green-700">{b.status}</strong>
-                      </span>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => updateBookingStatus(b.id, 'Confirmed')}
-                          className="px-2.5 py-1 rounded-lg bg-green-600 text-white font-bold cursor-pointer"
-                        >
-                          Confirm Bed
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updateBookingStatus(b.id, 'Completed')}
-                          className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-bold cursor-pointer"
-                        >
-                          Complete
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* CUSTOMERS DIRECTORY TAB */}
-          {activeTab === 'customers_dir' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-              <h2 className="font-display font-bold text-base text-slate-900">
-                Registered Customers ({customers.length})
-              </h2>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {customers.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-1.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-display font-bold text-sm text-slate-900">{c.name}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-green-800 font-bold">
-                        Wallet: ₹{Number(c.wallet_balance || 0).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                    <div className="text-slate-600">Phone: {c.mobile}</div>
-                    <div className="text-slate-600">Emergency SOS: {c.emergency_contact || '—'}</div>
-                    <div className="text-slate-500">Pickup: {c.pickup_address}</div>
-                    <div className="text-slate-500">Drop: {c.drop_address}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ADMIN SETTINGS TAB */}
-          {activeTab === 'settings' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs max-w-md space-y-4">
-              <div className="flex items-center gap-2.5">
-                <Lock className="w-5 h-5 text-green-700" />
-                <h2 className="font-display font-bold text-base text-slate-900">
-                  Admin Security &amp; Password Settings
-                </h2>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-slate-500 block mb-1">
-                  Set New Admin Password (Saved in Supabase)
-                </label>
-                <input
-                  type="password"
-                  value={newAdminPass}
-                  onChange={(e) => setNewAdminPass(e.target.value)}
-                  placeholder="Enter new admin password"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  if (newAdminPass.trim().length < 4) {
-                    showToast('Password must be at least 4 characters', 'error')
-                    return
-                  }
-                  const { error } = await supabase.from('admin_settings').upsert({
-                    key: 'admin_password',
-                    value: newAdminPass.trim(),
-                    updated_at: new Date().toISOString(),
-                  })
-                  if (error) {
-                    showToast('Failed to update password in Supabase', 'error')
-                    return
-                  }
-                  setAdminPassword(newAdminPass.trim())
-                  setNewAdminPass('')
-                  showToast('Admin password updated in Supabase!', 'success')
+        {/* Main Workspace Area */}
+        <main className="flex-1 p-4 sm:p-6 overflow-x-hidden">
+          <div className="max-w-7xl mx-auto space-y-5">
+            {activeView === 'dashboard' && (
+              <AdminDashboardView
+                drivers={drivers}
+                customers={customers}
+                customerBookings={customerBookings}
+                driverTrips={driverTrips}
+                config={config}
+                onNavigate={(viewId) => {
+                  const group = navGroups.find((g) =>
+                    g.children?.some((c) => c.id === viewId)
+                  )
+                  selectNavView(viewId, group?.id)
                 }}
-                className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
-              >
-                Update Admin Password
-              </button>
-            </div>
-          )}
+                onResolveSos={(alertId) =>
+                  saveAdminConfig(
+                    {
+                      ...config,
+                      sosAlerts: (config.sosAlerts || []).map((a) =>
+                        a.id === alertId ? { ...a, status: 'Resolved' } : a
+                      ),
+                    },
+                    'SOS alert resolved'
+                  )
+                }
+                onUpdateBookingStatus={updateBookingStatus}
+              />
+            )}
+
+            {activeView.startsWith('drivers_') && (
+              <AdminDriversSection
+                subView={activeView}
+                drivers={drivers}
+                driverTrips={driverTrips}
+                transactions={transactions}
+                config={config}
+                onNavigate={(viewId) => selectNavView(viewId, 'drivers')}
+                onApproveDriver={handleApproveDriver}
+                onDisapproveDriver={handleDisapproveDriver}
+                onMarkPendingDriver={handleMarkPendingDriver}
+                onUpdateDriverDocStatus={handleUpdateDriverDocStatus}
+                onToggleDriverDuty={handleToggleDriverDuty}
+                onAddDriver={handleAddDriver}
+                onAdjustDriverWallet={handleAdjustDriverWallet}
+                onDeleteDriver={handleDeleteDriver}
+                onHandleWithdrawal={handleHandleWithdrawal}
+              />
+            )}
+
+            {activeView.startsWith('config_') && (
+              <AdminConfigurationsSection
+                subView={activeView}
+                config={config}
+                onSaveConfig={saveAdminConfig}
+                showToast={showToast}
+              />
+            )}
+
+            {activeView.startsWith('master_') && (
+              <AdminMasterDataSection
+                subView={activeView}
+                config={config}
+                onSaveConfig={saveAdminConfig}
+              />
+            )}
+
+            {!activeView.startsWith('dashboard') &&
+              !activeView.startsWith('drivers_') &&
+              !activeView.startsWith('config_') &&
+              !activeView.startsWith('master_') && (
+                <AdminTripsAndUsersSection
+                  subView={activeView}
+                  drivers={drivers}
+                  customers={customers}
+                  customerBookings={customerBookings}
+                  transactions={transactions}
+                  config={{
+                    ...config,
+                    __runtimeHospitals: {
+                      hospitals,
+                      hospitalRequests,
+                      onApproveHospital: async (h) => {
+                        const updated = await saveHospitalAccounts(
+                          hospitals.map((x) =>
+                            x.id === h.id
+                              ? { ...x, approvalStatus: 'Approved', declinedReason: '' }
+                              : x
+                          )
+                        )
+                        setHospitals(updated)
+                        showToast(`Hospital ${h.name} Approved!`, 'success')
+                      },
+                      onDisapproveHospital: async (h, reason) => {
+                        const updated = await saveHospitalAccounts(
+                          hospitals.map((x) =>
+                            x.id === h.id
+                              ? { ...x, approvalStatus: 'Disapproved', declinedReason: reason }
+                              : x
+                          )
+                        )
+                        setHospitals(updated)
+                        showToast(`Hospital ${h.name} Disapproved`, 'error')
+                      },
+                    },
+                  }}
+                  onSaveConfig={saveAdminConfig}
+                  onUpdateBookingStatus={updateBookingStatus}
+                  onAssignDriverToBooking={handleAssignDriverToBooking}
+                  onAdjustCustomerWallet={handleAdjustCustomerWallet}
+                  onAddCustomer={handleAddCustomer}
+                  onAddAdmin={(adm) =>
+                    saveAdminConfig(
+                      {
+                        ...config,
+                        subAdmins: [
+                          ...(config.subAdmins || []),
+                          {
+                            id: `ADM-${Date.now().toString().slice(-3)}`,
+                            ...adm,
+                            location: 'All India',
+                            status: 'Active',
+                          },
+                        ],
+                      },
+                      `Admin ${adm.name} added`
+                    )
+                  }
+                  adminPassword={adminPassword}
+                  onUpdateAdminPassword={handleUpdateAdminPassword}
+                  showToast={showToast}
+                />
+              )}
+          </div>
         </main>
       </div>
 
       {toast && (
-        <div className="fixed top-5 right-5 z-[60] max-w-xs">
+        <div className="fixed top-16 right-5 z-[60] max-w-xs">
           <div
             className={`px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 ${
-              toast.type === 'error' ? 'bg-red-600 text-white' : 'bg-[#16A34A] text-white'
+              toast.type === 'error' ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
             }`}
           >
             <ShieldCheck className="w-4 h-4 shrink-0" />

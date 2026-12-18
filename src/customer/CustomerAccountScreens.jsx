@@ -18,7 +18,13 @@ import {
 import { DriverAvatar } from '../components/BrandAssets'
 import { HELPLINE_NUMBER, SOS_NUMBER } from './customerData'
 
-export function CustomerBookingsScreen({ state, onOpenBook, onShowPassToast }) {
+export function CustomerBookingsScreen({
+  state,
+  onOpenBook,
+  onShowPassToast,
+  hospitalRequests = [],
+  onCallVirtual,
+}) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
 
   const list = state.bookings.filter((b) =>
@@ -57,55 +63,103 @@ export function CustomerBookingsScreen({ state, onOpenBook, onShowPassToast }) {
       </div>
 
       <div className="space-y-3">
-        {list.map((b) => (
-          <div
-            key={b.id}
-            className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                  b.kind === 'Hospital Bed'
-                    ? 'bg-blue-50 text-blue-600'
-                    : 'bg-emerald-50 text-green-700'
-                }`}
-              >
-                {b.kind === 'Hospital Bed' ? (
-                  <BedDouble className="w-5 h-5" />
-                ) : (
-                  <Ambulance className="w-5 h-5" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-slate-900 truncate">{b.dateLabel}</div>
-                <div className="text-xs font-semibold text-slate-700 truncate">
-                  {b.vehicleName}
-                </div>
-                <div className="text-[11px] text-slate-500 truncate">
-                  {b.distanceKm} km • {b.durationMin} min • {b.drop}
-                </div>
-              </div>
-            </div>
+        {list.map((b) => {
+          const liveReq = hospitalRequests.find((r) => r.bookingId === b.id || r.id === b.id)
+          const displayStatus = liveReq
+            ? liveReq.status === 'Accepted'
+              ? `Accepted by ${liveReq.acceptedHospitalName}`
+              : liveReq.status === 'Waiting'
+              ? `Calling ${liveReq.targetHospitalName}...`
+              : liveReq.status
+            : b.status
 
-            <div className="text-right shrink-0">
-              <div className="font-display font-extrabold text-base text-slate-900">
-                ₹{b.fare.toLocaleString('en-IN')}
+          return (
+            <div
+              key={b.id}
+              className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                      b.kind !== 'Ambulance'
+                        ? 'bg-blue-50 text-blue-600'
+                        : 'bg-emerald-50 text-green-700'
+                    }`}
+                  >
+                    {b.kind !== 'Ambulance' ? (
+                      <BedDouble className="w-5 h-5" />
+                    ) : (
+                      <Ambulance className="w-5 h-5" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-900 truncate">{b.dateLabel}</div>
+                    <div className="text-xs font-semibold text-slate-700 truncate">
+                      {b.vehicleName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {b.distanceKm} km • {b.durationMin} min • {b.drop}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div className="font-display font-extrabold text-base text-slate-900">
+                    ₹{b.fare.toLocaleString('en-IN')}
+                  </div>
+                  <div
+                    className={`text-[11px] font-bold mt-0.5 ${
+                      displayStatus.includes('Completed') || displayStatus.includes('Accepted')
+                        ? 'text-green-600'
+                        : displayStatus.includes('Calling')
+                        ? 'text-amber-600'
+                        : 'text-red-500'
+                    }`}
+                  >
+                    {displayStatus}
+                  </div>
+                  {b.ratingGiven && (
+                    <div className="text-[10px] font-bold text-amber-600 inline-flex items-center gap-0.5">
+                      {b.ratingGiven} <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+                    </div>
+                  )}
+                </div>
               </div>
-              <div
-                className={`text-[11px] font-bold mt-0.5 ${
-                  b.status === 'Completed' ? 'text-green-600' : 'text-red-500'
-                }`}
-              >
-                {b.status}
-              </div>
-              {b.ratingGiven && (
-                <div className="text-[10px] font-bold text-amber-600 inline-flex items-center gap-0.5">
-                  {b.ratingGiven} <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
+
+              {liveReq && (
+                <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div>
+                    <span className="font-bold text-blue-900">
+                      {liveReq.status === 'Accepted'
+                        ? `Confirmed: ${liveReq.acceptedHospitalName}`
+                        : `Active Queue: ${liveReq.targetHospitalName}`}
+                    </span>
+                    {liveReq.missedHospitals?.length > 0 && (
+                      <span className="block text-slate-500">
+                        Forwarded after 30s from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
+                      </span>
+                    )}
+                  </div>
+                  {onCallVirtual && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCallVirtual({
+                          number: liveReq.hospitalVirtualNumber || HELPLINE_NUMBER,
+                          name: `${liveReq.acceptedHospitalName || liveReq.targetHospitalName} (Virtual)`,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <PhoneCall className="w-3 h-3" /> {liveReq.hospitalVirtualNumber}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
 
       {/* Ola Pass style Ambulance Care Pass */}

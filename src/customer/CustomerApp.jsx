@@ -32,10 +32,19 @@ import {
 } from './customerData'
 import {
   getCustomerId,
+  supabase,
   syncCustomerBooking,
   syncCustomerProfile,
   syncWalletTransaction,
 } from '../lib/supabaseClient'
+import {
+  computeAutoForwardedRequests,
+  DEFAULT_HOSPITALS,
+  dispatchHospitalBedRequest,
+  fetchHospitalAccounts,
+  fetchHospitalRequests,
+  saveHospitalRequests,
+} from '../hospital/hospitalStore'
 import {
   BedBookingScreen,
   CustomerAuthScreen,
@@ -59,6 +68,37 @@ export default function CustomerApp() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [toast, setToast] = useState(null)
   const [activeCall, setActiveCall] = useState(null)
+  const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
+  const [hospitalRequests, setHospitalRequests] = useState([])
+
+  useEffect(() => {
+    const refreshHospitalData = async () => {
+      const [accts, reqs] = await Promise.all([fetchHospitalAccounts(), fetchHospitalRequests()])
+      setHospitals(accts)
+      const { next, changed, updatedBookingsToSync } = computeAutoForwardedRequests(reqs, accts)
+      if (changed) {
+        await saveHospitalRequests(next)
+        for (const b of updatedBookingsToSync) {
+          await supabase
+            .from('customer_bookings')
+            .update({
+              status: b.status,
+              driver_id: b.driver_id,
+              driver_name: b.driver_name,
+              driver_phone: b.driver_phone,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', b.id)
+        }
+        setHospitalRequests(next)
+      } else {
+        setHospitalRequests(reqs)
+      }
+    }
+    refreshHospitalData()
+    const timer = window.setInterval(refreshHospitalData, 3000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     try {
@@ -276,11 +316,20 @@ export default function CustomerApp() {
       activeTab: goToAmbulance ? 'book' : 'bookings',
     }))
     window.history.pushState({ saiseva: true, screen: 'app', tab: goToAmbulance ? 'book' : 'bookings' }, '')
-    syncCustomerBooking(state.user, bedRecord)
+    syncCustomerBooking(state.user, bedRecord).then(() => {
+      dispatchHospitalBedRequest({
+        booking: bedRecord,
+        selectedHospital: hospital,
+        customerUser: { ...state.user, location: state.locationLabel },
+        allHospitals: hospitals,
+      }).then((newReq) => {
+        setHospitalRequests((prev) => [newReq, ...prev])
+      })
+    })
     showToast(
       goToAmbulance
-        ? `Bed reserved at ${hospital.name} (${paymentScheme})! Select ambulance now.`
-        : `Bed reserved successfully at ${hospital.name} (${paymentScheme})!`,
+        ? `Bed request sent to ${hospital.name} (${paymentScheme})! Select ambulance now.`
+        : `Bed request sent to ${hospital.name} (${paymentScheme})! Waiting for hospital acceptance.`,
       'success'
     )
   }
@@ -363,8 +412,11 @@ export default function CustomerApp() {
             <a href="../" className="text-slate-500 hover:text-slate-900">
               Driver Portal
             </a>
+            <a href="./admin/hospital/" className="text-blue-700 hover:text-blue-800">
+              Hospital Panel
+            </a>
             <a href="./admin/" className="text-green-700 hover:text-green-800">
-              Admin Panel →
+              Admin →
             </a>
           </div>
         </div>
@@ -487,6 +539,7 @@ export default function CustomerApp() {
               onBack={() => navigate('home')}
               onConfirmBed={handleConfirmBed}
               showToast={showToast}
+              dynamicHospitals={hospitals}
             />
           )}
 
@@ -559,6 +612,8 @@ export default function CustomerApp() {
           {state.activeTab === 'bookings' && (
             <CustomerBookingsScreen
               state={state}
+              hospitalRequests={hospitalRequests}
+              onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}
               onShowPassToast={() =>
                 showToast('Sai Seva Care Pass activated — 15% Priority Discount!', 'success')

@@ -1,0 +1,1118 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Activity,
+  BadgeCheck,
+  BedDouble,
+  Building2,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Forward,
+  KeyRound,
+  LogOut,
+  Mail,
+  MapPin,
+  Phone,
+  PhoneCall,
+  PhoneOff,
+  RefreshCw,
+  ShieldCheck,
+  User,
+  UserPlus,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { SaiSevaLogo } from '../components/BrandAssets'
+import { supabase } from '../lib/supabaseClient'
+import {
+  computeAutoForwardedRequests,
+  DEFAULT_HOSPITALS,
+  fetchHospitalAccounts,
+  fetchHospitalRequests,
+  HOSPITAL_ACCEPT_TIMEOUT_SEC,
+  HOSPITAL_SESSION_KEY,
+  maskPhoneToVirtual,
+  saveHospitalAccounts,
+  saveHospitalRequests,
+  startHospitalRingtone,
+  stopHospitalRingtone,
+  unlockHospitalAudio,
+} from './hospitalStore'
+
+export default function HospitalApp() {
+  const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
+  const [requests, setRequests] = useState([])
+  const requestsRef = React.useRef(requests)
+  const hospitalsRef = React.useRef(hospitals)
+
+  useEffect(() => {
+    requestsRef.current = requests
+  }, [requests])
+
+  useEffect(() => {
+    hospitalsRef.current = hospitals
+  }, [hospitals])
+  const [currentHospitalId, setCurrentHospitalId] = useState(() => {
+    try {
+      return sessionStorage.getItem(HOSPITAL_SESSION_KEY) || ''
+    } catch {
+      return ''
+    }
+  })
+
+  const [authMode, setAuthMode] = useState('login') // 'login' | 'signup'
+  const [loginIdentifier, setLoginIdentifier] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [authError, setAuthError] = useState('')
+
+  const [signupForm, setSignupForm] = useState({
+    name: '',
+    kind: 'Hospital',
+    area: '',
+    mobile: '',
+    email: '',
+    password: '',
+    regNumber: '',
+    coordinatorName: '',
+    icuBeds: 5,
+    oxygenBeds: 12,
+    generalBeds: 20,
+  })
+
+  const [activeTab, setActiveTab] = useState('incoming') // 'incoming' | 'accepted' | 'missed' | 'profile'
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [audioBlocked, setAudioBlocked] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [virtualCallModal, setVirtualCallModal] = useState(null)
+  const [toast, setToast] = useState(null)
+  const [bedDraft, setBedDraft] = useState(null)
+
+  const showToast = useCallback((message, type = 'success') => {
+    setToast({ message, type, id: Date.now() })
+    setTimeout(() => {
+      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
+    }, 3000)
+  }, [])
+
+  const syncAll = useCallback(async () => {
+    const [accts, reqs] = await Promise.all([fetchHospitalAccounts(), fetchHospitalRequests()])
+    setHospitals(accts)
+    setRequests(reqs)
+  }, [])
+
+  // Initial load + Supabase Realtime + 2s fallback polling
+  useEffect(() => {
+    let active = true
+    const run = async () => {
+      if (!active) return
+      await syncAll()
+    }
+    run()
+
+    const channel = supabase
+      .channel('hospital-panel-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, () => {
+        syncAll()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_bookings' }, () => {
+        syncAll()
+      })
+      .subscribe()
+
+    const pollTimer = window.setInterval(() => {
+      syncAll()
+    }, 2500)
+
+    return () => {
+      active = false
+      window.clearInterval(pollTimer)
+      supabase.removeChannel(channel)
+    }
+  }, [syncAll])
+
+  // 1-second clock tick + automatic 30-second forwarding engine
+  useEffect(() => {
+    const timer = window.setInterval(async () => {
+      const t = Date.now()
+      setNowMs(t)
+
+      const curReqs = requestsRef.current
+      const curHosps = hospitalsRef.current
+      if (!curReqs.length || !curHosps.length) return
+
+      const { next, changed, updatedBookingsToSync } = computeAutoForwardedRequests(
+        curReqs,
+        curHosps
+      )
+      if (!changed) return
+
+      requestsRef.current = next
+      setRequests(next)
+      await saveHospitalRequests(next)
+      for (const b of updatedBookingsToSync) {
+        await supabase
+          .from('customer_bookings')
+          .update({
+            status: b.status,
+            driver_id: b.driver_id,
+            driver_name: b.driver_name,
+            driver_phone: b.driver_phone,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', b.id)
+      }
+    }, 1000)
+
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const currentHospital = useMemo(
+    () => hospitals.find((h) => h.id === currentHospitalId) || null,
+    [hospitals, currentHospitalId]
+  )
+
+  const incomingForMe = useMemo(
+    () =>
+      requests.filter(
+        (r) => r.status === 'Waiting' && r.targetHospitalId === currentHospitalId
+      ),
+    [requests, currentHospitalId]
+  )
+
+  const acceptedByMe = useMemo(
+    () =>
+      requests.filter(
+        (r) =>
+          (r.status === 'Accepted' || r.status === 'Admitted') &&
+          r.acceptedHospitalId === currentHospitalId
+      ),
+    [requests, currentHospitalId]
+  )
+
+  const missedByMe = useMemo(
+    () =>
+      requests.filter((r) =>
+        (r.missedHospitals || []).some((m) => m.hospitalId === currentHospitalId)
+      ),
+    [requests, currentHospitalId]
+  )
+
+  // Ringtone sound controller: Rings ONLY while there is an incoming Waiting request for this logged-in hospital!
+  useEffect(() => {
+    if (!currentHospital || !soundEnabled || incomingForMe.length === 0) {
+      stopHospitalRingtone()
+      return
+    }
+    const played = startHospitalRingtone()
+    setAudioBlocked(!played)
+    return () => {
+      stopHospitalRingtone()
+    }
+  }, [currentHospital, soundEnabled, incomingForMe.length])
+
+  // Unlock browser audio on first pointer interaction
+  useEffect(() => {
+    const onUnlock = () => {
+      const ok = unlockHospitalAudio()
+      if (ok) {
+        setAudioBlocked(false)
+        if (currentHospital && soundEnabled && incomingForMe.length > 0) {
+          startHospitalRingtone()
+        }
+      }
+    }
+    window.addEventListener('pointerdown', onUnlock)
+    return () => window.removeEventListener('pointerdown', onUnlock)
+  }, [currentHospital, soundEnabled, incomingForMe.length])
+
+  const loginHospital = (hosp) => {
+    unlockHospitalAudio()
+    setCurrentHospitalId(hosp.id)
+    setBedDraft({
+      icuBeds: hosp.icuBeds,
+      oxygenBeds: hosp.oxygenBeds,
+      generalBeds: hosp.generalBeds,
+      area: hosp.area,
+      coordinatorName: hosp.coordinatorName || 'Duty Medical Officer',
+      regNumber: hosp.regNumber || '',
+    })
+    try {
+      sessionStorage.setItem(HOSPITAL_SESSION_KEY, hosp.id)
+    } catch {
+      // ignore
+    }
+    setAuthError('')
+    showToast(`Signed in as ${hosp.name}`, 'success')
+  }
+
+  const handleLoginSubmit = (e) => {
+    e.preventDefault()
+    unlockHospitalAudio()
+    const idf = loginIdentifier.trim().toLowerCase()
+    const digits = idf.replace(/\D/g, '')
+    const found = hospitals.find(
+      (h) =>
+        String(h.email || '').toLowerCase() === idf ||
+        String(h.mobile || '').replace(/\D/g, '').endsWith(digits || '___') ||
+        String(h.id || '').toLowerCase() === idf
+    )
+    if (!found) {
+      setAuthError('Hospital account not found. Please Sign Up or check Email/Mobile.')
+      return
+    }
+    if (found.password !== loginPassword) {
+      setAuthError('Incorrect password (Default demo password: Hospital@123)')
+      return
+    }
+    if (found.approvalStatus === 'Disapproved') {
+      setAuthError(`This hospital registration is disapproved: ${found.declinedReason || 'Contact Admin'}`)
+      return
+    }
+    loginHospital(found)
+  }
+
+  const handleSignupSubmit = async (e) => {
+    e.preventDefault()
+    unlockHospitalAudio()
+    if (!signupForm.name.trim() || !signupForm.area.trim() || !signupForm.mobile.trim() || !signupForm.password.trim()) {
+      setAuthError('Please fill Hospital Name, Area/City, Mobile and Password.')
+      return
+    }
+
+    const id = `hosp-${Date.now().toString().slice(-5)}`
+    const newHospital = {
+      id,
+      kind: signupForm.kind,
+      name: signupForm.name.trim(),
+      area: signupForm.area.trim(),
+      distanceKm: 2.0,
+      icuBeds: Number(signupForm.icuBeds || 0),
+      oxygenBeds: Number(signupForm.oxygenBeds || 0),
+      generalBeds: Number(signupForm.generalBeds || 0),
+      rating: 4.8,
+      email: signupForm.email.trim() || `${id}@saiseva.in`,
+      mobile: signupForm.mobile.trim(),
+      virtualNumber: maskPhoneToVirtual(signupForm.mobile),
+      password: signupForm.password.trim(),
+      regNumber: signupForm.regNumber.trim() || `REG-${Date.now().toString().slice(-4)}`,
+      coordinatorName: signupForm.coordinatorName.trim() || 'Duty Officer',
+      isOnline: true,
+      approvalStatus: 'Approved',
+      createdAt: new Date().toISOString(),
+    }
+
+    const updated = await saveHospitalAccounts([...hospitals, newHospital])
+    setHospitals(updated)
+    loginHospital(newHospital)
+    showToast(`${newHospital.name} registered & live for customer bookings!`, 'success')
+  }
+
+  const handleAcceptRequest = async (req) => {
+    stopHospitalRingtone()
+    const now = Date.now()
+    const nextReqs = requests.map((r) =>
+      r.id === req.id
+        ? {
+            ...r,
+            status: 'Accepted',
+            acceptedHospitalId: currentHospital.id,
+            acceptedHospitalName: currentHospital.name,
+            hospitalVirtualNumber: currentHospital.virtualNumber,
+            acceptedAt: now,
+            updatedAt: now,
+          }
+        : r
+    )
+    setRequests(nextReqs)
+    await saveHospitalRequests(nextReqs)
+
+    // Decrement general/icu bed count on hospital
+    const updatedHospitals = hospitals.map((h) =>
+      h.id === currentHospital.id
+        ? { ...h, generalBeds: Math.max(0, Number(h.generalBeds || 1) - 1) }
+        : h
+    )
+    setHospitals(updatedHospitals)
+    await saveHospitalAccounts(updatedHospitals)
+
+    await supabase
+      .from('customer_bookings')
+      .update({
+        status: 'Hospital Accepted',
+        driver_id: currentHospital.id,
+        driver_name: currentHospital.name,
+        driver_phone: currentHospital.virtualNumber,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', req.bookingId || req.id)
+
+    showToast(`Request ${req.id} accepted! Ringtone stopped.`, 'success')
+    setActiveTab('accepted')
+  }
+
+  const handleManualForward = async (req) => {
+    stopHospitalRingtone()
+    const now = Date.now()
+    const forcedExpired = requests.map((r) =>
+      r.id === req.id ? { ...r, expiresAt: now - 1 } : r
+    )
+    const { next, updatedBookingsToSync } = computeAutoForwardedRequests(forcedExpired, hospitals)
+    setRequests(next)
+    await saveHospitalRequests(next)
+    for (const b of updatedBookingsToSync) {
+      await supabase
+        .from('customer_bookings')
+        .update({
+          status: b.status,
+          driver_id: b.driver_id,
+          driver_name: b.driver_name,
+          driver_phone: b.driver_phone,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', b.id)
+    }
+    showToast('Call forwarded to next hospital in queue', 'info')
+  }
+
+  const handleLogout = () => {
+    stopHospitalRingtone()
+    setCurrentHospitalId('')
+    try {
+      sessionStorage.removeItem(HOSPITAL_SESSION_KEY)
+    } catch {
+      // ignore
+    }
+  }
+
+  // LOGIN / SIGNUP SCREEN
+  if (!currentHospital) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-[#0B2E4E] to-slate-950 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5">
+          <div className="flex flex-col items-center text-center">
+            <SaiSevaLogo size="md" />
+            <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 text-xs font-bold">
+              <Building2 className="w-3.5 h-3.5 text-[#0B4DD8]" />
+              Hospital &amp; Rehab Partner Portal
+            </div>
+            <p className="text-xs text-slate-500 mt-1.5">
+              Receive real-time patient bed requests with Customer Profile, Virtual Number &amp; 30s Auto-Call Dispatch
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login')
+                setAuthError('')
+              }}
+              className={`py-2.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                authMode === 'login' ? 'bg-[#0B4DD8] text-white shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Hospital Login
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('signup')
+                setAuthError('')
+              }}
+              className={`py-2.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                authMode === 'signup' ? 'bg-[#0B4DD8] text-white shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              New Hospital Sign Up
+            </button>
+          </div>
+
+          {authMode === 'login' ? (
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">
+                  Hospital Email, Mobile or ID
+                </label>
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 focus-within:border-[#0B4DD8]">
+                  <Mail className="w-4 h-4 text-slate-400" />
+                  <input
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    placeholder="e.g. hosp1@saiseva.in or 9826000010"
+                    className="w-full text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Password</label>
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-300 focus-within:border-[#0B4DD8]">
+                  <KeyRound className="w-4 h-4 text-slate-400" />
+                  <input
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter hospital password"
+                    className="w-full text-sm outline-none"
+                  />
+                </div>
+              </div>
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-[#0B4DD8] hover:bg-blue-800 text-white font-bold text-sm shadow-md cursor-pointer"
+              >
+                Login to Hospital Desk
+              </button>
+
+              {/* Quick Demo Selector for Instant Testing */}
+              <div className="pt-2 border-t border-slate-100 space-y-2">
+                <div className="text-[11px] font-bold text-slate-500">
+                  Quick Partner Login (Password: <code className="text-slate-800">Hospital@123</code>):
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                  {hospitals.slice(0, 6).map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => loginHospital(h)}
+                      className="p-2 rounded-lg border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-left text-[11px] cursor-pointer"
+                    >
+                      <div className="font-bold text-slate-900 truncate">{h.name}</div>
+                      <div className="text-slate-400 truncate">{h.email}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleSignupSubmit} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-600 block mb-1">
+                    Hospital / Rehab Center Name *
+                  </label>
+                  <input
+                    value={signupForm.name}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, name: e.target.value }))}
+                    placeholder="e.g. Lifeline Multispeciality Hospital"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Facility Type</label>
+                  <select
+                    value={signupForm.kind}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, kind: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  >
+                    <option value="Hospital">Hospital</option>
+                    <option value="Rehab / Physiotherapy">Rehab / Physiotherapy Center</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">City / Area *</label>
+                  <input
+                    value={signupForm.area}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, area: e.target.value }))}
+                    placeholder="e.g. Vijay Nagar, Indore"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Desk Mobile *</label>
+                  <input
+                    value={signupForm.mobile}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, mobile: e.target.value }))}
+                    placeholder="+91 98XXXXXXXX"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Email</label>
+                  <input
+                    type="email"
+                    value={signupForm.email}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="desk@hospital.in"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Create Password *</label>
+                  <input
+                    type="password"
+                    value={signupForm.password}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, password: e.target.value }))}
+                    placeholder="Min 6 chars"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">License / Reg No</label>
+                  <input
+                    value={signupForm.regNumber}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, regNumber: e.target.value }))}
+                    placeholder="MP-HOSP-2026"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">ICU Beds</label>
+                  <input
+                    type="number"
+                    value={signupForm.icuBeds}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, icuBeds: e.target.value }))}
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Oxygen / General Beds</label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="number"
+                      value={signupForm.oxygenBeds}
+                      onChange={(e) => setSignupForm((p) => ({ ...p, oxygenBeds: e.target.value }))}
+                      placeholder="O2"
+                      className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300"
+                    />
+                    <input
+                      type="number"
+                      value={signupForm.generalBeds}
+                      onChange={(e) => setSignupForm((p) => ({ ...p, generalBeds: e.target.value }))}
+                      placeholder="Gen"
+                      className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 font-bold text-rose-700">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" /> Register Hospital &amp; Open Panel
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f6f9] text-slate-900 flex flex-col">
+      {/* Hospital Top Header */}
+      <header className="sticky top-0 z-30 bg-[#0B4DD8] text-white h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-md">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5 text-lime-300" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm sm:text-base truncate">
+              {currentHospital.name}
+            </div>
+            <div className="text-[11px] text-blue-100 truncate">
+              {currentHospital.kind} • Virtual Bridge: {currentHospital.virtualNumber}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const nextVal = !soundEnabled
+              setSoundEnabled(nextVal)
+              if (nextVal) unlockHospitalAudio()
+              else stopHospitalRingtone()
+            }}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              soundEnabled ? 'bg-white/20 text-white' : 'bg-rose-600 text-white'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            <span className="hidden sm:inline">{soundEnabled ? 'Sound ON' : 'Muted'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={syncAll}
+            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Sync</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Logout</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        {/* Audio Blocked Warning Banner */}
+        {audioBlocked && incomingForMe.length > 0 && (
+          <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs font-bold text-amber-900">
+              Incoming Patient Call is waiting! Tap &quot;Activate Ringtone Sound&quot; if your browser muted autoplay.
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                unlockHospitalAudio()
+                startHospitalRingtone()
+                setAudioBlocked(false)
+              }}
+              className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 text-xs font-extrabold cursor-pointer"
+            >
+              Activate Ringtone Sound
+            </button>
+          </div>
+        )}
+
+        {/* INCOMING RINGING REQUESTS (30-Second Countdown + Customer Profile + Virtual Number) */}
+        {incomingForMe.map((req) => {
+          const secLeft = Math.max(0, Math.ceil((Number(req.expiresAt || 0) - nowMs) / 1000))
+          const pct = Math.min(100, (secLeft / HOSPITAL_ACCEPT_TIMEOUT_SEC) * 100)
+          return (
+            <div
+              key={req.id}
+              className="bg-white rounded-2xl border-2 border-rose-500 p-5 shadow-xl space-y-4 ring-4 ring-rose-500/20"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center animate-bounce shrink-0">
+                    <PhoneCall className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-extrabold text-rose-600 uppercase tracking-wider">
+                      Incoming Patient Bed Request • Ringing Now
+                    </div>
+                    <h2 className="font-display font-extrabold text-lg text-slate-900">
+                      {req.patientName} • {req.bedType}
+                    </h2>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center">
+                    <div className="text-[10px] font-bold text-rose-600 uppercase">
+                      Auto-Forward Timer
+                    </div>
+                    <div className="text-xl font-extrabold text-rose-700 flex items-center gap-1 justify-center">
+                      <Clock className="w-4 h-4" /> {secLeft}s
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-rose-600 transition-all duration-1000"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              {/* Customer Profile + Virtual Number Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="font-bold text-slate-400 uppercase text-[10px] flex items-center gap-1">
+                    <User className="w-3.5 h-3.5 text-blue-600" /> Customer Profile
+                  </div>
+                  <div className="font-extrabold text-sm text-slate-900">
+                    {req.customerProfile?.name}
+                  </div>
+                  <div className="text-slate-600">
+                    Patient: <strong>{req.patientName}</strong>
+                  </div>
+                  <div className="text-slate-600">
+                    Condition: <strong>{req.disease}</strong>
+                  </div>
+                  <div className="text-slate-500">
+                    Area: {req.customerProfile?.location || 'Indore'}
+                  </div>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1.5">
+                  <div className="font-bold text-blue-700 uppercase text-[10px] flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5" /> Customer Virtual Number
+                  </div>
+                  <div className="font-mono font-extrabold text-base text-slate-900">
+                    {req.virtualNumber}
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    Masked Virtual Bridge • Direct call stays private
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVirtualCallModal({
+                        number: req.virtualNumber,
+                        name: req.customerProfile?.name || req.patientName,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" /> Call Customer (Virtual)
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
+                  <div className="font-bold text-emerald-700 uppercase text-[10px] flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5" /> Scheme &amp; Document
+                  </div>
+                  <div className="font-extrabold text-sm text-emerald-900">
+                    {req.paymentScheme}
+                  </div>
+                  <div className="text-slate-700">
+                    Document:{' '}
+                    <strong>
+                      {req.docMode === 'with_document'
+                        ? `Attached (${req.docFileName})`
+                        : 'No Document'}
+                    </strong>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Queue Attempt: #{Number(req.currentIndex || 0) + 1} of{' '}
+                    {(req.queueIds || []).length}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleManualForward(req)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Forward className="w-4 h-4" /> Pass / Forward to Next Hospital
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAcceptRequest(req)}
+                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold inline-flex items-center gap-2 shadow-md cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Accept Patient &amp; Stop Sound
+                </button>
+              </div>
+            </div>
+          )
+        })}
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs font-semibold text-slate-500">Incoming Ringing</div>
+            <div className="text-2xl font-extrabold text-rose-600 mt-1">{incomingForMe.length}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs font-semibold text-slate-500">Accepted Bookings</div>
+            <div className="text-2xl font-extrabold text-emerald-600 mt-1">
+              {acceptedByMe.length}
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs font-semibold text-slate-500">Missed / Forwarded (30s)</div>
+            <div className="text-2xl font-extrabold text-amber-500 mt-1">{missedByMe.length}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs font-semibold text-slate-500">Beds Available</div>
+            <div className="text-xs font-bold text-slate-800 mt-1.5">
+              ICU: {currentHospital.icuBeds} • O₂: {currentHospital.oxygenBeds} • Gen:{' '}
+              {currentHospital.generalBeds}
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Tabs */}
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+          {[
+            { id: 'incoming', label: `Incoming Queue (${incomingForMe.length})` },
+            { id: 'accepted', label: `Accepted Patients (${acceptedByMe.length})` },
+            { id: 'missed', label: `Auto-Forwarded Log (${missedByMe.length})` },
+            { id: 'profile', label: 'Hospital Registration & Beds' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                activeTab === t.id
+                  ? 'bg-[#0B4DD8] text-white'
+                  : 'bg-white border border-slate-200 text-slate-700'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {activeTab === 'incoming' && incomingForMe.length === 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+            <BedDouble className="w-10 h-10 text-blue-600 mx-auto opacity-80" />
+            <div className="font-display font-bold text-base text-slate-800">
+              No Incoming Calls Right Now
+            </div>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              When any customer selects <strong>{currentHospital.name}</strong> (or if the previous hospital does not respond within 30 seconds), the incoming call ringtone and customer profile will appear automatically here.
+            </p>
+          </div>
+        )}
+
+        {activeTab === 'accepted' && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h3 className="font-display font-bold text-base text-slate-900">
+              Accepted Customer Bed Bookings ({acceptedByMe.length})
+            </h3>
+            {acceptedByMe.length === 0 ? (
+              <div className="text-xs text-slate-400 py-8 text-center">
+                No accepted requests yet.
+              </div>
+            ) : (
+              acceptedByMe.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1">
+                    <div className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+                      {req.patientName} ({req.bedType})
+                      <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px]">
+                        Accepted
+                      </span>
+                    </div>
+                    <div className="text-slate-600">
+                      Customer: <strong>{req.customerProfile?.name}</strong> • Virtual No:{' '}
+                      <strong className="font-mono text-blue-800">{req.virtualNumber}</strong>
+                    </div>
+                    <div className="text-slate-500">
+                      Condition: {req.disease} • Scheme: {req.paymentScheme} • Doc:{' '}
+                      {req.docMode === 'with_document' ? req.docFileName : 'No Document'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVirtualCallModal({
+                        number: req.virtualNumber,
+                        name: req.customerProfile?.name || req.patientName,
+                      })
+                    }
+                    className="px-3.5 py-2 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" /> Call Virtual No
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'missed' && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h3 className="font-display font-bold text-base text-slate-900">
+              Timed Out / Auto-Forwarded Requests ({missedByMe.length})
+            </h3>
+            {missedByMe.length === 0 ? (
+              <div className="text-xs text-slate-400 py-8 text-center">
+                No missed or forwarded calls.
+              </div>
+            ) : (
+              missedByMe.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 text-xs flex flex-wrap justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      {req.patientName} ({req.bedType}) • {req.disease}
+                    </div>
+                    <div className="text-slate-600">
+                      Forwarded to: <strong>{req.acceptedHospitalName || req.targetHospitalName}</strong> ({req.status})
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold self-center">
+                    30s Timeout Auto-Forwarded
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {activeTab === 'profile' && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 max-w-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Hospital Registration &amp; Bed Availability
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Reg No: {currentHospital.regNumber} • Status: {currentHospital.approvalStatus}
+                </p>
+              </div>
+              <BadgeCheck className="w-6 h-6 text-emerald-600" />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">ICU Beds</label>
+                <input
+                  type="number"
+                  value={bedDraft?.icuBeds ?? currentHospital.icuBeds}
+                  onChange={(e) =>
+                    setBedDraft((p) => ({
+                      ...(p || currentHospital),
+                      icuBeds: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Oxygen Beds</label>
+                <input
+                  type="number"
+                  value={bedDraft?.oxygenBeds ?? currentHospital.oxygenBeds}
+                  onChange={(e) =>
+                    setBedDraft((p) => ({
+                      ...(p || currentHospital),
+                      oxygenBeds: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">General Beds</label>
+                <input
+                  type="number"
+                  value={bedDraft?.generalBeds ?? currentHospital.generalBeds}
+                  onChange={(e) =>
+                    setBedDraft((p) => ({
+                      ...(p || currentHospital),
+                      generalBeds: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Address / Area</label>
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300">
+                  <MapPin className="w-4 h-4 text-slate-400" />
+                  <input
+                    value={bedDraft?.area ?? currentHospital.area}
+                    onChange={(e) =>
+                      setBedDraft((p) => ({ ...(p || currentHospital), area: e.target.value }))
+                    }
+                    className="w-full outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Duty Coordinator</label>
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300">
+                  <Activity className="w-4 h-4 text-slate-400" />
+                  <input
+                    value={bedDraft?.coordinatorName ?? currentHospital.coordinatorName}
+                    onChange={(e) =>
+                      setBedDraft((p) => ({
+                        ...(p || currentHospital),
+                        coordinatorName: e.target.value,
+                      }))
+                    }
+                    className="w-full outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const updated = await saveHospitalAccounts(
+                  hospitals.map((h) =>
+                    h.id === currentHospital.id ? { ...h, ...(bedDraft || {}) } : h
+                  )
+                )
+                setHospitals(updated)
+                showToast('Hospital bed availability saved to Supabase!', 'success')
+              }}
+              className="px-5 py-2.5 rounded-xl bg-[#0B4DD8] text-white text-xs font-bold cursor-pointer"
+            >
+              Save Hospital Profile
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Virtual Number Call Bridge Modal */}
+      {virtualCallModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="bg-slate-900 text-white rounded-3xl max-w-xs w-full p-6 text-center space-y-5 shadow-2xl">
+            <div className="w-16 h-16 rounded-full bg-blue-600/20 text-blue-400 mx-auto flex items-center justify-center animate-pulse">
+              <PhoneCall className="w-8 h-8" />
+            </div>
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-lime-300 font-bold">
+                Masked Virtual Call Bridge
+              </div>
+              <div className="font-display text-lg font-extrabold mt-1">
+                {virtualCallModal.name}
+              </div>
+              <div className="font-mono text-base text-slate-300 mt-1">
+                {virtualCallModal.number}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVirtualCallModal(null)}
+              className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-700 font-bold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <PhoneOff className="w-4 h-4" /> End Virtual Call
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed top-20 right-5 z-[60] max-w-xs">
+          <div
+            className={`px-4 py-3 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 ${
+              toast.type === 'error'
+                ? 'bg-rose-600 text-white'
+                : toast.type === 'info'
+                ? 'bg-slate-900 text-white'
+                : 'bg-emerald-600 text-white'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>{toast.message}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

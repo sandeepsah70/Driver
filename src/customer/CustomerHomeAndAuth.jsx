@@ -523,7 +523,7 @@ export function CustomerHomeScreen({
   )
 }
 
-export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
+export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospitals }) {
   const [facilityKind, setFacilityKind] = useState(null) // null | 'hospital' | 'rehab'
   const [query, setQuery] = useState('')
   const [selectedPlace, setSelectedPlace] = useState(null)
@@ -534,7 +534,27 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
   const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
   const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | 'book_ambulance' | null
 
-  const listSource = facilityKind === 'rehab' ? REHAB_CENTERS_LIST : HOSPITALS_LIST
+  const liveHospitals =
+    Array.isArray(dynamicHospitals) && dynamicHospitals.length > 0
+      ? [
+          HOSPITALS_LIST[0],
+          ...dynamicHospitals.filter(
+            (h) => h.kind === 'Hospital' && h.approvalStatus === 'Approved' && h.isOnline !== false
+          ),
+        ]
+      : HOSPITALS_LIST
+
+  const liveRehabs =
+    Array.isArray(dynamicHospitals) && dynamicHospitals.length > 0
+      ? dynamicHospitals.filter(
+          (h) =>
+            h.kind === 'Rehab / Physiotherapy' &&
+            h.approvalStatus === 'Approved' &&
+            h.isOnline !== false
+        )
+      : REHAB_CENTERS_LIST
+
+  const listSource = facilityKind === 'rehab' ? liveRehabs : liveHospitals
   const filtered = listSource.filter(
     (h) =>
       h.name.toLowerCase().includes(query.toLowerCase()) ||
