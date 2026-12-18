@@ -2,21 +2,32 @@ import React, { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUpDown,
+  Box,
   Check,
+  Clock,
   ExternalLink,
   KeyRound,
   MessageCircle,
+  Minus,
   Navigation,
+  Phone,
   PhoneCall,
+  Plus,
   ShieldAlert,
   Snowflake,
   Star,
+  User,
   Users,
   Wind,
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from '../components/BrandAssets'
 import { CityMap } from '../components/CityMap'
-import { ADDON_OPTIONS, AMBULANCE_CATALOG } from './customerData'
+import {
+  AMBULANCE_CATALOG,
+  HELPLINE_NUMBER,
+  RENTAL_TIME_SLOTS,
+  SOS_NUMBER,
+} from './customerData'
 
 export function BookAmbulanceScreen({
   state,
@@ -25,76 +36,112 @@ export function BookAmbulanceScreen({
   onSelectCategory,
   onSelectVehicle,
   onToggleAddon,
+  onChangeAddonField,
   onConfirmBooking,
 }) {
-  const vehicles = AMBULANCE_CATALOG[state.selectedCategory] || AMBULANCE_CATALOG.BLS
+  const cat = state.selectedCategory || 'BLS'
+  const vehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
   const chosenVehicle =
     vehicles.find((v) => v.id === state.selectedVehicleId) || vehicles[0]
 
-  const addonsTotal = ADDON_OPTIONS.reduce(
-    (sum, opt) => sum + (state.addons[opt.id] ? opt.price : 0),
-    0
-  )
-  const totalFare = (chosenVehicle?.price || 1200) + addonsTotal
+  const getVehiclePrice = (veh) => {
+    if (cat === 'Rental' && veh.hourlyRate) {
+      return veh.hourlyRate * (state.rentalHours || 2)
+    }
+    return veh.price
+  }
+
+  const basePrice = chosenVehicle ? getVehiclePrice(chosenVehicle) : 1200
+
+  let addonsTotal = 0
+  if ((cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && state.addons.oxygen) {
+    addonsTotal += 250
+  }
+  if (state.addons.ac) {
+    addonsTotal += 200
+  }
+  if (cat === 'Dead Body' && state.addons.freezerBox) {
+    addonsTotal += 500
+  }
+  if (cat === 'Outstation' && state.addons.deadBodySupport) {
+    addonsTotal += 600
+  }
+  const shiftingCount = Number(state.addons.shiftingBoys || 0)
+  addonsTotal += shiftingCount * 300
+
+  const totalFare = basePrice + addonsTotal
 
   const quickHospitals = [
-    'AIIMS / MY Hospital, Indore',
     'Bombay Hospital, Indore',
+    'Apollo / CHL Hospital, Indore',
     'Civil Hospital, Indore',
-    'Railway Station, Indore',
+    'Sai Rehab & Physiotherapy Center',
   ]
-
-  const addonIcons = {
-    oxygen: Wind,
-    ac: Snowflake,
-    shiftingBoy: Users,
-  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-700 cursor-pointer"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h2 className="font-display font-bold text-lg text-slate-900">Book Ambulance</h2>
-      </div>
-
-      {/* Pickup & Drop Location Card (Ola Book Ride style) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5 relative">
-        <div className="flex items-center gap-3">
-          <span className="w-3 h-3 rounded-full bg-green-600 shrink-0" />
-          <input
-            value={state.pickupAddress}
-            onChange={(e) => onUpdateField('pickupAddress', e.target.value)}
-            placeholder="Pickup Location"
-            className="w-full text-sm font-bold text-slate-900 outline-none border-b border-slate-100 pb-2"
-          />
-        </div>
-
-        <div className="flex items-center gap-3">
-          <span className="w-3 h-3 rounded-full bg-red-600 shrink-0" />
-          <input
-            value={state.dropAddress}
-            onChange={(e) => onUpdateField('dropAddress', e.target.value)}
-            placeholder="Where to? (Hospital / Destination)"
-            className="w-full text-sm font-bold text-slate-900 outline-none pt-0.5"
-          />
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              const p = state.pickupAddress
-              onUpdateField('pickupAddress', state.dropAddress)
-              onUpdateField('dropAddress', p)
-            }}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
-            title="Swap Pickup and Drop"
+            onClick={onBack}
+            className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-700 cursor-pointer"
           >
-            <ArrowUpDown className="w-4 h-4" />
+            <ArrowLeft className="w-5 h-5" />
           </button>
+          <h2 className="font-display font-bold text-lg text-slate-900">Book Ambulance</h2>
+        </div>
+        <a
+          href={`tel:${HELPLINE_NUMBER}`}
+          className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
+        >
+          <Phone className="w-3.5 h-3.5 text-lime-300" />
+          {HELPLINE_NUMBER}
+        </a>
+      </div>
+
+      {/* Editable Pickup & Drop Location Card */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+        <div>
+          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+            Pickup Location (Editable)
+          </label>
+          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2">
+            <span className="w-3 h-3 rounded-full bg-green-600 shrink-0" />
+            <input
+              value={state.pickupAddress}
+              onChange={(e) => onUpdateField('pickupAddress', e.target.value)}
+              placeholder="Enter or edit pickup address"
+              className="w-full text-sm font-bold text-slate-900 outline-none"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+            Drop Location (Editable)
+          </label>
+          <div className="flex items-center gap-2.5">
+            <span className="w-3 h-3 rounded-full bg-red-600 shrink-0" />
+            <input
+              value={state.dropAddress}
+              onChange={(e) => onUpdateField('dropAddress', e.target.value)}
+              placeholder="Enter or edit destination / hospital"
+              className="w-full text-sm font-bold text-slate-900 outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const p = state.pickupAddress
+                onUpdateField('pickupAddress', state.dropAddress)
+                onUpdateField('dropAddress', p)
+              }}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
+              title="Swap Pickup and Drop"
+            >
+              <ArrowUpDown className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5 pt-1">
@@ -115,28 +162,93 @@ export function BookAmbulanceScreen({
         </div>
       </div>
 
-      {/* Category Tabs: BLS | ICU | Dead Body | Outstation (Image 2) */}
-      <div className="grid grid-cols-4 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
-        {['BLS', 'ICU', 'Dead Body', 'Outstation'].map((cat) => (
+      {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
+      <div className="grid grid-cols-5 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs gap-0.5">
+        {['BLS', 'ICU', 'Dead Body', 'Outstation', 'Rental'].map((tab) => (
           <button
-            key={cat}
+            key={tab}
             type="button"
-            onClick={() => onSelectCategory(cat)}
-            className={`py-2.5 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer ${
-              state.selectedCategory === cat
+            onClick={() => onSelectCategory(tab)}
+            className={`py-2.5 px-1 rounded-xl text-[10px] sm:text-xs font-bold transition cursor-pointer ${
+              cat === tab
                 ? 'bg-[#16A34A] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50'
             }`}
           >
-            {cat}
+            {tab}
           </button>
         ))}
       </div>
 
-      {/* Vehicle Options List (Ola Ride Selector + Image 2 Vehicles) */}
+      {/* Rental Time & Duration Selector */}
+      {cat === 'Rental' && (
+        <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-green-700" />
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Select Rental Time Package
+              </h3>
+            </div>
+            <span className="text-xs font-bold text-green-700">
+              {state.rentalHours} Hours Selected
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {RENTAL_TIME_SLOTS.map((slot) => (
+              <button
+                key={slot.hours}
+                type="button"
+                onClick={() => onUpdateField('rentalHours', slot.hours)}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                  state.rentalHours === slot.hours
+                    ? 'bg-[#16A34A] text-white border-green-600'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {slot.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                Custom Hours
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="72"
+                value={state.rentalHours}
+                onChange={(e) =>
+                  onUpdateField('rentalHours', Math.max(1, parseInt(e.target.value || '1', 10)))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-green-600"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+                Pickup Time
+              </label>
+              <input
+                type="text"
+                value={state.rentalStartTime}
+                onChange={(e) => onUpdateField('rentalStartTime', e.target.value)}
+                placeholder="e.g. Immediate or 04:00 PM"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-green-600"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Vehicle Options List */}
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
         {vehicles.map((veh) => {
           const selected = chosenVehicle?.id === veh.id
+          const price = getVehiclePrice(veh)
           return (
             <button
               key={veh.id}
@@ -160,14 +272,16 @@ export function BookAmbulanceScreen({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {veh.etaMin} min • {veh.distanceKm} km • {veh.desc}
+                    {cat === 'Rental'
+                      ? `${state.rentalHours} hrs (${state.rentalHours * 10} km) • ${veh.desc}`
+                      : `${veh.etaMin} min • ${veh.distanceKm} km • ${veh.desc}`}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
                 <span className="font-display font-extrabold text-base text-slate-900">
-                  ₹{veh.price.toLocaleString('en-IN')}
+                  ₹{price.toLocaleString('en-IN')}
                 </span>
                 <span
                   className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
@@ -182,37 +296,189 @@ export function BookAmbulanceScreen({
         })}
       </div>
 
-      {/* Additional Options Toggles (Oxygen Support, AC Facility, Shifting Boy) */}
+      {/* Category-Aware Additional Options */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
         <h3 className="font-display font-bold text-sm text-slate-900">Additional Options</h3>
+
         <div className="divide-y divide-slate-100">
-          {ADDON_OPTIONS.map((opt) => {
-            const Icon = addonIcons[opt.id] || Wind
-            const active = !!state.addons[opt.id]
-            return (
-              <div key={opt.id} className="py-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
-                    <Icon className="w-4 h-4" />
+          {/* Oxygen Support ONLY for BLS, Outstation, Rental (Removed from ICU & Dead Body) */}
+          {(cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                  <Wind className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">Oxygen Support</div>
+                  <div className="text-[11px] text-slate-500">+₹250</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAddon('oxygen')}
+                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                  state.addons.oxygen ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
+            </div>
+          )}
+
+          {/* ICU: Patient Age Input (instead of Oxygen Support) */}
+          {cat === 'ICU' && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
+                  <User className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">
+                    Patient Age (Years)
                   </div>
-                  <div>
-                    <div className="text-xs sm:text-sm font-bold text-slate-900">{opt.label}</div>
-                    <div className="text-[11px] text-slate-500">+₹{opt.price}</div>
+                  <div className="text-[11px] text-slate-500">
+                    Required for ICU Ventilator setup
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onToggleAddon(opt.id)}
-                  className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                    active ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-                  }`}
-                >
-                  <span className="w-5 h-5 rounded-full bg-white shadow" />
-                </button>
               </div>
-            )
-          })}
+              <input
+                type="number"
+                min="0"
+                max="120"
+                value={state.addons.patientAge || ''}
+                onChange={(e) => onChangeAddonField('patientAge', e.target.value)}
+                placeholder="Age"
+                className="w-24 px-3 py-2 rounded-xl border border-slate-300 text-center text-sm font-bold outline-none focus:border-green-600"
+              />
+            </div>
+          )}
+
+          {/* Dead Body: Freezer Box Option (instead of Oxygen Support) */}
+          {cat === 'Dead Body' && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
+                  <Box className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">Freezer Box</div>
+                  <div className="text-[11px] text-slate-500">+₹500 • Ice-cooled dead body box</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAddon('freezerBox')}
+                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                  state.addons.freezerBox
+                    ? 'bg-[#16A34A] justify-end'
+                    : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
+            </div>
+          )}
+
+          {/* Outstation: Dead Body Support Option */}
+          {cat === 'Outstation' && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
+                  <Box className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">
+                    Dead Body Transfer / Box
+                  </div>
+                  <div className="text-[11px] text-slate-500">+₹600 • Outstation body carrier</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAddon('deadBodySupport')}
+                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                  state.addons.deadBodySupport
+                    ? 'bg-[#16A34A] justify-end'
+                    : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
+            </div>
+          )}
+
+          {/* AC Facility */}
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                <Snowflake className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
+                <div className="text-[11px] text-slate-500">+₹200</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleAddon('ac')}
+              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                state.addons.ac ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </button>
+          </div>
+
+          {/* Shifting Boy Number / Quantity Input (Across all categories) */}
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-slate-900">
+                  Shifting Boy (Number of Helpers)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  ₹300 per boy • Enter count needed
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeAddonField('shiftingBoys', Math.max(0, shiftingCount - 1))
+                }
+                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <input
+                type="number"
+                min="0"
+                max="10"
+                value={shiftingCount}
+                onChange={(e) =>
+                  onChangeAddonField(
+                    'shiftingBoys',
+                    Math.max(0, Math.min(10, parseInt(e.target.value || '0', 10)))
+                  )
+                }
+                className="w-12 py-1.5 rounded-xl border border-slate-300 text-center text-sm font-extrabold text-slate-900 outline-none focus:border-green-600"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeAddonField('shiftingBoys', Math.min(10, shiftingCount + 1))
+                }
+                className="w-8 h-8 rounded-xl bg-green-600 hover:bg-green-700 flex items-center justify-center text-white cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -246,7 +512,6 @@ export function LiveTrackingScreen({
     { from: 'driver', text: 'I am on the way to your pickup location with siren priority.' },
   ])
 
-  // Auto-advance from 'searching' -> 'on_way' after 2.2s
   useEffect(() => {
     if (booking?.stage !== 'searching') return
     const timer = setTimeout(() => {
@@ -255,7 +520,6 @@ export function LiveTrackingScreen({
     return () => clearTimeout(timer)
   }, [booking?.stage, onAdvanceStage])
 
-  // Step 5: Ride Completed! (Exact Ola Screen 7)
   if (!booking && completedBooking) {
     return (
       <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 text-center shadow-sm space-y-5">
@@ -272,9 +536,7 @@ export function LiveTrackingScreen({
           <div className="font-display text-4xl font-extrabold text-slate-950">
             ₹{completedBooking.fare.toLocaleString('en-IN')}
           </div>
-          <div className="text-xs font-bold text-green-700">
-            {completedBooking.paymentMode}
-          </div>
+          <div className="text-xs font-bold text-green-700">{completedBooking.paymentMode}</div>
         </div>
 
         <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200 flex items-center gap-3 text-left">
@@ -337,7 +599,7 @@ export function LiveTrackingScreen({
     )
   }
 
-  const stage = booking.stage // 'searching' | 'on_way' | 'arrived' | 'in_trip'
+  const stage = booking.stage
   const mapProgress =
     stage === 'searching' ? 0.08 : stage === 'on_way' ? 0.52 : stage === 'arrived' ? 0.92 : 0.72
 
@@ -356,7 +618,6 @@ export function LiveTrackingScreen({
 
   return (
     <div className="space-y-3">
-      {/* Top Status Pill */}
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
           <span className="w-2.5 h-2.5 rounded-full bg-green-600 animate-pulse" />
@@ -368,11 +629,10 @@ export function LiveTrackingScreen({
           className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
         >
           <ShieldAlert className="w-3.5 h-3.5" />
-          SOS 108
+          SOS {SOS_NUMBER}
         </button>
       </div>
 
-      {/* Stepper from Image 2: Booked -> On The Way -> Arrived */}
       <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex items-center justify-between text-xs font-bold">
         {[
           { key: 'searching', label: 'Booked' },
@@ -397,7 +657,6 @@ export function LiveTrackingScreen({
         })}
       </div>
 
-      {/* Interactive Live Map */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <CityMap
           mode={stage === 'searching' ? 'home' : 'navigation'}
@@ -408,7 +667,6 @@ export function LiveTrackingScreen({
           heightClass="h-64 sm:h-72"
         />
 
-        {/* ETA + Google Maps link */}
         <div className="px-4 py-2.5 bg-slate-50 border-y border-slate-100 flex items-center justify-between text-xs">
           <div className="font-bold text-slate-800">
             {stage === 'searching'
@@ -429,7 +687,6 @@ export function LiveTrackingScreen({
           </a>
         </div>
 
-        {/* Share OTP Bar */}
         <div className="px-4 py-3 bg-amber-50/80 border-b border-amber-100 flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
             <KeyRound className="w-4 h-4 text-amber-600" />
@@ -440,7 +697,6 @@ export function LiveTrackingScreen({
           </span>
         </div>
 
-        {/* Driver Details Card (matching Ola & Image 2) */}
         <div className="p-4 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -522,7 +778,6 @@ export function LiveTrackingScreen({
             </div>
           )}
 
-          {/* Step-by-Step Controls matching Ola Screens 4 -> 5 -> 6 -> 7 */}
           <div className="space-y-2">
             {stage === 'searching' && (
               <button

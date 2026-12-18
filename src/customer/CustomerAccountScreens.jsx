@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import { DriverAvatar } from '../components/BrandAssets'
+import { HELPLINE_NUMBER, SOS_NUMBER } from './customerData'
 
 export function CustomerBookingsScreen({ state, onOpenBook, onShowPassToast }) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
@@ -339,7 +340,7 @@ export function CustomerAccountScreen({
         >
           <span className="text-sm font-semibold text-slate-800 flex items-center gap-2">
             <Headphones className="w-4 h-4 text-green-600" />
-            24×7 Emergency Helpline (108)
+            Sai Seva Helpline ({HELPLINE_NUMBER}) • SOS {SOS_NUMBER}
           </span>
           <PhoneCall className="w-4 h-4 text-green-600" />
         </button>

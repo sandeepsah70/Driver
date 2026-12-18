@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react'
 import {
   Ambulance,
   BedDouble,
-  Bell,
   Home,
   ListChecks,
   Menu,
+  Phone,
   PhoneCall,
   PhoneOff,
   ShieldAlert,
@@ -14,7 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { BrandLogo, DriverAvatar } from '../components/BrandAssets'
+import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
 import {
   CustomerAccountScreen,
   CustomerBookingsScreen,
@@ -24,7 +24,12 @@ import {
   BookAmbulanceScreen,
   LiveTrackingScreen,
 } from './CustomerBookingAndTracking'
-import { AMBULANCE_CATALOG, INITIAL_CUSTOMER_STATE } from './customerData'
+import {
+  AMBULANCE_CATALOG,
+  HELPLINE_NUMBER,
+  INITIAL_CUSTOMER_STATE,
+  SOS_NUMBER,
+} from './customerData'
 import {
   BedBookingScreen,
   CustomerAuthScreen,
@@ -32,7 +37,7 @@ import {
   CustomerSplashScreen,
 } from './CustomerHomeAndAuth'
 
-const CUSTOMER_STORAGE_KEY = 'ambulance_customer_ola_v1'
+export const CUSTOMER_STORAGE_KEY = 'ambulance_customer_sai_seva_v2'
 
 export default function CustomerApp() {
   const [state, setState] = useState(() => {
@@ -57,6 +62,24 @@ export default function CustomerApp() {
     }
   }, [state])
 
+  // Request browser GPS location permission automatically when app opens
+  useEffect(() => {
+    if (state.screen !== 'app') return
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coordsLabel = `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+        setState((p) => ({
+          ...p,
+          locationLabel: coordsLabel,
+          pickupAddress: coordsLabel,
+        }))
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 7000 }
+    )
+  }, [state.screen])
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
     setTimeout(() => {
@@ -72,7 +95,7 @@ export default function CustomerApp() {
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      showToast('GPS location set to Indore, MP', 'info')
+      showToast('GPS unavailable — tap Edit icon to type location manually', 'info')
       return
     }
     navigator.geolocation.getCurrentPosition(
@@ -86,9 +109,9 @@ export default function CustomerApp() {
         showToast('Live GPS location detected!', 'success')
       },
       () => {
-        showToast('Using Indore, MP (Enable browser GPS for exact coordinates)', 'info')
+        showToast('Location permission denied — use Edit icon to type address', 'info')
       },
-      { timeout: 6000 }
+      { enableHighAccuracy: true, timeout: 7000 }
     )
   }
 
@@ -127,21 +150,32 @@ export default function CustomerApp() {
 
   const handleConfirmBooking = (vehicle, totalFare) => {
     const otp = String(Math.floor(1000 + Math.random() * 9000))
+    const cat = state.selectedCategory || 'BLS'
     const booking = {
       id: `AMB-${Math.floor(1000 + Math.random() * 9000)}`,
       kind: 'Ambulance',
+      category: cat,
+      dateLabel: 'Today, Just now',
       vehicleName: vehicle.name,
       pickup: state.pickupAddress,
       drop: state.dropAddress,
       distanceKm: vehicle.distanceKm,
       etaMin: vehicle.etaMin,
-      durationMin: vehicle.etaMin + 6,
+      durationMin: cat === 'Rental' ? state.rentalHours * 60 : vehicle.etaMin + 6,
+      rentalHours: cat === 'Rental' ? state.rentalHours : null,
+      rentalStartTime: cat === 'Rental' ? state.rentalStartTime : null,
+      shiftingBoys: Number(state.addons.shiftingBoys || 0),
+      patientAge: cat === 'ICU' ? state.addons.patientAge : null,
+      freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
+      deadBodySupport: cat === 'Outstation' ? state.addons.deadBodySupport : false,
+      customerName: state.user.name,
+      customerPhone: state.user.mobile,
       fare: totalFare,
       otp,
       stage: 'searching',
       driverName: 'Rohit Kumar',
       driverRating: 4.8,
-      driverPhone: '+91 98XXXXXX10',
+      driverPhone: `+91 ${HELPLINE_NUMBER}`,
       vehicleNumber: 'MP09AB1234',
     }
     setState((p) => ({
@@ -153,34 +187,47 @@ export default function CustomerApp() {
     showToast(`Booking confirmed! Share OTP ${otp} with driver.`, 'success')
   }
 
-  const handleConfirmBed = ({ hospital, bedType, patientName, bookAmbulanceAlso }) => {
+  const handleConfirmBed = ({
+    hospital,
+    bedType,
+    patientName,
+    disease,
+    docMode,
+    docFileName,
+    paymentScheme,
+  }) => {
     const bedRecord = {
       id: `BED-${Math.floor(1000 + Math.random() * 9000)}`,
-      kind: 'Hospital Bed',
+      kind: hospital.kind || 'Hospital Bed',
       dateLabel: 'Today, Just now',
       vehicleName: `${bedType} • ${patientName}`,
       pickup: hospital.name,
-      drop: hospital.area,
+      drop: `Disease: ${disease} • ${paymentScheme}`,
+      patientName,
+      disease,
+      docMode,
+      docFileName: docFileName || 'None',
+      paymentScheme,
+      customerName: state.user.name,
+      customerPhone: state.user.mobile,
       distanceKm: hospital.distanceKm,
       durationMin: 10,
-      fare: hospital.bedFee,
-      paymentMode: 'Paid via Wallet',
-      status: 'Completed',
-      driverName: 'Hospital Desk',
+      fare: 0,
+      paymentMode: paymentScheme,
+      status: 'Reserved',
+      driverName: 'Facility Desk',
       driverRating: hospital.rating,
       vehicleNumber: 'BED-RES',
-      ratingGiven: 5,
+      ratingGiven: null,
     }
     setState((p) => ({
       ...p,
       bookings: [bedRecord, ...p.bookings],
       dropAddress: `${hospital.name}, ${hospital.area}`,
-      activeTab: bookAmbulanceAlso ? 'book' : 'bookings',
+      activeTab: 'book',
     }))
     showToast(
-      bookAmbulanceAlso
-        ? `${bedType} reserved at ${hospital.name}! Select ambulance now.`
-        : `${bedType} reserved at ${hospital.name}!`,
+      `${bedType} reserved at ${hospital.name} (${paymentScheme})! Now choose ambulance.`,
       'success'
     )
   }
@@ -188,7 +235,7 @@ export default function CustomerApp() {
   const sidebarItems = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'book', label: 'Book Ambulance', icon: Ambulance },
-    { id: 'beds', label: 'Bed Booking', icon: BedDouble },
+    { id: 'beds', label: 'Bed & Rehab Booking', icon: BedDouble },
     { id: 'bookings', label: 'My Bookings', icon: ListChecks },
     { id: 'wallet', label: 'Wallet', icon: Wallet },
     { id: 'account', label: 'Account', icon: User },
@@ -206,10 +253,7 @@ export default function CustomerApp() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-          <BrandLogo size="sm" showSub={false} />
-          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-green-700 text-[10px] font-extrabold">
-            CUSTOMER
-          </span>
+          <SaiSevaLogo size="sm" />
         </div>
 
         <div
@@ -246,25 +290,37 @@ export default function CustomerApp() {
         <div className="p-3 border-t border-slate-100 space-y-2">
           <button
             type="button"
-            onClick={() => setActiveCall({ number: '108', name: 'Emergency Ambulance 108' })}
+            onClick={() =>
+              setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
+            }
+            className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Phone className="w-4 h-4 text-lime-300" />
+            CALL {HELPLINE_NUMBER}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })}
             className="w-full py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
           >
             <ShieldAlert className="w-4 h-4" />
-            SOS EMERGENCY (108)
+            SOS EMERGENCY ({SOS_NUMBER})
           </button>
-          <a
-            href="../"
-            className="block text-center py-2 text-xs font-bold text-slate-500 hover:text-slate-900"
-          >
-            Switch to Driver Portal →
-          </a>
+          <div className="flex items-center justify-between pt-1 text-[11px] font-bold">
+            <a href="../" className="text-slate-500 hover:text-slate-900">
+              Driver Portal
+            </a>
+            <a href="./admin/" className="text-green-700 hover:text-green-800">
+              Admin Panel →
+            </a>
+          </div>
         </div>
       </aside>
 
       {/* Main Content */}
       <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -273,28 +329,35 @@ export default function CustomerApp() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="lg:hidden">
-              <BrandLogo size="sm" showSub={false} />
+              <SaiSevaLogo size="sm" />
             </div>
             <h1 className="hidden lg:block font-display font-bold text-lg text-slate-900">
-              Ambulance Connect • Customer Portal
+              Sai Seva Ambulance Service
             </h1>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Dedicated Call Icon Button (8658941501) */}
             <button
               type="button"
-              onClick={() => setActiveCall({ number: '108', name: 'Emergency Ambulance (108)' })}
-              className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              onClick={() =>
+                setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              title={`Call ${HELPLINE_NUMBER}`}
+            >
+              <Phone className="w-3.5 h-3.5 text-lime-300" />
+              <span className="hidden sm:inline">{HELPLINE_NUMBER}</span>
+            </button>
+
+            {/* SOS 112 Button */}
+            <button
+              type="button"
+              onClick={() => setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              SOS 108
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('bookings')}
-              className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
-            >
-              <Bell className="w-5 h-5" />
+              SOS {SOS_NUMBER}
             </button>
           </div>
         </header>
@@ -313,17 +376,25 @@ export default function CustomerApp() {
                 }))
               }}
               onOpenBedBooking={() => navigate('beds')}
-              onSelectPopularPlace={(placeName) =>
+              onSelectPopularAmbulance={(cat, vehicleId) =>
                 setState((p) => ({
                   ...p,
-                  dropAddress: `${placeName}, Indore`,
+                  selectedCategory: cat,
+                  selectedVehicleId: vehicleId,
                   activeTab: 'book',
                 }))
               }
               onCallEmergency={() =>
-                setActiveCall({ number: '108', name: 'Emergency Ambulance Control' })
+                setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })
+              }
+              onCallHelpline={() =>
+                setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
               }
               onDetectGps={detectGps}
+              onUpdateLocations={(patch) => {
+                setState((p) => ({ ...p, ...patch }))
+                showToast('Location updated!', 'success')
+              }}
               onNavigate={navigate}
             />
           )}
@@ -348,6 +419,12 @@ export default function CustomerApp() {
                   addons: { ...p.addons, [id]: !p.addons[id] },
                 }))
               }
+              onChangeAddonField={(field, val) =>
+                setState((p) => ({
+                  ...p,
+                  addons: { ...p.addons, [field]: val },
+                }))
+              }
               onConfirmBooking={handleConfirmBooking}
             />
           )}
@@ -356,6 +433,7 @@ export default function CustomerApp() {
             <BedBookingScreen
               onBack={() => navigate('home')}
               onConfirmBed={handleConfirmBed}
+              showToast={showToast}
             />
           )}
 
@@ -371,20 +449,10 @@ export default function CustomerApp() {
               }
               onCompleteRide={(booking) => {
                 const finished = {
-                  id: booking.id,
-                  kind: 'Ambulance',
+                  ...booking,
                   dateLabel: 'Today, Just now',
-                  vehicleName: booking.vehicleName,
-                  pickup: booking.pickup,
-                  drop: booking.drop,
-                  distanceKm: booking.distanceKm,
-                  durationMin: booking.durationMin,
-                  fare: booking.fare,
                   paymentMode: 'Paid via UPI',
                   status: 'Completed',
-                  driverName: booking.driverName,
-                  driverRating: booking.driverRating,
-                  vehicleNumber: booking.vehicleNumber,
                   ratingGiven: null,
                 }
                 setState((p) => ({
@@ -406,20 +474,10 @@ export default function CustomerApp() {
               }}
               onCancelBooking={(booking) => {
                 const cancelled = {
-                  id: booking.id,
-                  kind: 'Ambulance',
+                  ...booking,
                   dateLabel: 'Today, Just now',
-                  vehicleName: booking.vehicleName,
-                  pickup: booking.pickup,
-                  drop: booking.drop,
-                  distanceKm: booking.distanceKm,
-                  durationMin: booking.durationMin,
-                  fare: booking.fare,
                   paymentMode: 'Cancelled by user',
                   status: 'Cancelled',
-                  driverName: booking.driverName,
-                  driverRating: booking.driverRating,
-                  vehicleNumber: booking.vehicleNumber,
                   ratingGiven: null,
                 }
                 setState((p) => ({
@@ -432,7 +490,7 @@ export default function CustomerApp() {
                 showToast('Booking cancelled', 'info')
               }}
               onCallDriver={(number, name) => setActiveCall({ number, name })}
-              onOpenSos={() => setActiveCall({ number: '108', name: 'SOS Emergency (108)' })}
+              onOpenSos={() => setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })}
               onDoneToHome={() =>
                 setState((p) => ({ ...p, lastCompletedBooking: null, activeTab: 'home' }))
               }
@@ -444,7 +502,7 @@ export default function CustomerApp() {
               state={state}
               onOpenBook={() => navigate('book')}
               onShowPassToast={() =>
-                showToast('Ambulance Care Pass activated — 15% Priority Discount!', 'success')
+                showToast('Sai Seva Care Pass activated — 15% Priority Discount!', 'success')
               }
             />
           )}
@@ -481,7 +539,7 @@ export default function CustomerApp() {
               }}
               onNavigate={navigate}
               onCallSupport={() =>
-                setActiveCall({ number: '108', name: '24×7 Ambulance Helpline' })
+                setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
               }
               onLogout={() => {
                 setState((p) => ({ ...p, screen: 'splash' }))
@@ -491,7 +549,7 @@ export default function CustomerApp() {
           )}
         </main>
 
-        {/* Bottom 4-Tab Nav (exact Ola Customer Home / Bookings / Wallet / Account) */}
+        {/* Bottom 4-Tab Nav */}
         <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4">
           {bottomTabs.map((tab) => {
             const Icon = tab.icon
@@ -519,7 +577,7 @@ export default function CustomerApp() {
           <div className="fixed inset-0 bg-black/50" onClick={() => setDrawerOpen(false)} />
           <div className="relative w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <BrandLogo size="sm" showSub={false} />
+              <SaiSevaLogo size="sm" />
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
@@ -547,6 +605,14 @@ export default function CustomerApp() {
                 )
               })}
             </div>
+            <div className="p-4 border-t border-slate-100 flex justify-between text-xs font-bold">
+              <a href="../" className="text-slate-600">
+                Driver Portal
+              </a>
+              <a href="./admin/" className="text-green-700">
+                Admin Panel →
+              </a>
+            </div>
           </div>
         </div>
       )}
@@ -563,16 +629,25 @@ export default function CustomerApp() {
                 Connecting Call
               </div>
               <div className="font-display text-xl font-bold mt-1">{activeCall.name}</div>
-              <div className="text-sm text-slate-300 mt-0.5">{activeCall.number}</div>
+              <div className="text-base font-extrabold text-white mt-0.5">{activeCall.number}</div>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveCall(null)}
-              className="w-full py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <PhoneOff className="w-4 h-4" />
-              End Call
-            </button>
+            <div className="flex gap-2">
+              <a
+                href={`tel:${activeCall.number}`}
+                className="flex-1 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white font-bold text-sm flex items-center justify-center gap-1.5"
+              >
+                <Phone className="w-4 h-4" />
+                Dial Now
+              </a>
+              <button
+                type="button"
+                onClick={() => setActiveCall(null)}
+                className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <PhoneOff className="w-4 h-4" />
+                End
+              </button>
+            </div>
           </div>
         </div>
       )}

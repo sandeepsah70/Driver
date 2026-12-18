@@ -1,14 +1,16 @@
 import React, { useState } from 'react'
 import {
+  Activity,
   ArrowLeft,
   ArrowRight,
   BedDouble,
   Building2,
   CheckCircle2,
-  ChevronRight,
+  Clock,
   Crosshair,
+  Edit3,
+  FileUp,
   HeartPulse,
-  Lock,
   MapPin,
   Navigation,
   Phone,
@@ -20,8 +22,14 @@ import {
   User,
   X,
 } from 'lucide-react'
-import { AmbulanceIllustration, BrandLogo } from '../components/BrandAssets'
-import { HOSPITALS_LIST, POPULAR_PLACES } from './customerData'
+import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
+import {
+  HELPLINE_NUMBER,
+  HOSPITALS_LIST,
+  POPULAR_AMBULANCES,
+  REHAB_CENTERS_LIST,
+  SOS_NUMBER,
+} from './customerData'
 
 function CustomerAuthShell({ children }) {
   return (
@@ -49,14 +57,14 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
         <div className="relative z-10 flex flex-col items-center text-center mt-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-600 text-[11px] font-bold mb-4">
             <HeartPulse className="w-3.5 h-3.5" />
-            24×7 Emergency & Hospital Connect
+            24×7 Emergency • SOS {SOS_NUMBER} • {HELPLINE_NUMBER}
           </div>
-          <BrandLogo size="lg" showSub={false} />
+          <SaiSevaLogo size="lg" />
           <h1 className="mt-5 font-display text-2xl font-extrabold text-slate-900 tracking-tight">
             Move Fast. Save Lives.
           </h1>
           <p className="mt-1.5 text-sm font-medium text-slate-500">
-            Book Bed or Ambulance Anytime, Anywhere
+            Book Ambulance, Bed &amp; Rehab Anytime, Anywhere
           </p>
         </div>
 
@@ -78,7 +86,7 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
             onClick={onQuickSkip}
             className="w-full py-2 text-xs font-bold text-green-700 hover:text-green-800 cursor-pointer"
           >
-            Book Ambulance Instantly (Guest Demo) →
+            Continue as Guest →
           </button>
         </div>
       </div>
@@ -87,25 +95,25 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
 }
 
 export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showToast }) {
-  const [mode, setMode] = useState('login') // 'login' | 'signup'
-  const [name, setName] = useState(initialUser.name || 'Sandeep Sah')
-  const [mobile, setMobile] = useState('98765 43210')
-  const [otp, setOtp] = useState('4829')
+  const [name, setName] = useState(initialUser.name || '')
+  const [mobile, setMobile] = useState(
+    (initialUser.mobile || '').replace('+91 ', '').trim() || ''
+  )
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    if (!mobile.trim()) {
-      showToast('Enter mobile number', 'error')
+    if (!name.trim()) {
+      showToast('Please enter your Name', 'error')
       return
     }
-    if (!otp.trim() || otp.trim().length < 4) {
-      showToast('Enter 4-digit OTP (Demo: 4829)', 'error')
+    if (!mobile.trim() || mobile.replace(/\D/g, '').length < 10) {
+      showToast('Please enter a valid 10-digit Phone Number', 'error')
       return
     }
-    showToast('Welcome to Ambulance Connect!', 'success')
+    showToast(`Welcome, ${name.trim()}!`, 'success')
     onLoginSuccess({
-      name: mode === 'signup' ? name : initialUser.name,
-      mobile: `+91 ${mobile}`,
+      name: name.trim(),
+      mobile: `+91 ${mobile.trim()}`,
     })
   }
 
@@ -120,96 +128,61 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        <div className="flex flex-col items-center text-center mt-2 mb-6">
-          <BrandLogo size="md" showSub={false} />
-          <h2 className="mt-4 font-display text-2xl font-extrabold text-slate-900">
-            Ambulance Connect
+        <div className="flex flex-col items-center text-center mt-4 mb-8">
+          <SaiSevaLogo size="lg" />
+          <h2 className="mt-5 font-display text-xl font-extrabold text-slate-900">
+            Customer Login
           </h2>
-          <p className="text-xs font-medium text-slate-500 mt-1">Your Health Our Priority</p>
+          <p className="text-xs font-medium text-slate-500 mt-1">
+            Enter your Name and Phone Number to continue
+          </p>
         </div>
 
-        {/* Login / Sign Up Switcher */}
-        <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-2xl mb-5">
-          <button
-            type="button"
-            onClick={() => setMode('login')}
-            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              mode === 'login' ? 'bg-[#16A34A] text-white shadow-xs' : 'text-slate-600'
-            }`}
-          >
-            Login
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('signup')}
-            className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              mode === 'signup' ? 'bg-[#16A34A] text-white shadow-xs' : 'text-slate-600'
-            }`}
-          >
-            Sign Up
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {mode === 'signup' && (
-            <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
-              <User className="w-4 h-4 text-slate-500" />
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+              Customer Name *
+            </label>
+            <div className="flex items-center gap-2.5 px-3.5 py-3.5 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+              <User className="w-4 h-4 text-slate-500 shrink-0" />
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Full Name"
-                className="w-full text-sm font-medium outline-none"
+                placeholder="Enter your full name"
+                className="w-full text-sm font-semibold text-slate-900 outline-none"
               />
             </div>
-          )}
-
-          <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
-            <Phone className="w-4 h-4 text-slate-500" />
-            <span className="text-sm font-bold text-slate-700 border-r border-slate-200 pr-2">
-              +91
-            </span>
-            <input
-              type="tel"
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              placeholder="Mobile Number"
-              className="w-full text-sm font-medium outline-none"
-            />
           </div>
 
-          <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
-            <Lock className="w-4 h-4 text-slate-500" />
-            <input
-              type="text"
-              maxLength={4}
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              placeholder="Enter OTP (Demo: 4829)"
-              className="w-full text-sm font-bold tracking-widest outline-none"
-            />
+          <div>
+            <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+              Phone Number *
+            </label>
+            <div className="flex items-center gap-2.5 px-3.5 py-3.5 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+              <Phone className="w-4 h-4 text-slate-500 shrink-0" />
+              <span className="text-sm font-bold text-slate-700 border-r border-slate-200 pr-2">
+                +91
+              </span>
+              <input
+                type="tel"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+                placeholder="10-digit mobile number"
+                className="w-full text-sm font-semibold text-slate-900 outline-none"
+              />
+            </div>
           </div>
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base shadow-sm cursor-pointer"
+            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base shadow-sm cursor-pointer mt-2"
           >
-            {mode === 'login' ? 'Login' : 'Create Account'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setOtp('4829')
-              showToast('New OTP sent: 4829', 'success')
-            }}
-            className="w-full py-2 text-xs font-bold text-slate-700 hover:text-green-700 cursor-pointer"
-          >
-            Get OTP Again
+            Login &amp; Continue
           </button>
         </form>
 
         <div className="mt-auto pt-6 text-center text-xs font-semibold text-slate-500">
-          Only Mobile &amp; OTP Required • Instant Access
+          24×7 Helpline: {HELPLINE_NUMBER} • Emergency SOS: {SOS_NUMBER}
         </div>
       </div>
     </CustomerAuthShell>
@@ -220,85 +193,208 @@ export function CustomerHomeScreen({
   state,
   onSelectCategoryAndBook,
   onOpenBedBooking,
-  onSelectPopularPlace,
+  onSelectPopularAmbulance,
   onCallEmergency,
+  onCallHelpline,
   onDetectGps,
+  onUpdateLocations,
   onNavigate,
 }) {
+  const [editingPickup, setEditingPickup] = useState(false)
+  const [pickupDraft, setPickupDraft] = useState(state.pickupAddress)
+  const [editingDrop, setEditingDrop] = useState(false)
+  const [dropDraft, setDropDraft] = useState(state.dropAddress)
+
   const categories = [
     { id: 'BLS', label: 'BLS', sub: 'Micro/Mini' },
-    { id: 'ICU', label: 'ICU', sub: 'Ventilator' },
-    { id: 'Dead Body', label: 'Swargarath', sub: 'Dead Body' },
+    { id: 'ICU', label: 'ICU', sub: 'Force/Vent' },
+    { id: 'Dead Body', label: 'Dead Body', sub: 'Swargarath' },
     { id: 'Outstation', label: 'Outstation', sub: 'Inter-City' },
+    { id: 'Rental', label: 'Rental', sub: 'Hourly' },
   ]
 
   return (
     <div className="space-y-4">
-      {/* Location Strip */}
-      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <MapPin className="w-4 h-4 text-green-600 shrink-0" />
-          <div className="truncate">
-            <span className="text-[10px] font-semibold text-slate-400 block">Your Location</span>
-            <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
-              {state.locationLabel}
-            </span>
+      {/* Top Editable Pickup Location Bar */}
+      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <MapPin className="w-4 h-4 text-green-600 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <span className="text-[10px] font-bold text-slate-400 uppercase block">
+                Your Pickup Location
+              </span>
+              {!editingPickup ? (
+                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
+                  {state.pickupAddress}
+                </span>
+              ) : (
+                <div className="flex items-center gap-1.5 mt-1">
+                  <input
+                    value={pickupDraft}
+                    onChange={(e) => setPickupDraft(e.target.value)}
+                    placeholder="Type pickup address..."
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 text-xs font-semibold outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateLocations({
+                        pickupAddress: pickupDraft.trim() || state.pickupAddress,
+                        locationLabel: pickupDraft.trim() || state.locationLabel,
+                      })
+                      setEditingPickup(false)
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setPickupDraft(state.pickupAddress)
+                setEditingPickup((v) => !v)
+              }}
+              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              title="Edit Pickup Location"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onDetectGps}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-green-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-emerald-200"
+            >
+              <Crosshair className="w-3.5 h-3.5 text-green-600" />
+              GPS
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Welcome Customer Card */}
+      <div className="bg-white rounded-2xl px-4 py-3.5 border border-emerald-200 bg-gradient-to-r from-emerald-50/70 to-white flex items-center justify-between gap-3 shadow-2xs">
+        <div>
+          <div className="text-[11px] font-bold text-green-700 uppercase tracking-wider">
+            Sai Seva Ambulance Service
+          </div>
+          <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
+            Welcome, {state.user.name}!
+          </h2>
         </div>
         <button
           type="button"
-          onClick={onDetectGps}
-          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+          onClick={onCallHelpline}
+          className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Crosshair className="w-3.5 h-3.5 text-green-600" />
-          Live GPS
+          <Phone className="w-3.5 h-3.5 text-lime-300" />
+          {HELPLINE_NUMBER}
         </button>
       </div>
 
-      {/* Ola-style Lime Green Emergency Hero Banner */}
+      {/* Hero Banner with SOS 112 & Helpline 8658941501 */}
       <div className="relative rounded-2xl bg-gradient-to-r from-[#D9F91B] via-[#BCE818] to-[#84CC16] p-4 sm:p-5 overflow-hidden shadow-sm border border-lime-400">
-        <div className="relative z-10 max-w-[62%] space-y-2">
+        <div className="relative z-10 max-w-[66%] space-y-2">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
             <Siren className="w-3 h-3" /> 24×7 EMERGENCY
           </span>
-          <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-950 leading-tight">
-            Emergency Ambulance Service
-          </h2>
+          <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-950 leading-tight">
+            Sai Seva Ambulance Service
+          </h3>
           <p className="text-xs font-semibold text-slate-800">
-            Safe • Fast • Hospital Verified
+            Fast • Safe • Hospital &amp; Rehab Verified
           </p>
-          <div className="flex items-center gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <button
               type="button"
               onClick={onCallEmergency}
-              className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
             >
               <PhoneCall className="w-3.5 h-3.5" />
-              Call Now (108)
+              SOS {SOS_NUMBER}
+            </button>
+            <button
+              type="button"
+              onClick={onCallHelpline}
+              className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-black text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Phone className="w-3.5 h-3.5 text-lime-300" />
+              Call {HELPLINE_NUMBER}
             </button>
           </div>
         </div>
         <div className="absolute -right-5 bottom-0 pointer-events-none">
-          <AmbulanceIllustration className="w-44 h-24" sirenOn />
+          <AmbulanceIllustration className="w-40 sm:w-44 h-24" sirenOn />
         </div>
       </div>
 
-      {/* Ola "Where to?" Search Bar */}
-      <button
-        type="button"
-        onClick={() => onSelectCategoryAndBook('BLS')}
-        className="w-full bg-white rounded-2xl px-4 py-3.5 border border-slate-200 shadow-2xs hover:border-green-500 flex items-center gap-3 text-left transition cursor-pointer"
-      >
-        <Search className="w-5 h-5 text-slate-600 shrink-0" />
-        <span className="text-sm font-semibold text-slate-500 flex-1">
-          Where to? (Search Hospital or Drop Location)
-        </span>
-        <span className="px-2.5 py-1 rounded-lg bg-green-50 text-green-700 text-[11px] font-bold">
-          Book
-        </span>
-      </button>
+      {/* Editable Drop Location ("Where to?") */}
+      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <Search className="w-4 h-4 text-red-600 shrink-0" />
+            {!editingDrop ? (
+              <div
+                onClick={() => onSelectCategoryAndBook('BLS')}
+                className="min-w-0 flex-1 cursor-pointer"
+              >
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">
+                  Drop Location (Where to?)
+                </span>
+                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
+                  {state.dropAddress}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 flex-1">
+                <input
+                  value={dropDraft}
+                  onChange={(e) => setDropDraft(e.target.value)}
+                  placeholder="Edit drop hospital / address..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 text-xs font-semibold outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateLocations({ dropAddress: dropDraft.trim() || state.dropAddress })
+                    setEditingDrop(false)
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer"
+                >
+                  Save
+                </button>
+              </div>
+            )}
+          </div>
 
-      {/* Active Tracking Shortcut if booking running */}
+          <button
+            type="button"
+            onClick={() => {
+              setDropDraft(state.dropAddress)
+              setEditingDrop((v) => !v)
+            }}
+            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
+            title="Edit Drop Location"
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectCategoryAndBook('BLS')}
+            className="px-3 py-1.5 rounded-xl bg-[#16A34A] text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            Book
+          </button>
+        </div>
+      </div>
+
+      {/* Active Tracking Shortcut */}
       {state.activeBooking && (
         <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md">
           <div>
@@ -319,89 +415,98 @@ export function CustomerHomeScreen({
         </div>
       )}
 
-      {/* 4 Ola-Style Quick Category Tiles */}
-      <div className="grid grid-cols-4 gap-2.5">
+      {/* 5 Category Tiles: BLS | ICU | Dead Body | Outstation | Rental */}
+      <div className="grid grid-cols-5 gap-2">
         {categories.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => onSelectCategoryAndBook(cat.id)}
-            className="bg-white rounded-2xl py-3 px-2 border border-slate-200 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center text-center gap-1.5 shadow-2xs cursor-pointer"
+            className="bg-white rounded-2xl py-3 px-1 border border-slate-200 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center text-center gap-1 shadow-2xs cursor-pointer"
           >
-            <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center text-slate-900">
-              <HeartPulse className="w-5 h-5 text-green-700" />
+            <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center">
+              {cat.id === 'Rental' ? (
+                <Clock className="w-4 h-4 text-green-700" />
+              ) : (
+                <HeartPulse className="w-4 h-4 text-green-700" />
+              )}
             </div>
-            <div className="text-xs font-extrabold text-slate-900">{cat.label}</div>
-            <div className="text-[10px] font-medium text-slate-400 leading-none">{cat.sub}</div>
+            <div className="text-[11px] font-extrabold text-slate-900 leading-tight">
+              {cat.label}
+            </div>
+            <div className="text-[9px] font-medium text-slate-400 leading-none">{cat.sub}</div>
           </button>
         ))}
       </div>
 
-      {/* Two Dual Action Cards: Bed Booking & Ambulance Booking (Image 2 + Ola Rentals/Outstation) */}
+      {/* Animated Bed Booking Button + Outstation/Rental Card */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
           onClick={onOpenBedBooking}
-          className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
+          className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 text-left shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 cursor-pointer space-y-2 animate-pulse-ring"
         >
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <BedDouble className="w-6 h-6" />
+          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-lime-300 text-slate-950 text-[9px] font-extrabold animate-bounce">
+            2 OPTIONS
+          </span>
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+            <BedDouble className="w-6 h-6 text-white" />
           </div>
           <div>
-            <div className="font-display font-bold text-sm text-slate-900">Bed Booking</div>
-            <div className="text-[11px] text-slate-500">ICU, Oxygen &amp; Ward Beds</div>
+            <div className="font-display font-extrabold text-sm">Bed Booking</div>
+            <div className="text-[11px] text-blue-100">Hospital &amp; Rehab Center</div>
           </div>
         </button>
 
         <button
           type="button"
-          onClick={() => onSelectCategoryAndBook('Outstation')}
+          onClick={() => onSelectCategoryAndBook('Rental')}
           className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
         >
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-600 flex items-center justify-center">
             <Navigation className="w-6 h-6" />
           </div>
           <div>
-            <div className="font-display font-bold text-sm text-slate-900">Outstation</div>
-            <div className="text-[11px] text-slate-500">Inter-city &amp; Swargarath</div>
+            <div className="font-display font-bold text-sm text-slate-900">Time Rental</div>
+            <div className="text-[11px] text-slate-500">Book by Hours (2h–24h)</div>
           </div>
         </button>
       </div>
 
-      {/* Popular Hospitals & Places */}
+      {/* Popular Ambulances (MY Hospital & Devi Ahilya Airport removed) */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h3 className="font-display font-bold text-sm text-slate-900">
-            Popular Hospitals &amp; Places
+            Popular Ambulances
           </h3>
           <button
             type="button"
-            onClick={onOpenBedBooking}
-            className="text-xs font-bold text-green-700 hover:underline flex items-center gap-0.5 cursor-pointer"
+            onClick={() => onSelectCategoryAndBook('BLS')}
+            className="text-xs font-bold text-green-700 hover:underline cursor-pointer"
           >
-            See all <ChevronRight className="w-3.5 h-3.5" />
+            View All →
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
-          {POPULAR_PLACES.map((place) => (
+          {POPULAR_AMBULANCES.map((amb) => (
             <button
-              key={place.id}
+              key={amb.id}
               type="button"
-              onClick={() => onSelectPopularPlace(place.name)}
+              onClick={() => onSelectPopularAmbulance(amb.cat, amb.vehicleId)}
               className="bg-white rounded-2xl p-3.5 border border-slate-200 hover:border-green-500 text-left shadow-2xs transition cursor-pointer"
             >
-              <span className="inline-block px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 mb-1.5">
-                {place.tag}
+              <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-[10px] font-bold text-green-700 mb-1.5">
+                {amb.tag}
               </span>
-              <div className="text-sm font-bold text-slate-900 truncate">{place.name}</div>
-              <div className="text-[11px] text-slate-500 truncate mt-0.5">{place.subtitle}</div>
+              <div className="text-sm font-bold text-slate-900 truncate">{amb.name}</div>
+              <div className="text-[11px] text-slate-500 truncate mt-0.5">{amb.subtitle}</div>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Our Services Checklist (from Image 2) */}
+      {/* Our Services Checklist */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2">
         <h3 className="font-display font-bold text-sm text-slate-900">Our Services</h3>
         <div className="grid grid-cols-3 gap-2 text-xs font-semibold text-slate-700">
@@ -423,14 +528,19 @@ export function CustomerHomeScreen({
   )
 }
 
-export function BedBookingScreen({ onBack, onConfirmBed }) {
+export function BedBookingScreen({ onBack, onConfirmBed, showToast }) {
+  const [facilityKind, setFacilityKind] = useState(null) // null | 'hospital' | 'rehab'
   const [query, setQuery] = useState('')
-  const [selectedHospital, setSelectedHospital] = useState(null)
+  const [selectedPlace, setSelectedPlace] = useState(null)
   const [bedType, setBedType] = useState('ICU Bed')
   const [patientName, setPatientName] = useState('')
-  const [bookAmbulanceAlso, setBookAmbulanceAlso] = useState(true)
+  const [disease, setDisease] = useState('')
+  const [docMode, setDocMode] = useState('no_document') // 'no_document' | 'with_document'
+  const [docFileName, setDocFileName] = useState('')
+  const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
 
-  const filtered = HOSPITALS_LIST.filter(
+  const listSource = facilityKind === 'rehab' ? REHAB_CENTERS_LIST : HOSPITALS_LIST
+  const filtered = listSource.filter(
     (h) =>
       h.name.toLowerCase().includes(query.toLowerCase()) ||
       h.area.toLowerCase().includes(query.toLowerCase())
@@ -441,80 +551,155 @@ export function BedBookingScreen({ onBack, onConfirmBed }) {
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={onBack}
+          onClick={() => (facilityKind ? setFacilityKind(null) : onBack())}
           className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-700 cursor-pointer"
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
-        <h2 className="font-display font-bold text-lg text-slate-900">Bed Booking</h2>
+        <h2 className="font-display font-bold text-lg text-slate-900">
+          {facilityKind === 'hospital'
+            ? 'Select Hospital'
+            : facilityKind === 'rehab'
+            ? 'Rehab & Physiotherapy Centers'
+            : 'Bed Booking'}
+        </h2>
       </div>
 
-      <div className="flex items-center gap-2.5 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs">
-        <Search className="w-4 h-4 text-slate-500" />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search Hospital Near You..."
-          className="w-full text-sm font-medium outline-none"
-        />
-      </div>
+      {/* Step 1: Animated Choice between Hospital OR Rehab Center / Physiotherapy Center */}
+      {!facilityKind ? (
+        <div className="space-y-3 pt-2">
+          <p className="text-xs font-semibold text-slate-500">
+            Choose facility type to reserve a bed &amp; book ambulance:
+          </p>
 
-      <div className="space-y-3">
-        {filtered.map((hosp) => (
-          <div
-            key={hosp.id}
-            className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between gap-3"
+          <button
+            type="button"
+            onClick={() => setFacilityKind('hospital')}
+            className="w-full bg-white rounded-2xl border-2 border-emerald-500 p-5 shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 flex items-center justify-between text-left cursor-pointer"
           >
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                <Building2 className="w-6 h-6" />
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-green-700 flex items-center justify-center shrink-0 animate-pulse">
+                <Building2 className="w-8 h-8" />
               </div>
-              <div className="min-w-0">
-                <div className="font-display font-bold text-sm text-slate-900 truncate">
-                  {hosp.name}
+              <div>
+                <div className="font-display font-extrabold text-base text-slate-900">
+                  1. Hospital Bed Booking
                 </div>
-                <div className="text-[11px] text-slate-500 truncate">
-                  {hosp.distanceKm} km • {hosp.area}
-                </div>
-                <div className="flex flex-wrap gap-1.5 mt-1.5">
-                  <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-bold">
-                    ICU: {hosp.icuBeds}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                    O₂: {hosp.oxygenBeds}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-0.5">
-                    <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" /> {hosp.rating}
-                  </span>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  ICU, Oxygen &amp; General Beds • Apollo, Bombay, Civil &amp; Medanta
                 </div>
               </div>
             </div>
+            <ArrowRight className="w-5 h-5 text-green-600 shrink-0" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setSelectedHospital(hosp)}
-              className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
-            >
-              Select
-            </button>
+          <button
+            type="button"
+            onClick={() => setFacilityKind('rehab')}
+            className="w-full bg-white rounded-2xl border-2 border-indigo-500 p-5 shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 flex items-center justify-between text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center shrink-0 animate-pulse">
+                <Activity className="w-8 h-8" />
+              </div>
+              <div>
+                <div className="font-display font-extrabold text-base text-slate-900">
+                  2. Rehab Center / Physiotherapy Center
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Neuro Rehab, Stroke Recovery, Ortho &amp; Spine Physiotherapy
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-indigo-600 shrink-0" />
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center gap-2.5 bg-white px-4 py-3 rounded-2xl border border-slate-200 shadow-2xs">
+            <Search className="w-4 h-4 text-slate-500" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                facilityKind === 'rehab'
+                  ? 'Search Rehab / Physiotherapy Center...'
+                  : 'Search Hospital Near You...'
+              }
+              className="w-full text-sm font-medium outline-none"
+            />
           </div>
-        ))}
-      </div>
 
-      {/* Reserve Bed Modal */}
-      {selectedHospital && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
+          <div className="space-y-3">
+            {filtered.map((hosp) => (
+              <div
+                key={hosp.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-3 min-w-0">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${
+                      facilityKind === 'rehab'
+                        ? 'bg-indigo-50 text-indigo-600'
+                        : 'bg-blue-50 text-blue-600'
+                    }`}
+                  >
+                    {facilityKind === 'rehab' ? (
+                      <Activity className="w-6 h-6" />
+                    ) : (
+                      <Building2 className="w-6 h-6" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display font-bold text-sm text-slate-900 truncate">
+                      {hosp.name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {hosp.distanceKm} km • {hosp.area}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-bold">
+                        ICU: {hosp.icuBeds}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                        O₂: {hosp.oxygenBeds}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-0.5">
+                        <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" /> {hosp.rating}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlace(hosp)}
+                  className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
+                >
+                  Select
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Bed Reservation Modal (No ₹800 Deposit; Name, Disease, Document/No-Document, Cash/Ayushman/Insurance) */}
+      {selectedPlace && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3.5 my-auto">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display font-bold text-lg text-slate-900">
-                  {selectedHospital.name}
+                  {selectedPlace.name}
                 </h3>
-                <p className="text-xs text-slate-500">{selectedHospital.area}</p>
+                <p className="text-xs text-slate-500">
+                  {selectedPlace.kind} • {selectedPlace.area}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedHospital(null)}
+                onClick={() => setSelectedPlace(null)}
                 className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5 text-slate-500" />
@@ -522,7 +707,7 @@ export function BedBookingScreen({ onBack, onConfirmBed }) {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1.5">
+              <label className="text-xs font-semibold text-slate-600 block mb-1">
                 Select Bed Type
               </label>
               <div className="grid grid-cols-3 gap-2">
@@ -545,46 +730,133 @@ export function BedBookingScreen({ onBack, onConfirmBed }) {
 
             <div>
               <label className="text-xs font-semibold text-slate-600 block mb-1">
-                Patient Name
+                Patient Name *
               </label>
               <input
                 value={patientName}
                 onChange={(e) => setPatientName(e.target.value)}
-                placeholder="Enter patient name"
+                placeholder="Enter patient full name"
                 className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
               />
             </div>
 
-            <label className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-900 cursor-pointer">
+            <div>
+              <label className="text-xs font-semibold text-slate-600 block mb-1">
+                Disease / Medical Condition *
+              </label>
               <input
-                type="checkbox"
-                checked={bookAmbulanceAlso}
-                onChange={(e) => setBookAmbulanceAlso(e.target.checked)}
-                className="accent-green-600 w-4 h-4"
+                value={disease}
+                onChange={(e) => setDisease(e.target.value)}
+                placeholder="e.g. Cardiac, Fracture, Stroke Rehab"
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
               />
-              <span>Also book an Ambulance to {selectedHospital.name}</span>
-            </label>
+            </div>
 
-            <div className="flex items-center justify-between text-xs font-bold text-slate-700 px-1">
-              <span>Booking Deposit</span>
-              <span className="text-base text-green-700">₹{selectedHospital.bedFee}</span>
+            {/* Two Document Options: No Document | With Document */}
+            <div>
+              <label className="text-xs font-semibold text-slate-600 block mb-1.5">
+                Document Option
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDocMode('no_document')}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    docMode === 'no_document'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  No Document
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocMode('with_document')}
+                  className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    docMode === 'with_document'
+                      ? 'bg-green-600 text-white border-green-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  With Document
+                </button>
+              </div>
+
+              {docMode === 'with_document' && (
+                <label className="mt-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-dashed border-green-500 bg-emerald-50/60 text-xs font-semibold text-emerald-900 cursor-pointer">
+                  <span className="flex items-center gap-2 truncate">
+                    <FileUp className="w-4 h-4 text-green-700 shrink-0" />
+                    <span className="truncate">
+                      {docFileName || 'Upload Prescription / ID / Report'}
+                    </span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-green-600 text-white text-[10px] font-bold shrink-0">
+                    Choose File
+                  </span>
+                  <input
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0]
+                      if (f) setDocFileName(f.name)
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+
+            {/* Cash | Ayushman | Insurance */}
+            <div>
+              <label className="text-xs font-semibold text-slate-600 block mb-1.5">
+                Payment / Scheme Option
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {['Cash', 'Ayushman', 'Insurance'].map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setPaymentScheme(opt)}
+                    className={`py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                      paymentScheme === opt
+                        ? 'bg-[#16A34A] text-white border-green-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <button
               type="button"
               onClick={() => {
+                if (!patientName.trim()) {
+                  showToast('Please enter Patient Name', 'error')
+                  return
+                }
+                if (docMode === 'with_document' && !docFileName) {
+                  showToast('Please upload document or select No Document', 'error')
+                  return
+                }
                 onConfirmBed({
-                  hospital: selectedHospital,
+                  hospital: selectedPlace,
                   bedType,
-                  patientName: patientName.trim() || 'Emergency Patient',
-                  bookAmbulanceAlso,
+                  patientName: patientName.trim(),
+                  disease: disease.trim() || 'General Care',
+                  docMode,
+                  docFileName,
+                  paymentScheme,
                 })
-                setSelectedHospital(null)
+                setSelectedPlace(null)
+                setPatientName('')
+                setDisease('')
+                setDocFileName('')
               }}
-              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer flex items-center justify-center gap-1.5"
+              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
             >
               <ShieldCheck className="w-4 h-4" />
-              {bookAmbulanceAlso ? 'Reserve Bed & Book Ambulance' : 'Confirm Bed Reservation'}
+              Reserve Bed &amp; Book Ambulance
             </button>
           </div>
         </div>

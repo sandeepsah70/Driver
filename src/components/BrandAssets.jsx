@@ -52,6 +52,63 @@ export function BrandLogo({ size = 'md', light = false, showSub = true }) {
 }
 
 /**
+ * Custom Sai Seva Ambulance Service Emblem & Wordmark
+ */
+export function SaiSevaLogo({ size = 'md', light = false, showSub = true }) {
+  const sizes = {
+    sm: { circle: 'w-9 h-9', text: 'text-sm sm:text-base', sub: 'text-[10px]' },
+    md: { circle: 'w-12 h-12', text: 'text-lg sm:text-xl', sub: 'text-xs' },
+    lg: { circle: 'w-16 h-16', text: 'text-2xl', sub: 'text-xs sm:text-sm' },
+  }
+  const s = sizes[size] || sizes.md
+
+  return (
+    <div className="inline-flex items-center gap-2.5 select-none">
+      <div
+        className={`${s.circle} relative rounded-2xl bg-gradient-to-br from-[#0F172A] via-[#143321] to-[#16A34A] flex items-center justify-center shadow-md ring-2 ${
+          light ? 'ring-white/30' : 'ring-emerald-600/20'
+        }`}
+      >
+        <svg viewBox="0 0 48 48" className="w-full h-full p-1.5">
+          <circle cx="24" cy="24" r="17" fill="#D9F91B" />
+          <circle cx="24" cy="24" r="11.5" fill="#0F172A" />
+          {/* Medical Cross + Lifeline */}
+          <rect x="22" y="15.5" width="4" height="17" rx="1.2" fill="#EF4444" />
+          <rect x="15.5" y="22" width="17" height="4" rx="1.2" fill="#EF4444" />
+          <path
+            d="M12 24H17L19.5 19L22.5 29L25.5 21L27.5 24H36"
+            stroke="#D9F91B"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </svg>
+        <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-red-500 border-2 border-white animate-pulse" />
+      </div>
+      <div className="leading-tight">
+        <div
+          className={`font-display font-extrabold tracking-tight ${s.text} ${
+            light ? 'text-white' : 'text-slate-950'
+          }`}
+        >
+          SAI SEVA
+        </div>
+        {showSub && (
+          <div
+            className={`font-bold tracking-wide ${s.sub} ${
+              light ? 'text-lime-300' : 'text-green-700'
+            }`}
+          >
+            Ambulance Service
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
  * Custom Ola-themed Ambulance Vector Illustration (white body, lime + emerald striping, red cross & beacon).
  */
 export function AmbulanceIllustration({ className = 'w-64 h-36', sirenOn = false }) {
