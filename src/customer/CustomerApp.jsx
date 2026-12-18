@@ -31,6 +31,12 @@ import {
   SOS_NUMBER,
 } from './customerData'
 import {
+  getCustomerId,
+  syncCustomerBooking,
+  syncCustomerProfile,
+  syncWalletTransaction,
+} from '../lib/supabaseClient'
+import {
   BedBookingScreen,
   CustomerAuthScreen,
   CustomerHomeScreen,
@@ -59,6 +65,9 @@ export default function CustomerApp() {
       localStorage.setItem(CUSTOMER_STORAGE_KEY, JSON.stringify(state))
     } catch {
       // ignore storage errors
+    }
+    if (state.screen === 'app') {
+      syncCustomerProfile(state)
     }
   }, [state])
 
@@ -184,6 +193,7 @@ export default function CustomerApp() {
       lastCompletedBooking: null,
       activeTab: 'tracking',
     }))
+    syncCustomerBooking(state.user, booking)
     showToast(`Booking confirmed! Share OTP ${otp} with driver.`, 'success')
   }
 
@@ -226,6 +236,7 @@ export default function CustomerApp() {
       dropAddress: `${hospital.name}, ${hospital.area}`,
       activeTab: 'book',
     }))
+    syncCustomerBooking(state.user, bedRecord)
     showToast(
       `${bedType} reserved at ${hospital.name} (${paymentScheme})! Now choose ambulance.`,
       'success'
@@ -461,15 +472,20 @@ export default function CustomerApp() {
                   lastCompletedBooking: finished,
                   bookings: [finished, ...p.bookings],
                 }))
+                syncCustomerBooking(state.user, finished)
                 showToast(`Ride completed! ₹${booking.fare} paid via UPI.`, 'success')
               }}
               onSubmitRating={(bookingId, stars) => {
-                setState((p) => ({
-                  ...p,
-                  bookings: p.bookings.map((b) =>
-                    b.id === bookingId ? { ...b, ratingGiven: stars } : b
-                  ),
-                }))
+                setState((p) => {
+                  const rated = p.bookings.find((b) => b.id === bookingId)
+                  if (rated) syncCustomerBooking(p.user, { ...rated, ratingGiven: stars })
+                  return {
+                    ...p,
+                    bookings: p.bookings.map((b) =>
+                      b.id === bookingId ? { ...b, ratingGiven: stars } : b
+                    ),
+                  }
+                })
                 showToast(`Thank you for rating ${stars} ★!`, 'success')
               }}
               onCancelBooking={(booking) => {
@@ -487,6 +503,7 @@ export default function CustomerApp() {
                   bookings: [cancelled, ...p.bookings],
                   activeTab: 'bookings',
                 }))
+                syncCustomerBooking(state.user, cancelled)
                 showToast('Booking cancelled', 'info')
               }}
               onCallDriver={(number, name) => setActiveCall({ number, name })}
@@ -511,20 +528,19 @@ export default function CustomerApp() {
             <CustomerWalletScreen
               state={state}
               onAddMoney={(amt) => {
+                const txn = {
+                  id: `CTX-${Math.floor(100 + Math.random() * 900)}`,
+                  date: 'Today',
+                  title: 'Added Money via UPI',
+                  type: 'credit',
+                  amount: amt,
+                }
                 setState((p) => ({
                   ...p,
                   walletBalance: p.walletBalance + amt,
-                  transactions: [
-                    {
-                      id: `CTX-${Math.floor(100 + Math.random() * 900)}`,
-                      date: 'Today',
-                      title: 'Added Money via UPI',
-                      type: 'credit',
-                      amount: amt,
-                    },
-                    ...p.transactions,
-                  ],
+                  transactions: [txn, ...p.transactions],
                 }))
+                syncWalletTransaction('customer', getCustomerId(state.user), txn)
                 showToast(`₹${amt} added to wallet!`, 'success')
               }}
             />

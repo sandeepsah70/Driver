@@ -45,6 +45,11 @@ import {
   TripCompletedScreen,
 } from './components/TripWorkflowScreens'
 import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
+import {
+  syncDriverState,
+  syncDriverTrip,
+  syncWalletTransaction,
+} from './lib/supabaseClient'
 
 const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
 
@@ -71,6 +76,9 @@ export function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     } catch {
       // ignore storage errors
+    }
+    if (state.screen === 'app') {
+      syncDriverState(state)
     }
   }, [state])
 
@@ -247,32 +255,43 @@ export function App() {
       ],
       activeTab: 'trip_completed',
     }))
+    syncDriverTrip(state.driver?.driverId || 'DRV2026', completed)
+    syncWalletTransaction('driver', state.driver?.driverId || 'DRV2026', txn)
     showToast(`Trip completed! ${drivenKm} km recorded & ₹${trip.fare} credited.`, 'success')
   }
 
   const handleRateCustomer = (tripId, stars, tags, note) => {
-    setState((prev) => ({
-      ...prev,
-      lastCompletedTrip:
-        prev.lastCompletedTrip?.id === tripId
-          ? {
-              ...prev.lastCompletedTrip,
-              customerRatingGiven: stars,
-              customerRatingTags: tags,
-              customerRatingNote: note,
-            }
-          : prev.lastCompletedTrip,
-      tripHistory: prev.tripHistory.map((trp) =>
-        trp.id === tripId
-          ? {
-              ...trp,
-              customerRatingGiven: stars,
-              customerRatingTags: tags,
-              customerRatingNote: note,
-            }
-          : trp
-      ),
-    }))
+    setState((prev) => {
+      const updatedTrip = prev.tripHistory.find((trp) => trp.id === tripId)
+      if (updatedTrip) {
+        syncDriverTrip(prev.driver?.driverId || 'DRV2026', {
+          ...updatedTrip,
+          customerRatingGiven: stars,
+        })
+      }
+      return {
+        ...prev,
+        lastCompletedTrip:
+          prev.lastCompletedTrip?.id === tripId
+            ? {
+                ...prev.lastCompletedTrip,
+                customerRatingGiven: stars,
+                customerRatingTags: tags,
+                customerRatingNote: note,
+              }
+            : prev.lastCompletedTrip,
+        tripHistory: prev.tripHistory.map((trp) =>
+          trp.id === tripId
+            ? {
+                ...trp,
+                customerRatingGiven: stars,
+                customerRatingTags: tags,
+                customerRatingNote: note,
+              }
+            : trp
+        ),
+      }
+    })
     showToast(`Customer rated ${stars} ★ — Thank you!`, 'success')
   }
 
