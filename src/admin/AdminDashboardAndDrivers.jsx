@@ -86,6 +86,49 @@ function SimpleLineChart({ labels, series, color = '#6366F1', height = 170 }) {
   )
 }
 
+function matchesPeriod(record, period, fromDate, toDate) {
+  if (period === 'all') return true
+  const rawDate = record?.created_at || record?.updated_at
+  const dt = rawDate ? new Date(rawDate) : new Date()
+  const now = new Date()
+  const label = String(record?.date_label || '').toLowerCase()
+
+  if (period === 'today') {
+    if (label.includes('today')) return true
+    return (
+      dt.getFullYear() === now.getFullYear() &&
+      dt.getMonth() === now.getMonth() &&
+      dt.getDate() === now.getDate()
+    )
+  }
+  if (period === 'tomorrow') {
+    if (label.includes('tomorrow') || label.includes('schedule')) return true
+    const st = String(record?.status || '').toLowerCase()
+    return st !== 'completed' && st !== 'cancelled'
+  }
+  if (period === 'this_month') {
+    return dt.getFullYear() === now.getFullYear() && dt.getMonth() === now.getMonth()
+  }
+  if (period === 'last_month') {
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+    return dt.getFullYear() === prev.getFullYear() && dt.getMonth() === prev.getMonth()
+  }
+  if (period === 'custom') {
+    if (fromDate) {
+      const f = new Date(fromDate)
+      f.setHours(0, 0, 0, 0)
+      if (dt < f) return false
+    }
+    if (toDate) {
+      const t = new Date(toDate)
+      t.setHours(23, 59, 59, 999)
+      if (dt > t) return false
+    }
+    return true
+  }
+  return true
+}
+
 export function AdminDashboardView({
   drivers,
   customers,
@@ -95,7 +138,17 @@ export function AdminDashboardView({
   onNavigate,
   onResolveSos,
   onUpdateBookingStatus,
+  onApproveDriver,
 }) {
+  const [tripPeriod, setTripPeriod] = useState('today') // 'today' | 'tomorrow' | 'this_month' | 'last_month' | 'custom' | 'all'
+  const [tripFromDate, setTripFromDate] = useState('')
+  const [tripToDate, setTripToDate] = useState('')
+  const [selectedCustomerId, setSelectedCustomerId] = useState('all')
+
+  const [cancelPeriod, setCancelPeriod] = useState('this_month')
+  const [cancelFromDate, setCancelFromDate] = useState('')
+  const [cancelToDate, setCancelToDate] = useState('')
+
   const approvedDrivers = drivers.filter((d) => getDriverApprovalStatus(d) === 'Approved')
   const pendingDrivers = drivers.filter((d) => getDriverApprovalStatus(d) === 'Pending')
   const disapprovedDrivers = drivers.filter((d) => getDriverApprovalStatus(d) === 'Disapproved')
@@ -104,16 +157,32 @@ export function AdminDashboardView({
   const pendingPct = drivers.length ? ((pendingDrivers.length / drivers.length) * 100).toFixed(2) : '0.00'
 
   const commissionPct = config.pricingRules?.[0]?.adminCommissionPct ?? 10
+  const hospitalCommissionPct = config.systemSettings?.app?.hospitalCommissionPct ?? 5
+
+  const filteredPeriodBookings = useMemo(() => {
+    return customerBookings.filter((b) => {
+      if (selectedCustomerId !== 'all' && b.customer_id !== selectedCustomerId) return false
+      return matchesPeriod(b, tripPeriod, tripFromDate, tripToDate)
+    })
+  }, [customerBookings, selectedCustomerId, tripPeriod, tripFromDate, tripToDate])
 
   const activeBookings = customerBookings.filter((b) => b.status !== 'Cancelled')
-  const cancelledBookings = customerBookings.filter((b) => b.status === 'Cancelled')
-  const completedBookings = customerBookings.filter((b) => b.status === 'Completed')
-  const scheduledBookings = customerBookings.filter(
+  const periodActiveBookings = filteredPeriodBookings.filter((b) => b.status !== 'Cancelled')
+  const periodCompleted = filteredPeriodBookings.filter((b) => b.status === 'Completed')
+  const periodCancelled = filteredPeriodBookings.filter((b) => b.status === 'Cancelled')
+  const periodScheduled = filteredPeriodBookings.filter(
     (b) => b.status !== 'Completed' && b.status !== 'Cancelled'
   )
 
-  const todayBookings = activeBookings.filter((b) =>
-    String(b.date_label || 'Today').toLowerCase().includes('today')
+  const cancelledBookingsAll = customerBookings.filter((b) => b.status === 'Cancelled')
+  const cancelledBookings = useMemo(() => {
+    return cancelledBookingsAll.filter((b) =>
+      matchesPeriod(b, cancelPeriod, cancelFromDate, cancelToDate)
+    )
+  }, [cancelledBookingsAll, cancelPeriod, cancelFromDate, cancelToDate])
+
+  const scheduledBookings = customerBookings.filter(
+    (b) => b.status !== 'Completed' && b.status !== 'Cancelled'
   )
 
   const sumByMode = (list) => {
@@ -133,14 +202,17 @@ export function AdminDashboardView({
     return { total, cash, wallet, online }
   }
 
-  const todayFin = sumByMode(todayBookings)
+  const todayFin = sumByMode(periodActiveBookings)
   const overallBookingFin = sumByMode(activeBookings)
   const driverTripsSum = driverTrips.reduce((s, t) => s + Number(t.fare || 0), 0)
   const overallTotal = Math.max(overallBookingFin.total, driverTripsSum)
   const adminCommissionTotal = Math.round((overallTotal * commissionPct) / 100)
-  const driverEarningsTotal = Math.max(0, overallTotal - adminCommissionTotal)
+  const hospitalCommissionTotal = Math.round((overallTotal * hospitalCommissionPct) / 100)
+  const driverEarningsTotal = Math.max(0, overallTotal - adminCommissionTotal - hospitalCommissionTotal)
+
   const todayCommission = Math.round((todayFin.total * commissionPct) / 100)
-  const todayDriverNet = Math.max(0, todayFin.total - todayCommission)
+  const todayHospitalCommission = Math.round((todayFin.total * hospitalCommissionPct) / 100)
+  const todayDriverNet = Math.max(0, todayFin.total - todayCommission - todayHospitalCommission)
 
   const activeSos = (config.sosAlerts || []).filter((s) => s.status !== 'Resolved')
 
@@ -239,6 +311,60 @@ export function AdminDashboardView({
         </div>
       </div>
 
+      {/* Drivers Waiting For Approval Quick Queue on Overview */}
+      {pendingDrivers.length > 0 && (
+        <div className="bg-white rounded-xl border-2 border-amber-300 p-5 shadow-2xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-600" />
+              Drivers Waiting For Approval ({pendingDrivers.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('drivers_pending')}
+              className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+            >
+              Open Full Approval Queue →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {pendingDrivers.slice(0, 4).map((d) => (
+              <div
+                key={d.id}
+                className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200 flex items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <div className="font-bold text-slate-900">
+                    {d.name} ({d.vehicle_name || 'Ambulance'})
+                  </div>
+                  <div className="text-slate-600">
+                    {d.mobile} • {d.vehicle_number || d.id}
+                  </div>
+                </div>
+                <div className="flex gap-1.5">
+                  {onApproveDriver && (
+                    <button
+                      type="button"
+                      onClick={() => onApproveDriver(d)}
+                      className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                    >
+                      Approve
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('drivers_docs')}
+                    className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                  >
+                    Docs
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Notified SOS Card */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-2xs">
         <div className="flex items-center justify-between mb-4">
@@ -294,21 +420,79 @@ export function AdminDashboardView({
         )}
       </div>
 
-      {/* Today Trips + Financials */}
+      {/* Today / Period Trips + Financials (Today, Tomorrow, Last Month, This Month, Custom Date, Customer Filter) */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display font-bold text-base text-slate-800">Today Trips</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display font-bold text-base text-slate-800">
+            Trips &amp; Earnings Overview
+          </h2>
           <div className="flex items-center gap-4 text-xs font-semibold text-slate-600">
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-2 rounded-xs bg-indigo-500 inline-block" /> Completed ({completedBookings.length})
+              <span className="w-3 h-2 rounded-xs bg-indigo-500 inline-block" /> Completed ({periodCompleted.length})
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-2 rounded-xs bg-rose-500 inline-block" /> Cancelled ({cancelledBookings.length})
+              <span className="w-3 h-2 rounded-xs bg-rose-500 inline-block" /> Cancelled ({periodCancelled.length})
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 h-2 rounded-xs bg-cyan-500 inline-block" /> Scheduled ({scheduledBookings.length})
+              <span className="w-3 h-2 rounded-xs bg-cyan-500 inline-block" /> Scheduled ({periodScheduled.length})
             </span>
           </div>
+        </div>
+
+        {/* Period & Customer Filter Bar */}
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center gap-2 text-xs">
+          {[
+            { id: 'today', label: 'Today' },
+            { id: 'tomorrow', label: 'Tomorrow / Scheduled' },
+            { id: 'this_month', label: 'This Month' },
+            { id: 'last_month', label: 'Last Month' },
+            { id: 'all', label: 'All Time' },
+            { id: 'custom', label: 'Custom Date' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setTripPeriod(opt.id)}
+              className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                tripPeriod === opt.id
+                  ? 'bg-[#0B4DD8] text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+
+          {tripPeriod === 'custom' && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={tripFromDate}
+                onChange={(e) => setTripFromDate(e.target.value)}
+                className="px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+              />
+              <span>to</span>
+              <input
+                type="date"
+                value={tripToDate}
+                onChange={(e) => setTripToDate(e.target.value)}
+                className="px-2 py-1 rounded border border-slate-300 bg-white text-xs"
+              />
+            </div>
+          )}
+
+          <select
+            value={selectedCustomerId}
+            onChange={(e) => setSelectedCustomerId(e.target.value)}
+            className="ml-auto px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700"
+          >
+            <option value="all">All Customers ({customers.length})</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                Customer: {c.name} ({c.mobile})
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
@@ -316,10 +500,10 @@ export function AdminDashboardView({
             <SimpleLineChart
               labels={['Completed', 'Scheduled', 'Cancelled', 'Total']}
               series={[
-                completedBookings.length,
-                scheduledBookings.length,
-                cancelledBookings.length,
-                customerBookings.length,
+                periodCompleted.length,
+                periodScheduled.length,
+                periodCancelled.length,
+                filteredPeriodBookings.length,
               ]}
               color="#6366F1"
               height={150}
@@ -327,12 +511,13 @@ export function AdminDashboardView({
           </div>
           <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3">
             {[
-              { label: 'Today Earnings', val: formatINR(todayFin.total), bg: 'bg-indigo-600' },
+              { label: 'Period Earnings', val: formatINR(todayFin.total), bg: 'bg-indigo-600' },
               { label: 'By Cash', val: formatINR(todayFin.cash), bg: 'bg-rose-500' },
               { label: 'By Wallet', val: formatINR(todayFin.wallet), bg: 'bg-cyan-500' },
               { label: 'By Card/Online', val: formatINR(todayFin.online), bg: 'bg-violet-600' },
-              { label: 'Admin Commission', val: formatINR(todayCommission), bg: 'bg-pink-600' },
               { label: 'Driver Earnings', val: formatINR(todayDriverNet), bg: 'bg-teal-500' },
+              { label: `Admin Comm. (${commissionPct}%)`, val: formatINR(todayCommission), bg: 'bg-pink-600' },
+              { label: `Hospital Comm. (${hospitalCommissionPct}%)`, val: formatINR(todayHospitalCommission), bg: 'bg-amber-500' },
             ].map((item) => (
               <div
                 key={item.label}
@@ -413,13 +598,70 @@ export function AdminDashboardView({
                 <div className="text-[11px] text-slate-500 font-semibold">Driver Earnings</div>
               </div>
             </div>
+            <div className="p-3.5 rounded-xl border border-slate-100 bg-slate-50/60 flex items-center gap-3 sm:col-span-2">
+              <div className="w-10 h-10 rounded-lg bg-amber-500 text-white flex items-center justify-center">
+                <BarChart3 className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="text-sm font-extrabold text-slate-900">
+                  {formatINR(hospitalCommissionTotal)}
+                </div>
+                <div className="text-[11px] text-slate-500 font-semibold">
+                  Hospital Commission ({hospitalCommissionPct}%)
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Cancellation Chart */}
+      {/* Cancellation Chart (with Today / Month / Custom Date + Customer vs Driver Details) */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-2xs space-y-4">
-        <h2 className="font-display font-bold text-base text-slate-800">Cancellation Chart</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display font-bold text-base text-slate-800">
+            Cancellation Chart &amp; Who Cancelled
+          </h2>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {[
+              { id: 'today', label: 'Today' },
+              { id: 'this_month', label: 'Full Month' },
+              { id: 'last_month', label: 'Last Month' },
+              { id: 'all', label: 'All' },
+              { id: 'custom', label: 'Custom Date' },
+            ].map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setCancelPeriod(p.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                  cancelPeriod === p.id
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+            {cancelPeriod === 'custom' && (
+              <div className="flex items-center gap-1">
+                <input
+                  type="date"
+                  value={cancelFromDate}
+                  onChange={(e) => setCancelFromDate(e.target.value)}
+                  className="px-2 py-1 rounded border border-slate-300 text-xs"
+                />
+                <span>-</span>
+                <input
+                  type="date"
+                  value={cancelToDate}
+                  onChange={(e) => setCancelToDate(e.target.value)}
+                  className="px-2 py-1 rounded border border-slate-300 text-xs"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           <div className="lg:col-span-6">
             <SimpleLineChart labels={monthLabels} series={cancelSeries} color="#F43F5E" height={160} />
@@ -442,6 +684,56 @@ export function AdminDashboardView({
               <div className="text-xs font-semibold opacity-90 mt-1">Cancelled By Driver</div>
             </div>
           </div>
+        </div>
+
+        {/* Who Cancelled List (Customer vs Driver) */}
+        <div className="overflow-x-auto pt-2">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-500">
+                <th className="py-2 px-3">Booking ID</th>
+                <th className="py-2 px-3">Cancelled By</th>
+                <th className="py-2 px-3">Customer</th>
+                <th className="py-2 px-3">Driver</th>
+                <th className="py-2 px-3">Reason / Note</th>
+                <th className="py-2 px-3">Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cancelledBookings.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-5 text-center text-slate-400">
+                    No cancelled bookings in selected date range
+                  </td>
+                </tr>
+              ) : (
+                cancelledBookings.map((b) => {
+                  const byDriver =
+                    b.driver_id && !String(b.payment_mode || '').toLowerCase().includes('user')
+                  return (
+                    <tr key={b.id}>
+                      <td className="py-2.5 px-3 font-bold">{b.id}</td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                            byDriver
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-cyan-100 text-cyan-800'
+                          }`}
+                        >
+                          {byDriver ? 'Driver' : 'Customer / User'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold">{b.customer_name}</td>
+                      <td className="py-2.5 px-3">{b.driver_name || '—'}</td>
+                      <td className="py-2.5 px-3 text-slate-500">{b.payment_mode || 'Cancelled'}</td>
+                      <td className="py-2.5 px-3 text-slate-500">{b.date_label || 'Today'}</td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -517,9 +809,10 @@ export function AdminDashboardView({
 }
 
 export function AdminDriversSection({
-  subView, // 'drivers_all' | 'drivers_approved' | 'drivers_pending' | 'drivers_disapproved' | 'drivers_ratings' | 'drivers_withdrawals' | 'drivers_negative'
+  subView, // 'drivers_all' | 'drivers_approved' | 'drivers_pending' | 'drivers_disapproved' | 'drivers_docs' | 'drivers_ratings' | 'drivers_withdrawals' | 'drivers_negative'
   drivers,
   driverTrips,
+  customerBookings = [],
   transactions,
   config,
   onNavigate,
@@ -559,14 +852,24 @@ export function AdminDriversSection({
     initialStatus: 'Pending Review',
   })
 
-  // Profile View Mode (matching f_064)
+  // Profile View Mode (matching f_064 + Cancelled Trips, Ratings & Withdrawals)
   const profileDriver = drivers.find((d) => d.id === profileDriverId)
   if (profileDriver) {
     const myTrips = driverTrips.filter((t) => t.driver_id === profileDriver.id)
+    const myBookings = customerBookings.filter((b) => b.driver_id === profileDriver.id)
+    const myCancelledCount =
+      myTrips.filter((t) => String(t.status || '').toLowerCase() === 'cancelled').length +
+      myBookings.filter((b) => b.status === 'Cancelled').length
     const myTxns = transactions.filter(
       (tx) => tx.owner_type === 'driver' && tx.owner_id === profileDriver.id
     )
-    const totalEarnings = myTrips.reduce((s, t) => s + Number(t.fare || 0), 0)
+    const myWithdrawals = (config.withdrawalRequests || []).filter(
+      (w) => w.driverId === profileDriver.id || w.driverName === profileDriver.name
+    )
+    const totalEarnings = Math.max(
+      myTrips.reduce((s, t) => s + Number(t.fare || 0), 0),
+      Number(profileDriver.today_earnings || 0)
+    )
     const todayTripsCount = myTrips.filter((t) =>
       String(t.date_label || '').toLowerCase().includes('today')
     ).length
@@ -690,8 +993,8 @@ export function AdminDriversSection({
           </div>
         </div>
 
-        {/* Driver Stats Grid (Today Trips, Today Earnings, Total Trips, Total Earnings, Wallet Amount) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* Driver Stats Grid (Today Trips, Today Earnings, Total Trips, Cancelled, Total Income, Wallet) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="bg-white rounded-xl border border-slate-200 p-4">
             <div className="text-xs text-slate-500 font-semibold">Today Trips</div>
             <div className="text-2xl font-extrabold text-amber-500 mt-1">{todayTripsCount}</div>
@@ -703,11 +1006,15 @@ export function AdminDriversSection({
             </div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500 font-semibold">Total Trips</div>
-            <div className="text-2xl font-extrabold text-amber-500 mt-1">{myTrips.length}</div>
+            <div className="text-xs text-slate-500 font-semibold">Completed Trips</div>
+            <div className="text-2xl font-extrabold text-indigo-600 mt-1">{myTrips.length}</div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs text-slate-500 font-semibold">Total Earnings</div>
+            <div className="text-xs text-slate-500 font-semibold">Cancelled Trips</div>
+            <div className="text-2xl font-extrabold text-rose-600 mt-1">{myCancelledCount}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-xs text-slate-500 font-semibold">Total Income</div>
             <div className="text-2xl font-extrabold text-rose-500 mt-1">{formatINR(totalEarnings)}</div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
@@ -764,6 +1071,88 @@ export function AdminDriversSection({
           </div>
         </div>
 
+        {/* Driver Ratings & Withdrawal Requests */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
+            <h3 className="font-bold text-sm text-slate-800">
+              Customer Ratings Received (Avg ★ {Number(profileDriver.rating || 4.8).toFixed(1)})
+            </h3>
+            <div className="space-y-2 max-h-48 overflow-y-auto">
+              {myTrips.filter((t) => t.customer_rating_given).length === 0 ? (
+                <div className="text-xs text-slate-400 py-4 text-center">
+                  Overall Driver Rating: {Number(profileDriver.rating || 4.8).toFixed(1)} ★
+                </div>
+              ) : (
+                myTrips
+                  .filter((t) => t.customer_rating_given)
+                  .map((t) => (
+                    <div
+                      key={t.id}
+                      className="p-2.5 rounded-lg border border-slate-100 flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-800">{t.patient_name || 'Customer'}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {t.route_short || `${t.pickup} → ${t.drop_location}`} ({t.date_label})
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold inline-flex items-center gap-1">
+                        {t.customer_rating_given} <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                      </span>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
+            <h3 className="font-bold text-sm text-slate-800">
+              Driver Withdrawal Requests ({myWithdrawals.length})
+            </h3>
+            <div className="space-y-2 max-h-48 overflow-y-auto">
+              {myWithdrawals.length === 0 ? (
+                <div className="text-xs text-slate-400 py-4 text-center">
+                  No withdrawal requests placed by this driver.
+                </div>
+              ) : (
+                myWithdrawals.map((w) => (
+                  <div
+                    key={w.id}
+                    className="p-2.5 rounded-lg border border-slate-100 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {formatINR(w.amount)} • {w.bankOrUpi}
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {w.requestedAt} • Status: <strong>{w.status}</strong>
+                      </div>
+                    </div>
+                    {w.status === 'Pending' && (
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onHandleWithdrawal(w.id, 'Approved', '')}
+                          className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onHandleWithdrawal(w.id, 'Disapproved', 'Declined by Admin')}
+                          className="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+
         {/* Trips & Wallet History */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
@@ -809,6 +1198,112 @@ export function AdminDriversSection({
               )}
             </div>
           </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Dedicated Driver Documents Verification Queue
+  if (subView === 'drivers_docs') {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-base text-slate-800">
+              Driver Uploaded Documents Queue ({drivers.length})
+            </h2>
+            <p className="text-xs text-slate-500">
+              Inspect every driver&apos;s uploaded KYC &amp; vehicle documents separately, then Approve or Reject
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          {drivers.map((d) => {
+            const docEntries = getDriverDocEntries(d)
+            const appStatus = getDriverApprovalStatus(d)
+            return (
+              <div
+                key={d.id}
+                className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs">
+                    <div className="font-bold text-sm text-slate-900">
+                      {d.name} ({d.id}) • {d.mobile}
+                    </div>
+                    <div className="text-slate-500">
+                      Vehicle: {d.vehicle_name} ({d.vehicle_number}) • Status:{' '}
+                      <strong>{appStatus}</strong>
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {appStatus !== 'Approved' && (
+                      <button
+                        type="button"
+                        onClick={() => onApproveDriver(d)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Approve Driver
+                      </button>
+                    )}
+                    {appStatus !== 'Disapproved' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDisapproveTarget(d)
+                          setDeclineReasonInput(getDriverMeta(d).declinedReason || '')
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Reject Driver
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {docEntries.map(([k, doc]) => (
+                    <div
+                      key={k}
+                      className="p-3 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900">{doc.label || k}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {doc.declined
+                            ? `Rejected: ${doc.reason || 'Invalid'}`
+                            : doc.verified
+                            ? 'Approved'
+                            : doc.uploaded
+                            ? 'Uploaded • Waiting Review'
+                            : 'Not Uploaded'}
+                        </div>
+                      </div>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateDriverDocStatus(d, k, true, '')}
+                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateDriverDocStatus(d, k, false, 'Rejected during doc review')
+                          }
+                          className="px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </div>
       </div>
     )

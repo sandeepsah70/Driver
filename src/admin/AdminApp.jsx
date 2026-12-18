@@ -684,6 +684,7 @@ export default function AdminApp() {
             id: 'drivers_disapproved',
             label: `Disapproved (${disapprovedDriversCount})`,
           },
+          { id: 'drivers_docs', label: 'Driver Documents Queue' },
           { id: 'drivers_all', label: 'All Drivers List' },
           { id: 'drivers_ratings', label: 'Driver Ratings' },
           { id: 'drivers_withdrawals', label: 'Withdrawal Requests' },
@@ -1037,6 +1038,7 @@ export default function AdminApp() {
                   )
                 }
                 onUpdateBookingStatus={updateBookingStatus}
+                onApproveDriver={handleApproveDriver}
               />
             )}
 
@@ -1045,6 +1047,7 @@ export default function AdminApp() {
                 subView={activeView}
                 drivers={drivers}
                 driverTrips={driverTrips}
+                customerBookings={customerBookings}
                 transactions={transactions}
                 config={config}
                 onNavigate={(viewId) => selectNavView(viewId, 'drivers')}

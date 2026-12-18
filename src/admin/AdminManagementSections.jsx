@@ -342,7 +342,7 @@ export function AdminConfigurationsSection({
           </div>
           <div>
             <label className="font-bold text-slate-600 block mb-1">
-              Maximum Time For Find Drivers (Regular Ride, Mins)
+              Customer Max Wait Time For Ambulance (Minutes)
             </label>
             <input
               type="number"
@@ -361,6 +361,11 @@ export function AdminConfigurationsSection({
               onChange={(e) => updateDraft('trip', 'acceptRejectSec', Number(e.target.value))}
               className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
             />
+          </div>
+          <div className="md:col-span-2 p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 font-semibold">
+            Nearby Driver Dispatch Rule: Customer booking notifications are sent to drivers within{' '}
+            <strong>{draftSettings.trip.searchRadiusKm} km</strong> radius, and customer waits up to{' '}
+            <strong>{draftSettings.trip.maxRegularFindMin} minutes</strong> for ambulance acceptance.
           </div>
         </div>
       )}
@@ -387,6 +392,19 @@ export function AdminConfigurationsSection({
               value={draftSettings.wallet.minDriverBalanceToAccept}
               onChange={(e) =>
                 updateDraft('wallet', 'minDriverBalanceToAccept', Number(e.target.value))
+              }
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-slate-600 block mb-1">
+              Minimum Customer Wallet Balance For Order (₹)
+            </label>
+            <input
+              type="number"
+              value={draftSettings.wallet.minCustomerOrderWallet ?? 0}
+              onChange={(e) =>
+                updateDraft('wallet', 'minCustomerOrderWallet', Number(e.target.value))
               }
               className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
             />
@@ -489,6 +507,15 @@ export function AdminConfigurationsSection({
               className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
             />
           </div>
+          <div>
+            <label className="font-bold text-slate-600 block mb-1">Hospital Commission (%)</label>
+            <input
+              type="number"
+              value={draftSettings.app.hospitalCommissionPct ?? 5}
+              onChange={(e) => updateDraft('app', 'hospitalCommissionPct', Number(e.target.value))}
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
+            />
+          </div>
           <div className="md:col-span-2 flex flex-wrap gap-4 pt-2">
             {[
               ['showOtpFeature', 'Show OTP Verification'],
@@ -560,7 +587,9 @@ export function AdminConfigurationsSection({
       {settingsTab === 'referral' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
           <div>
-            <label className="font-bold text-slate-600 block mb-1">User Referral Bonus (₹)</label>
+            <label className="font-bold text-slate-600 block mb-1">
+              User Referral Earning Bonus (₹30 / ₹50)
+            </label>
             <input
               type="number"
               value={draftSettings.referral.userBonus}
@@ -569,13 +598,27 @@ export function AdminConfigurationsSection({
             />
           </div>
           <div>
-            <label className="font-bold text-slate-600 block mb-1">Driver Referral Bonus (₹)</label>
+            <label className="font-bold text-slate-600 block mb-1">
+              Driver Referral Earning Bonus (₹)
+            </label>
             <input
               type="number"
               value={draftSettings.referral.driverBonus}
               onChange={(e) => updateDraft('referral', 'driverBonus', Number(e.target.value))}
               className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
             />
+          </div>
+          <div className="md:col-span-2 flex gap-2 flex-wrap">
+            {[30, 50, 100].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                onClick={() => updateDraft('referral', 'userBonus', amt)}
+                className="px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold cursor-pointer"
+              >
+                Quick Set User Bonus: ₹{amt}
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -645,12 +688,14 @@ export function AdminMasterDataSection({ subView, config, onSaveConfig }) {
   const [keyword, setKeyword] = useState('')
   const [val1, setVal1] = useState('')
   const [val2, setVal2] = useState('')
+  const [lightAccess, setLightAccess] = useState('Emergency Siren & Light')
+  const [allowedCategories, setAllowedCategories] = useState('Local, Outstation')
   const [hasExpiry, setHasExpiry] = useState(true)
   const [hasIdNumber, setHasIdNumber] = useState(true)
 
   const mapConfig = {
     master_makes: { key: 'vehicleMakes', title: 'Vehicle Make', col1: 'Make Name', col2: null },
-    master_models: { key: 'vehicleModels', title: 'Vehicle Model', col1: 'Model Name', col2: 'Make' },
+    master_models: { key: 'vehicleModels', title: 'Vehicle Model (Light & Ride Access)', col1: 'Model Name', col2: 'Make & Light / Categories' },
     master_countries: { key: 'countries', title: 'Country & Currency', col1: 'Country', col2: 'Currency' },
     master_driver_docs: { key: 'driverDocs', title: 'Driver Needed Documents', col1: 'Document Name', col2: 'Meta' },
     master_owner_docs: { key: 'ownerDocs', title: 'Owner Needed Documents', col1: 'Document Name', col2: 'Meta' },
@@ -669,7 +714,15 @@ export function AdminMasterDataSection({ subView, config, onSaveConfig }) {
     if (!val1.trim()) return
     const id = `${meta.key.slice(0, 3).toUpperCase()}-${Date.now().toString().slice(-4)}`
     let entry = { id, name: val1.trim(), status: 'Active' }
-    if (subView === 'master_models') entry = { id, name: val1.trim(), make: val2.trim() || 'Maruti Suzuki', status: 'Active' }
+    if (subView === 'master_models')
+      entry = {
+        id,
+        name: val1.trim(),
+        make: val2.trim() || 'Maruti Suzuki',
+        lightAccess,
+        allowedCategories,
+        status: 'Active',
+      }
     if (subView === 'master_countries') entry = { id, name: val1.trim(), currency: val2.trim() || 'INR (₹)', code: 'IN', dialCode: '+91', status: 'Active' }
     if (subView.endsWith('_docs')) entry = { id, name: val1.trim(), hasExpiry, hasIdNumber, status: 'Active' }
     if (subView === 'master_rental_packages') entry = { id, name: val1.trim(), hours: Number(val2 || 4), km: Number(val2 || 4) * 10, status: 'Active' }
@@ -741,9 +794,28 @@ export function AdminMasterDataSection({ subView, config, onSaveConfig }) {
           <input
             value={val2}
             onChange={(e) => setVal2(e.target.value)}
-            placeholder={meta.col2}
+            placeholder={subView === 'master_models' ? 'Make (e.g. Force Motors)' : meta.col2}
             className="px-3 py-2 rounded-lg border border-slate-300 bg-white w-48"
           />
+        )}
+        {subView === 'master_models' && (
+          <>
+            <select
+              value={lightAccess}
+              onChange={(e) => setLightAccess(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white"
+            >
+              <option value="Emergency Siren & Light">Emergency Siren &amp; Light</option>
+              <option value="Standard Beacon">Standard Beacon</option>
+              <option value="No Siren Light (Normal)">No Siren Light (Normal)</option>
+            </select>
+            <input
+              value={allowedCategories}
+              onChange={(e) => setAllowedCategories(e.target.value)}
+              placeholder="Categories (Local, Outstation)"
+              className="px-3 py-2 rounded-lg border border-slate-300 bg-white w-44"
+            />
+          </>
         )}
         {subView.endsWith('_docs') && (
           <>
@@ -794,6 +866,8 @@ export function AdminMasterDataSection({ subView, config, onSaveConfig }) {
                   <td className="py-3 px-3 text-slate-600">
                     {subView.endsWith('_docs')
                       ? `Expiry: ${item.hasExpiry ? 'Yes' : 'No'} • ID No: ${item.hasIdNumber ? 'Yes' : 'No'}`
+                      : subView === 'master_models'
+                      ? `${item.make || '—'} • ${item.lightAccess || 'Standard Beacon'} (${item.allowedCategories || 'All'})`
                       : item.make || item.currency || item.placement || `${item.hours} hrs / ${item.km} km`}
                   </td>
                 )}
@@ -1856,14 +1930,30 @@ export function AdminTripsAndUsersSection({
     )
   }
 
-  // Trip Requests & Hospital/Rehab Beds
+  // Trip Requests & Hospital/Rehab Beds (with Total / Completed / Scheduled / Cancelled counts + Full Audit Timeline)
   if (subView.startsWith('trips_')) {
+    const totalAll = customerBookings.length
+    const completedCount = customerBookings.filter((b) => b.status === 'Completed').length
+    const cancelledCount = customerBookings.filter((b) => b.status === 'Cancelled').length
+    const scheduledCount = customerBookings.filter(
+      (b) => b.status !== 'Completed' && b.status !== 'Cancelled'
+    ).length
+
     const filteredBookings = customerBookings.filter((b) => {
-      if (subView === 'trips_completed') return b.status === 'Completed'
-      if (subView === 'trips_cancelled') return b.status === 'Cancelled'
-      if (subView === 'trips_scheduled')
-        return b.status !== 'Completed' && b.status !== 'Cancelled'
-      if (subView === 'trips_beds') return b.kind && b.kind !== 'Ambulance'
+      if (subView === 'trips_completed' && b.status !== 'Completed') return false
+      if (subView === 'trips_cancelled' && b.status !== 'Cancelled') return false
+      if (subView === 'trips_scheduled' && (b.status === 'Completed' || b.status === 'Cancelled'))
+        return false
+      if (subView === 'trips_beds' && (!b.kind || b.kind === 'Ambulance')) return false
+      if (keyword.trim()) {
+        const q = keyword.toLowerCase()
+        return (
+          String(b.customer_name || '').toLowerCase().includes(q) ||
+          String(b.driver_name || '').toLowerCase().includes(q) ||
+          String(b.id || '').toLowerCase().includes(q) ||
+          String(b.vehicle_name || '').toLowerCase().includes(q)
+        )
+      }
       return true
     })
 
@@ -1875,36 +1965,81 @@ export function AdminTripsAndUsersSection({
       trips_beds: 'Hospital & Rehab / Physiotherapy Bed Reservations',
     }
 
+    const fmtDateTime = (iso, fallback) => {
+      if (!iso) return fallback || '—'
+      try {
+        return new Date(iso).toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      } catch {
+        return fallback || iso
+      }
+    }
+
     return (
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display font-bold text-base text-slate-800">
-            {titleMap[subView]} ({filteredBookings.length})
-          </h2>
-          <button
-            type="button"
-            onClick={() =>
-              downloadCsv(
-                `saiseva-${subView}.csv`,
-                filteredBookings.map((b) => ({
-                  ID: b.id,
-                  Kind: b.kind,
-                  Vehicle: b.vehicle_name,
-                  Customer: b.customer_name,
-                  Phone: b.customer_phone,
-                  Pickup: b.pickup,
-                  Drop: b.drop_location,
-                  Fare: b.fare,
-                  Status: b.status,
-                  Driver: b.driver_name,
-                }))
-              )
-            }
-            className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" /> Export CSV
-          </button>
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-slate-500 font-semibold">Total Trip Requests</div>
+            <div className="text-2xl font-extrabold text-slate-900 mt-1">{totalAll}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-slate-500 font-semibold">Completed Rides</div>
+            <div className="text-2xl font-extrabold text-emerald-600 mt-1">{completedCount}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-slate-500 font-semibold">Scheduled / Active</div>
+            <div className="text-2xl font-extrabold text-blue-600 mt-1">{scheduledCount}</div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 p-4">
+            <div className="text-slate-500 font-semibold">Cancelled / Rejected</div>
+            <div className="text-2xl font-extrabold text-rose-600 mt-1">{cancelledCount}</div>
+          </div>
         </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-base text-slate-800">
+              {titleMap[subView]} ({filteredBookings.length})
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="Search customer / driver / ID"
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  downloadCsv(
+                    `saiseva-${subView}.csv`,
+                    filteredBookings.map((b) => ({
+                      ID: b.id,
+                      Kind: b.kind,
+                      Vehicle: b.vehicle_name,
+                      Customer: b.customer_name,
+                      Phone: b.customer_phone,
+                      Pickup: b.pickup,
+                      Drop: b.drop_location,
+                      Fare: b.fare,
+                      Status: b.status,
+                      Driver: b.driver_name,
+                      CreatedAt: b.created_at || b.date_label,
+                      UpdatedAt: b.updated_at || '',
+                    }))
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            </div>
+          </div>
 
         {filteredBookings.length === 0 ? (
           <div className="py-12 text-center text-slate-400 text-xs font-semibold">
@@ -1953,8 +2088,30 @@ export function AdminTripsAndUsersSection({
 
                 <div className="text-sm font-bold text-slate-900">{b.vehicle_name}</div>
                 <div className="text-xs text-slate-600">
-                  Customer: <strong>{b.customer_name}</strong> ({b.customer_phone}) • {b.pickup} →{' '}
-                  {b.drop_location}
+                  Ordered By User: <strong>{b.customer_name}</strong> ({b.customer_phone}) •{' '}
+                  {b.pickup} → {b.drop_location}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] bg-white p-2.5 rounded-lg border border-slate-200/70">
+                  <div>
+                    <span className="text-slate-400 block">Order Placed Date</span>
+                    <strong className="text-slate-800">{fmtDateTime(b.created_at, b.date_label)}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Driver Taken / Assigned</span>
+                    <strong className="text-slate-800">
+                      {b.driver_name || 'Unassigned'} {b.driver_id ? `(${b.driver_id})` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">
+                      {b.status === 'Completed'
+                        ? 'Completed Date'
+                        : b.status === 'Cancelled'
+                        ? 'Rejected / Cancelled Date'
+                        : 'Last Action / Accepted Date'}
+                    </span>
+                    <strong className="text-slate-800">{fmtDateTime(b.updated_at, b.date_label)}</strong>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
@@ -2007,6 +2164,7 @@ export function AdminTripsAndUsersSection({
             ))}
           </div>
         )}
+        </div>
       </div>
     )
   }

@@ -28,6 +28,7 @@ export const DEFAULT_ADMIN_CONFIG = {
     wallet: {
       minWithdrawAmount: 500,
       minDriverBalanceToAccept: 100,
+      minCustomerOrderWallet: 0,
       minOwnerBalance: 500,
       enableUserWallet: true,
       enableDriverWallet: true,
@@ -41,6 +42,7 @@ export const DEFAULT_ADMIN_CONFIG = {
       currencyCode: 'INR',
       helpline: HELPLINE_NUMBER,
       sosNumber: SOS_NUMBER,
+      hospitalCommissionPct: 5,
       showOtpFeature: true,
       showBankInfo: true,
       enableRideLater: true,
@@ -56,8 +58,8 @@ export const DEFAULT_ADMIN_CONFIG = {
     },
     referral: {
       enabled: true,
-      userBonus: 50,
-      driverBonus: 150,
+      userBonus: 30,
+      driverBonus: 50,
     },
     mapFirebase: {
       mapProvider: 'Sai Seva Interactive Map',
@@ -112,12 +114,12 @@ export const DEFAULT_ADMIN_CONFIG = {
       { id: 'MK-5', name: 'Toyota', status: 'Active' },
     ],
     vehicleModels: [
-      { id: 'MD-1', make: 'Maruti Suzuki', name: 'Eeco BLS Ambulance', status: 'Active' },
-      { id: 'MD-2', make: 'Maruti Suzuki', name: 'Omni Micro Ambulance', status: 'Active' },
-      { id: 'MD-3', make: 'Mahindra', name: 'Bolero Ambulance', status: 'Active' },
-      { id: 'MD-4', make: 'Tata Motors', name: 'Winger ICU / BLS', status: 'Active' },
-      { id: 'MD-5', make: 'Force Motors', name: 'Tempo Traveller ICU', status: 'Active' },
-      { id: 'MD-6', make: 'Force Motors', name: 'Swargarath Van', status: 'Active' },
+      { id: 'MD-1', make: 'Maruti Suzuki', name: 'Eeco BLS Ambulance', lightAccess: 'Emergency Siren & Light', allowedCategories: 'Local, Rental', status: 'Active' },
+      { id: 'MD-2', make: 'Maruti Suzuki', name: 'Omni Micro Ambulance', lightAccess: 'Standard Beacon', allowedCategories: 'Local', status: 'Active' },
+      { id: 'MD-3', make: 'Mahindra', name: 'Bolero Ambulance', lightAccess: 'Emergency Siren & Light', allowedCategories: 'Local, Outstation', status: 'Active' },
+      { id: 'MD-4', make: 'Tata Motors', name: 'Winger ICU / BLS', lightAccess: 'Priority ICU Siren & Light', allowedCategories: 'Local, Outstation, ICU', status: 'Active' },
+      { id: 'MD-5', make: 'Force Motors', name: 'Tempo Traveller ICU', lightAccess: 'Priority ICU Siren & Light', allowedCategories: 'Outstation, Rental, ICU', status: 'Active' },
+      { id: 'MD-6', make: 'Force Motors', name: 'Swargarath Van', lightAccess: 'No Siren Light (Ceremonial)', allowedCategories: 'Special, Dead Body', status: 'Active' },
     ],
     countries: [
       { id: 'CT-1', name: 'India', code: 'IN', dialCode: '+91', currency: 'INR (₹)', status: 'Active' },
