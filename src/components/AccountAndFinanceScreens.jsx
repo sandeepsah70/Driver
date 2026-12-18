@@ -19,7 +19,6 @@ import {
   Lock,
   LogOut,
   MessageCircle,
-  PackageCheck,
   PhoneCall,
   Plus,
   Send,
@@ -256,10 +255,9 @@ export function ProfileScreen({ state, onNavigate, onUpdateDriver, onLogout, onC
     { label: 'Trip History', icon: History, tab: 'trips' },
     { label: 'Vehicle & My Documents', icon: FileCheck2, tab: 'documents' },
     { label: 'Select Services', icon: SlidersHorizontal, tab: 'duty' },
-    { label: 'Package Details (₹5,000/mo)', icon: PackageCheck, tab: 'package' },
     { label: 'Bank Details', icon: Landmark, tab: 'bank' },
     { label: 'Notifications', icon: Bell, tab: 'notifications' },
-    { label: 'Help & Support', icon: Headphones, tab: 'support' },
+    { label: 'Help & Support (8658941501)', icon: Headphones, tab: 'support' },
     { label: 'Settings', icon: Settings, tab: 'settings' },
   ]
 
@@ -297,13 +295,9 @@ export function ProfileScreen({ state, onNavigate, onUpdateDriver, onLogout, onC
             <span className="text-slate-400 block">Ambulance No</span>
             <span className="font-bold text-slate-800">{state.vehicle.number}</span>
           </div>
-          <div className="bg-slate-50 rounded-xl p-2.5">
+          <div className="bg-slate-50 rounded-xl p-2.5 col-span-2">
             <span className="text-slate-400 block">Vehicle Name</span>
             <span className="font-bold text-slate-800">{state.vehicle.name || state.vehicle.type}</span>
-          </div>
-          <div className="bg-slate-50 rounded-xl p-2.5">
-            <span className="text-slate-400 block">Package</span>
-            <span className="font-bold text-green-700">₹5,000 / Month</span>
           </div>
         </div>
 
@@ -362,7 +356,7 @@ export function ProfileScreen({ state, onNavigate, onUpdateDriver, onLogout, onC
         <Headphones className="w-6 h-6 text-slate-900" />
         <div className="text-left">
           <div className="text-xs font-bold text-slate-900">Need Help?</div>
-          <div className="text-xs font-semibold text-green-700">Call 080-3355-3355</div>
+          <div className="text-xs font-semibold text-green-700">Call 8658941501</div>
         </div>
       </button>
 
@@ -692,7 +686,8 @@ export function SupportScreen({ messages, onSendMessage, onCallSupport }) {
         <div>
           <h2 className="font-display text-xl font-extrabold text-slate-900">Need Help?</h2>
           <p className="text-xs text-slate-500 mt-1">
-            Contact our 24×7 Ambulance Driver support team
+            Contact our 24×7 Ambulance Driver support team • Helpline:{' '}
+            <strong className="text-green-700">8658941501</strong>
           </p>
         </div>
 
@@ -703,7 +698,7 @@ export function SupportScreen({ messages, onSendMessage, onCallSupport }) {
             className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <PhoneCall className="w-4 h-4" />
-            Call Support
+            Call 8658941501
           </button>
           <button
             type="button"

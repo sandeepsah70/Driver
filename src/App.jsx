@@ -12,7 +12,6 @@ import {
   Map,
   MapPin,
   Menu,
-  PackageCheck,
   PhoneCall,
   PhoneOff,
   Power,
@@ -29,7 +28,6 @@ import {
   BankDetailsScreen,
   IncentivesScreen,
   NotificationsScreen,
-  PackageDetailsScreen,
   ProfileScreen,
   SettingsScreen,
   SupportScreen,
@@ -70,6 +68,22 @@ export function App() {
   const [toast, setToast] = useState(null)
   const [activeCall, setActiveCall] = useState(null) // { number, name }
   const [sosModalOpen, setSosModalOpen] = useState(false)
+  const [liveCoords, setLiveCoords] = useState(null)
+
+  useEffect(() => {
+    if (state.screen !== 'app') return
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLiveCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+      },
+      () => {},
+      { enableHighAccuracy: true, timeout: 8000 }
+    )
+  }, [state.screen])
 
   useEffect(() => {
     try {
@@ -395,7 +409,6 @@ export function App() {
     { id: 'incentives', label: t.incentives, icon: Trophy },
     { id: 'wallet', label: t.wallet, icon: Wallet },
     { id: 'documents', label: 'Vehicle & Documents', icon: FileCheck2 },
-    { id: 'package', label: 'Package Details', icon: PackageCheck },
     { id: 'bank', label: 'Bank Details', icon: Landmark },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
     { id: 'support', label: 'Help & Support', icon: Headphones },
@@ -422,7 +435,6 @@ export function App() {
     wallet: 'My Wallet',
     profile: 'Driver Profile',
     documents: 'Vehicle, Odometer & Documents',
-    package: 'Package Details',
     notifications: 'Notifications',
     bank: 'Bank Details',
     support: 'Help & Support',
@@ -610,6 +622,8 @@ export function App() {
             <HomeScreen
               state={state}
               t={t}
+              liveCoords={liveCoords}
+              onUpdateCoords={setLiveCoords}
               onToggleOnline={toggleOnline}
               onSetDutyMode={handleSetDutyMode}
               onNavigate={navigateTab}
@@ -772,7 +786,7 @@ export function App() {
                 showToast('Logged out', 'info')
               }}
               onCallSupport={() =>
-                setActiveCall({ number: '080-3355-3355', name: 'Ambulance Driver Support' })
+                setActiveCall({ number: '8658941501', name: 'Ambulance Driver Support' })
               }
             />
           )}
@@ -797,38 +811,6 @@ export function App() {
               onUpdateVehicle={(veh) => {
                 setState((p) => ({ ...p, vehicle: { ...p.vehicle, ...veh } }))
                 showToast('Vehicle details saved', 'success')
-              }}
-            />
-          )}
-
-          {state.activeTab === 'package' && (
-            <PackageDetailsScreen
-              state={state}
-              onSubscribe={() => {
-                if (state.walletBalance < state.subscription.price) {
-                  showToast('Add ₹5,000 to Wallet or pay via UPI to renew', 'info')
-                  return
-                }
-                setState((p) => ({
-                  ...p,
-                  walletBalance: p.walletBalance - p.subscription.price,
-                  subscription: {
-                    ...p.subscription,
-                    active: true,
-                    validTill: '17 Jan 2027',
-                  },
-                  transactions: [
-                    {
-                      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-                      date: '17 Dec',
-                      title: 'Monthly Package Subscription',
-                      type: 'debit',
-                      amount: p.subscription.price,
-                    },
-                    ...p.transactions,
-                  ],
-                }))
-                showToast('Monthly Package renewed successfully!', 'success')
               }}
             />
           )}
@@ -868,7 +850,7 @@ export function App() {
             <SupportScreen
               messages={state.supportMessages}
               onCallSupport={() =>
-                setActiveCall({ number: '080-3355-3355', name: '24×7 Driver Support' })
+                setActiveCall({ number: '8658941501', name: '24×7 Driver Support' })
               }
               onSendMessage={(msgText) => {
                 const now = new Date().toLocaleTimeString([], {
@@ -1025,7 +1007,7 @@ export function App() {
               {[
                 { label: 'National Ambulance Control', number: '108', color: 'bg-red-600 hover:bg-red-700' },
                 { label: 'Police / Emergency Helpline', number: '112', color: 'bg-slate-900 hover:bg-black' },
-                { label: 'Fleet SOS & Hospital Desk', number: '080-3355-3355', color: 'bg-emerald-700 hover:bg-emerald-800' },
+                { label: 'Fleet SOS & Hospital Desk', number: '8658941501', color: 'bg-emerald-700 hover:bg-emerald-800' },
               ].map((item) => (
                 <button
                   key={item.number}

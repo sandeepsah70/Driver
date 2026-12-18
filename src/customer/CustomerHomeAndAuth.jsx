@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
+import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
   HELPLINE_NUMBER,
   HOSPITALS_LIST,
@@ -230,12 +231,14 @@ export function CustomerHomeScreen({
                 </span>
               ) : (
                 <div className="flex items-center gap-1.5 mt-1">
-                  <input
-                    value={pickupDraft}
-                    onChange={(e) => setPickupDraft(e.target.value)}
-                    placeholder="Type pickup address..."
-                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 text-xs font-semibold outline-none"
-                  />
+                  <div className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 bg-white">
+                    <IndiaLocationInput
+                      autoFocus
+                      value={pickupDraft}
+                      onChange={setPickupDraft}
+                      placeholder="City, area or pincode (e.g. Delhi, 110001)"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
@@ -245,7 +248,7 @@ export function CustomerHomeScreen({
                       })
                       setEditingPickup(false)
                     }}
-                    className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer shrink-0"
                   >
                     Save
                   </button>
@@ -278,24 +281,14 @@ export function CustomerHomeScreen({
         </div>
       </div>
 
-      {/* Welcome Customer Card */}
-      <div className="bg-white rounded-2xl px-4 py-3.5 border border-emerald-200 bg-gradient-to-r from-emerald-50/70 to-white flex items-center justify-between gap-3 shadow-2xs">
-        <div>
-          <div className="text-[11px] font-bold text-green-700 uppercase tracking-wider">
-            Sai Seva Ambulance Service
-          </div>
-          <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
-            Welcome, {state.user.name}!
-          </h2>
+      {/* Welcome Customer Card (8658941501 button removed beside Welcome name) */}
+      <div className="bg-white rounded-2xl px-4 py-3.5 border border-emerald-200 bg-gradient-to-r from-emerald-50/70 to-white shadow-2xs">
+        <div className="text-[11px] font-bold text-green-700 uppercase tracking-wider">
+          Sai Seva Ambulance Service
         </div>
-        <button
-          type="button"
-          onClick={onCallHelpline}
-          className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          <Phone className="w-3.5 h-3.5 text-lime-300" />
-          {HELPLINE_NUMBER}
-        </button>
+        <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
+          Welcome, {state.user.name}!
+        </h2>
       </div>
 
       {/* Hero Banner with SOS 112 & Helpline 8658941501 */}
@@ -353,19 +346,21 @@ export function CustomerHomeScreen({
               </div>
             ) : (
               <div className="flex items-center gap-1.5 flex-1">
-                <input
-                  value={dropDraft}
-                  onChange={(e) => setDropDraft(e.target.value)}
-                  placeholder="Edit drop hospital / address..."
-                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 text-xs font-semibold outline-none"
-                />
+                <div className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 bg-white">
+                  <IndiaLocationInput
+                    autoFocus
+                    value={dropDraft}
+                    onChange={setDropDraft}
+                    placeholder="Search city, area or pincode (e.g. Delhi, 110001)"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     onUpdateLocations({ dropAddress: dropDraft.trim() || state.dropAddress })
                     setEditingDrop(false)
                   }}
-                  className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg bg-green-600 text-white text-xs font-bold cursor-pointer shrink-0"
                 >
                   Save
                 </button>

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from '../components/BrandAssets'
 import { CityMap } from '../components/CityMap'
+import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
   AMBULANCE_CATALOG,
   HELPLINE_NUMBER,
@@ -101,34 +102,32 @@ export function BookAmbulanceScreen({
         </a>
       </div>
 
-      {/* Editable Pickup & Drop Location Card */}
+      {/* Editable Pickup & Drop Location Card (All India Pincode & Area Search) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-            Pickup Location (Editable)
+            Pickup Location (All India City / Area / Pincode)
           </label>
           <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2">
             <span className="w-3 h-3 rounded-full bg-green-600 shrink-0" />
-            <input
+            <IndiaLocationInput
               value={state.pickupAddress}
-              onChange={(e) => onUpdateField('pickupAddress', e.target.value)}
-              placeholder="Enter or edit pickup address"
-              className="w-full text-sm font-bold text-slate-900 outline-none"
+              onChange={(val) => onUpdateField('pickupAddress', val)}
+              placeholder="Search pickup city, area or pincode (e.g. Delhi, 110001)"
             />
           </div>
         </div>
 
         <div>
           <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-            Drop Location (Editable)
+            Drop Location (All India City / Area / Pincode)
           </label>
           <div className="flex items-center gap-2.5">
             <span className="w-3 h-3 rounded-full bg-red-600 shrink-0" />
-            <input
+            <IndiaLocationInput
               value={state.dropAddress}
-              onChange={(e) => onUpdateField('dropAddress', e.target.value)}
-              placeholder="Enter or edit destination / hospital"
-              className="w-full text-sm font-bold text-slate-900 outline-none"
+              onChange={(val) => onUpdateField('dropAddress', val)}
+              placeholder="Search drop city, area or pincode (e.g. Delhi, 110029)"
             />
             <button
               type="button"

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   Ambulance,
   Bot,
@@ -24,6 +24,8 @@ import { AmbulanceIllustration } from './BrandAssets'
 export function HomeScreen({
   state,
   t,
+  liveCoords,
+  onUpdateCoords,
   onToggleOnline,
   onSetDutyMode,
   onNavigate,
@@ -34,15 +36,16 @@ export function HomeScreen({
 }) {
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
-  const [coords, setCoords] = useState(null)
   const [gpsLoading, setGpsLoading] = useState(false)
+
+  const coords = liveCoords
 
   const detectCurrentLocation = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
     setGpsLoading(true)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setCoords({
+        onUpdateCoords?.({
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
         })
@@ -54,20 +57,6 @@ export function HomeScreen({
       { enableHighAccuracy: true, timeout: 8000 }
     )
   }
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        })
-      },
-      () => {},
-      { enableHighAccuracy: true, timeout: 8000 }
-    )
-  }, [])
 
   const topInquiry =
     state.isOnline && state.availableInquiries.length > 0
