@@ -32,6 +32,7 @@ import {
 
 export function BookAmbulanceScreen({
   state,
+  adminConfig,
   onBack,
   onUpdateField,
   onSelectCategory,
@@ -42,9 +43,24 @@ export function BookAmbulanceScreen({
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
   const cat = state.selectedCategory || 'BLS'
-  const vehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
+  const rawVehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
+  const fareOverrides = adminConfig?.vehicleFares || []
+  const vehicles = rawVehicles
+    .map((v) => {
+      const ov = fareOverrides.find(
+        (f) => f.id === v.id || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
+      )
+      if (!ov) return v
+      return {
+        ...v,
+        price: Number(ov.baseFare || v.price),
+        hourlyRate: ov.hourlyRate > 0 ? Number(ov.hourlyRate) : v.hourlyRate,
+        hiddenByAdmin: ov.active === false,
+      }
+    })
+    .filter((v) => !v.hiddenByAdmin)
   const chosenVehicle =
-    vehicles.find((v) => v.id === state.selectedVehicleId) || vehicles[0]
+    vehicles.find((v) => v.id === state.selectedVehicleId) || vehicles[0] || rawVehicles[0]
 
   const getVehiclePrice = (veh) => {
     if (cat === 'Rental' && veh.hourlyRate) {

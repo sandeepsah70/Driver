@@ -46,6 +46,11 @@ import {
   saveHospitalRequests,
 } from '../hospital/hospitalStore'
 import {
+  checkAreaAllowed,
+  DEFAULT_ADMIN_CONFIG,
+  mergeAdminConfig,
+} from '../admin/adminConfig'
+import {
   BedBookingScreen,
   CustomerAuthScreen,
   CustomerHomeScreen,
@@ -70,10 +75,26 @@ export default function CustomerApp() {
   const [activeCall, setActiveCall] = useState(null)
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
   const [hospitalRequests, setHospitalRequests] = useState([])
+  const [adminConfig, setAdminConfig] = useState(DEFAULT_ADMIN_CONFIG)
 
   useEffect(() => {
     const refreshHospitalData = async () => {
-      const [accts, reqs] = await Promise.all([fetchHospitalAccounts(), fetchHospitalRequests()])
+      const [accts, reqs, cfgRes] = await Promise.all([
+        fetchHospitalAccounts(),
+        fetchHospitalRequests(),
+        supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+      ])
+      if (cfgRes?.data?.value) {
+        try {
+          const parsed =
+            typeof cfgRes.data.value === 'string'
+              ? JSON.parse(cfgRes.data.value)
+              : cfgRes.data.value
+          setAdminConfig(mergeAdminConfig(parsed))
+        } catch {
+          // ignore
+        }
+      }
       setHospitals(accts)
       const { next, changed, updatedBookingsToSync } = computeAutoForwardedRequests(reqs, accts)
       if (changed) {
@@ -236,6 +257,14 @@ export default function CustomerApp() {
   }
 
   const handleConfirmBooking = (vehicle, totalFare) => {
+    const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+    if (!areaCheck.allowed) {
+      showToast(
+        'Orders are currently restricted to active Admin Service Areas / Zones only!',
+        'error'
+      )
+      return
+    }
     const otp = String(Math.floor(1000 + Math.random() * 9000))
     const cat = state.selectedCategory || 'BLS'
     const booking = {
@@ -507,6 +536,7 @@ export default function CustomerApp() {
           {state.activeTab === 'book' && (
             <BookAmbulanceScreen
               state={state}
+              adminConfig={adminConfig}
               onBack={() => navigate('home')}
               onUpdateField={(field, val) => setState((p) => ({ ...p, [field]: val }))}
               onSelectCategory={(cat) => {

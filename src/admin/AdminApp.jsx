@@ -450,6 +450,84 @@ export default function AdminApp() {
     showToast(`Driver ${driver.name} removed`, 'success')
   }
 
+  const handleAssignDriverVehicle = async (driver, draft) => {
+    const patch = {
+      vehicle_name: draft.vehicleName,
+      vehicle_number: draft.vehicleNumber.trim() || driver.vehicle_number,
+      vehicle_brand: draft.vehicleBrand,
+      vehicle_model: draft.vehicleModel,
+      enabled_services: draft.enabledServices || {},
+      updated_at: new Date().toISOString(),
+    }
+    const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
+    if (error) {
+      showToast('Failed to assign vehicle to driver', 'error')
+      return
+    }
+    setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, ...patch } : d)))
+    showToast(`Assigned ${patch.vehicle_name} (${patch.vehicle_number}) to ${driver.name}`, 'success')
+  }
+
+  const handleBlockDriverForRecharge = async (driver, reason) => {
+    const existingDocs = driver.documents || {}
+    const updatedDocs = {
+      ...existingDocs,
+      _adminMeta: {
+        ...(existingDocs._adminMeta || {}),
+        blocked: true,
+        blockReason: reason || 'Monthly recharge pending',
+        blockedAt: new Date().toISOString(),
+      },
+    }
+    const patch = {
+      status: 'Blocked',
+      subscription_active: false,
+      is_online: false,
+      duty_mode: 'BLOCKED',
+      documents: updatedDocs,
+      updated_at: new Date().toISOString(),
+    }
+    const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
+    if (error) {
+      showToast('Failed to block driver', 'error')
+      return
+    }
+    setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, ...patch } : d)))
+    showToast(`Driver ${driver.name} blocked (No Recharge)`, 'error')
+  }
+
+  const handleUnblockAndRechargeDriver = async (driver) => {
+    const existingDocs = driver.documents || {}
+    const updatedDocs = {
+      ...existingDocs,
+      _adminMeta: {
+        ...(existingDocs._adminMeta || {}),
+        blocked: false,
+        blockReason: '',
+      },
+    }
+    const nextValid = new Date(Date.now() + 30 * 86400000).toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })
+    const patch = {
+      status: 'Verified',
+      subscription_active: true,
+      subscription_valid_till: nextValid,
+      duty_mode: 'OFF DUTY',
+      documents: updatedDocs,
+      updated_at: new Date().toISOString(),
+    }
+    const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
+    if (error) {
+      showToast('Failed to unblock driver', 'error')
+      return
+    }
+    setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, ...patch } : d)))
+    showToast(`Driver ${driver.name} marked Recharged & Unblocked!`, 'success')
+  }
+
   const handleAdjustDriverWallet = async (driver, delta) => {
     const nextBalance = Number(driver.wallet_balance || 0) + Number(delta)
     const { error } = await supabase
@@ -666,9 +744,11 @@ export default function AdminApp() {
           { id: 'trips_beds', label: `Bed & Rehab (${bedCount})` },
         ],
       },
+      { id: 'live_locations', label: 'Live Locations (Map)', icon: MapPin },
       { id: 'vehicle_types', label: 'Vehicle Types', icon: Car },
-      { id: 'geofencing', label: 'Geofencing', icon: Globe },
-      { id: 'set_price', label: 'Set Price', icon: Landmark },
+      { id: 'geofencing', label: 'Area / Zone Orders', icon: Globe },
+      { id: 'fare_manager', label: 'Fare (All Vehicles)', icon: Landmark },
+      { id: 'set_price', label: 'Set Price Rules', icon: Landmark },
       {
         id: 'drivers',
         label: `Drivers (${drivers.length})`,
@@ -684,6 +764,7 @@ export default function AdminApp() {
             id: 'drivers_disapproved',
             label: `Disapproved (${disapprovedDriversCount})`,
           },
+          { id: 'drivers_blocked', label: 'Blocked / Recharge Due' },
           { id: 'drivers_docs', label: 'Driver Documents Queue' },
           { id: 'drivers_all', label: 'All Drivers List' },
           { id: 'drivers_ratings', label: 'Driver Ratings' },
@@ -1057,6 +1138,9 @@ export default function AdminApp() {
                 onUpdateDriverDocStatus={handleUpdateDriverDocStatus}
                 onToggleDriverDuty={handleToggleDriverDuty}
                 onAddDriver={handleAddDriver}
+                onAssignDriverVehicle={handleAssignDriverVehicle}
+                onBlockDriverForRecharge={handleBlockDriverForRecharge}
+                onUnblockAndRechargeDriver={handleUnblockAndRechargeDriver}
                 onAdjustDriverWallet={handleAdjustDriverWallet}
                 onDeleteDriver={handleDeleteDriver}
                 onHandleWithdrawal={handleHandleWithdrawal}

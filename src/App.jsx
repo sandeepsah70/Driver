@@ -44,6 +44,7 @@ import {
 } from './components/TripWorkflowScreens'
 import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
 import {
+  supabase,
   syncDriverState,
   syncDriverTrip,
   syncWalletTransaction,
@@ -84,6 +85,60 @@ export function App() {
       { enableHighAccuracy: true, timeout: 8000 }
     )
   }, [state.screen])
+
+  useEffect(() => {
+    if (state.screen !== 'app') return
+    const driverId = state.driver?.driverId || 'DRV2026'
+    const pullDriverAdminUpdates = async () => {
+      try {
+        const { data } = await supabase
+          .from('drivers')
+          .select('status, is_online, duty_mode, vehicle_name, vehicle_number, vehicle_brand, vehicle_model, enabled_services, subscription_active, subscription_valid_till, documents')
+          .eq('id', driverId)
+          .maybeSingle()
+        if (!data) return
+        const meta = data.documents?._adminMeta || {}
+        const blocked = String(data.status || '').toLowerCase() === 'blocked' || meta.blocked === true
+        setState((prev) => ({
+          ...prev,
+          isOnline: blocked ? false : prev.isOnline,
+          dutyMode: blocked ? 'BLOCKED' : prev.dutyMode === 'BLOCKED' ? 'OFF DUTY' : prev.dutyMode,
+          driver: {
+            ...prev.driver,
+            status: data.status || prev.driver.status,
+            blockReason: meta.blockReason || '',
+          },
+          vehicle: {
+            ...prev.vehicle,
+            name: data.vehicle_name || prev.vehicle.name,
+            number: data.vehicle_number || prev.vehicle.number,
+            brand: data.vehicle_brand || prev.vehicle.brand,
+            model: data.vehicle_model || prev.vehicle.model,
+          },
+          enabledServices: data.enabled_services || prev.enabledServices,
+          subscription: {
+            ...prev.subscription,
+            active: data.subscription_active ?? prev.subscription.active,
+            validTill: data.subscription_valid_till || prev.subscription.validTill,
+          },
+        }))
+      } catch {
+        // ignore offline
+      }
+    }
+    pullDriverAdminUpdates()
+    const channel = supabase
+      .channel(`driver-admin-sync-${driverId}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'drivers', filter: `id=eq.${driverId}` },
+        () => pullDriverAdminUpdates()
+      )
+      .subscribe()
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [state.screen, state.driver?.driverId])
 
   useEffect(() => {
     try {
@@ -146,6 +201,10 @@ export function App() {
   }, [drawerOpen, sosModalOpen, state.activeTab])
 
   const toggleOnline = () => {
+    if (String(state.driver?.status || '').toLowerCase() === 'blocked') {
+      showToast('Account Blocked — Please complete recharge or contact Admin!', 'error')
+      return
+    }
     setState((prev) => {
       const nextOnline = !prev.isOnline
       showToast(
@@ -161,6 +220,10 @@ export function App() {
   }
 
   const handleSetDutyMode = (mode) => {
+    if (mode !== 'OFF DUTY' && String(state.driver?.status || '').toLowerCase() === 'blocked') {
+      showToast('Account Blocked — Recharge required to go On Duty!', 'error')
+      return
+    }
     setState((prev) => ({
       ...prev,
       dutyMode: mode,
@@ -618,6 +681,18 @@ export function App() {
         </header>
 
         <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
+          {String(state.driver?.status || '').toLowerCase() === 'blocked' && (
+            <div className="mb-4 p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-900 space-y-1">
+              <div className="text-sm font-extrabold flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-red-600" />
+                Account Blocked — Recharge Pending
+              </div>
+              <div className="text-xs font-semibold">
+                {state.driver?.blockReason ||
+                  'Your subscription/wallet recharge is pending. Please recharge to resume receiving trips.'}
+              </div>
+            </div>
+          )}
           {state.activeTab === 'home' && (
             <HomeScreen
               state={state}

@@ -809,7 +809,7 @@ export function AdminDashboardView({
 }
 
 export function AdminDriversSection({
-  subView, // 'drivers_all' | 'drivers_approved' | 'drivers_pending' | 'drivers_disapproved' | 'drivers_docs' | 'drivers_ratings' | 'drivers_withdrawals' | 'drivers_negative'
+  subView, // 'drivers_all' | 'drivers_approved' | 'drivers_pending' | 'drivers_disapproved' | 'drivers_blocked' | 'drivers_docs' | 'drivers_ratings' | 'drivers_withdrawals' | 'drivers_negative'
   drivers,
   driverTrips,
   customerBookings = [],
@@ -822,6 +822,9 @@ export function AdminDriversSection({
   onUpdateDriverDocStatus,
   onToggleDriverDuty,
   onAddDriver,
+  onAssignDriverVehicle,
+  onBlockDriverForRecharge,
+  onUnblockAndRechargeDriver,
   onAdjustDriverWallet,
   onDeleteDriver,
   onHandleWithdrawal,
@@ -839,6 +842,27 @@ export function AdminDriversSection({
   const [walletMode, setWalletMode] = useState('credit')
   const [withdrawalDeclineItem, setWithdrawalDeclineItem] = useState(null)
   const [withdrawalReason, setWithdrawalReason] = useState('')
+  const [vehicleModalDriver, setVehicleModalDriver] = useState(null)
+  const [vehicleDraft, setVehicleDraft] = useState({
+    vehicleName: 'Mini / BLS Ambulance',
+    vehicleNumber: '',
+    vehicleBrand: 'Maruti Suzuki',
+    vehicleModel: 'Eeco Ambulance',
+    enabledServices: { mini_ambulance: true },
+  })
+  const [blockModalDriver, setBlockModalDriver] = useState(null)
+  const [blockReason, setBlockReason] = useState('Monthly recharge pending — please recharge to continue')
+
+  const openVehicleModal = (drv) => {
+    setVehicleModalDriver(drv)
+    setVehicleDraft({
+      vehicleName: drv.vehicle_name || 'Mini / BLS Ambulance',
+      vehicleNumber: drv.vehicle_number || '',
+      vehicleBrand: drv.vehicle_brand || 'Maruti Suzuki',
+      vehicleModel: drv.vehicle_model || 'Eeco Ambulance',
+      enabledServices: drv.enabled_services || { mini_ambulance: true },
+    })
+  }
 
   const [newDrv, setNewDrv] = useState({
     name: '',
@@ -909,6 +933,33 @@ export function AdminDriversSection({
                 className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <UserX className="w-4 h-4" /> Disapprove Driver
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openVehicleModal(profileDriver)}
+              className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Car className="w-4 h-4" /> Assign Gadi / Vehicle
+            </button>
+            {appStatus === 'Blocked' ? (
+              <button
+                type="button"
+                onClick={() => onUnblockAndRechargeDriver && onUnblockAndRechargeDriver(profileDriver)}
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4" /> Mark Recharged &amp; Unblock
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setBlockModalDriver(profileDriver)
+                  setBlockReason('Monthly recharge pending — please recharge to continue')
+                }}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Ban className="w-4 h-4 text-rose-400" /> Block (No Recharge)
               </button>
             )}
             <button
@@ -1553,7 +1604,97 @@ export function AdminDriversSection({
     )
   }
 
-  // Main Drivers List (Approved / Pending / Disapproved / All) - matching Video Frame f_058!
+  // Blocked / Unrecharged Drivers View
+  if (subView === 'drivers_blocked') {
+    const blockedOrExpired = drivers.filter(
+      (d) => getDriverApprovalStatus(d) === 'Blocked' || d.subscription_active === false
+    )
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-base text-slate-800">
+              Recharge Pending &amp; Blocked Drivers ({blockedOrExpired.length})
+            </h2>
+            <p className="text-xs text-slate-500">
+              Block drivers who have not recharged their subscription/wallet, or unblock after recharge
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('drivers_all')}
+            className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            View All Drivers
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {drivers.map((d) => {
+            const isBlk = getDriverApprovalStatus(d) === 'Blocked'
+            const recharged = d.subscription_active !== false
+            const meta = getDriverMeta(d)
+            return (
+              <div
+                key={d.id}
+                className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 text-xs ${
+                  isBlk ? 'bg-rose-50/70 border-rose-200' : 'bg-slate-50/60 border-slate-200'
+                }`}
+              >
+                <div>
+                  <div className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                    {d.name} ({d.id})
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        isBlk
+                          ? 'bg-rose-600 text-white'
+                          : recharged
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {isBlk ? 'BLOCKED' : recharged ? 'Recharged / Active' : 'Recharge Due'}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 mt-0.5">
+                    {d.mobile} • Plan: {d.subscription_plan || 'Monthly'} (₹{d.subscription_price || 5000}) • Valid Till: {d.subscription_valid_till || '—'} • Wallet: {formatINR(d.wallet_balance)}
+                  </div>
+                  {isBlk && meta.blockReason && (
+                    <div className="text-rose-700 font-semibold mt-0.5">Reason: {meta.blockReason}</div>
+                  )}
+                </div>
+
+                <div className="flex gap-2">
+                  {isBlk || !recharged ? (
+                    <button
+                      type="button"
+                      onClick={() => onUnblockAndRechargeDriver && onUnblockAndRechargeDriver(d)}
+                      className="px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                    >
+                      Mark Recharged &amp; Unblock
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBlockModalDriver(d)
+                        setBlockReason('Monthly recharge pending — please recharge to continue')
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-rose-600 text-white font-bold cursor-pointer"
+                    >
+                      Block (No Recharge)
+                    </button>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+
+  // Main Drivers List (Approved / Pending / Disapproved / Blocked / All) - matching Video Frame f_058!
   const effectiveFilter =
     subView === 'drivers_approved'
       ? 'Approved'
@@ -1611,6 +1752,10 @@ export function AdminDriversSection({
                 id: 'drivers_disapproved',
                 label: `Disapproved (${drivers.filter((d) => getDriverApprovalStatus(d) === 'Disapproved').length})`,
               },
+              {
+                id: 'drivers_blocked',
+                label: `Blocked / Recharge (${drivers.filter((d) => getDriverApprovalStatus(d) === 'Blocked').length})`,
+              },
             ].map((pill) => (
               <button
                 key={pill.id}
@@ -1655,6 +1800,7 @@ export function AdminDriversSection({
                   <option value="Approved">Approved Only</option>
                   <option value="Pending">Pending Approval</option>
                   <option value="Disapproved">Disapproved Only</option>
+                  <option value="Blocked">Blocked (No Recharge)</option>
                 </select>
               </div>
             )}
@@ -1729,6 +1875,13 @@ export function AdminDriversSection({
                       <td className="py-3.5 px-3 text-slate-600">
                         <div className="font-semibold text-slate-800">{d.vehicle_name || 'Ambulance'}</div>
                         <div className="text-[10px] text-slate-400">{d.vehicle_number || '—'}</div>
+                        <button
+                          type="button"
+                          onClick={() => openVehicleModal(d)}
+                          className="mt-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold hover:bg-indigo-100 cursor-pointer"
+                        >
+                          Assign Gadi
+                        </button>
                       </td>
                       <td className="py-3.5 px-3">
                         <button
@@ -1745,6 +1898,8 @@ export function AdminDriversSection({
                           className={`px-2.5 py-1 rounded text-[11px] font-bold inline-block ${
                             appStatus === 'Approved'
                               ? 'bg-[#2dd4bf] text-white'
+                              : appStatus === 'Blocked'
+                              ? 'bg-slate-900 text-rose-300'
                               : appStatus === 'Disapproved'
                               ? 'bg-rose-500 text-white'
                               : 'bg-amber-400 text-slate-950'
@@ -1752,9 +1907,14 @@ export function AdminDriversSection({
                         >
                           {appStatus}
                         </span>
+                        <div className="text-[10px] mt-0.5 font-semibold text-slate-500">
+                          {d.subscription_active === false ? 'Recharge Due' : 'Recharged'}
+                        </div>
                       </td>
                       <td className="py-3.5 px-3 text-slate-500 max-w-[160px]">
-                        {appStatus === 'Disapproved' && meta.declinedReason ? (
+                        {appStatus === 'Blocked' && meta.blockReason ? (
+                          <span className="text-rose-700 font-semibold">{meta.blockReason}</span>
+                        ) : appStatus === 'Disapproved' && meta.declinedReason ? (
                           <span className="text-rose-600 font-semibold">{meta.declinedReason}</span>
                         ) : (
                           '--'
@@ -1859,6 +2019,40 @@ export function AdminDriversSection({
                             >
                               <Clock className="w-3.5 h-3.5" /> Move to Pending
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null)
+                                openVehicleModal(d)
+                              }}
+                              className="w-full px-3.5 py-2 hover:bg-indigo-50 flex items-center gap-2 text-indigo-700 font-bold cursor-pointer"
+                            >
+                              <Car className="w-3.5 h-3.5" /> Assign Gadi / Vehicle
+                            </button>
+                            {appStatus === 'Blocked' ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null)
+                                  onUnblockAndRechargeDriver && onUnblockAndRechargeDriver(d)
+                                }}
+                                className="w-full px-3.5 py-2 hover:bg-emerald-50 flex items-center gap-2 text-emerald-700 font-bold cursor-pointer"
+                              >
+                                <ShieldCheck className="w-3.5 h-3.5" /> Mark Recharged &amp; Unblock
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null)
+                                  setBlockModalDriver(d)
+                                  setBlockReason('Monthly recharge pending — please recharge to continue')
+                                }}
+                                className="w-full px-3.5 py-2 hover:bg-rose-50 flex items-center gap-2 text-rose-700 font-bold cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" /> Block (No Recharge)
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -2146,6 +2340,171 @@ export function AdminDriversSection({
                 className="px-4 py-2 rounded-lg bg-[#0B4DD8] text-white text-xs font-bold cursor-pointer"
               >
                 Update Wallet
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Assign Gadi / Vehicle & Services Modal */}
+      {vehicleModalDriver && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-base text-slate-900">
+                Assign Gadi / Vehicle — {vehicleModalDriver.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setVehicleModalDriver(null)}
+                className="p-1 rounded hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Select Vehicle / Gadi</label>
+                <select
+                  value={vehicleDraft.vehicleName}
+                  onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleName: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                >
+                  {(config.vehicleFares || []).map((vf) => (
+                    <option key={vf.id} value={vf.vehicleName}>
+                      {vf.vehicleName} ({vf.category})
+                    </option>
+                  ))}
+                  {(config.vehicleTypes || []).map((vt) => (
+                    <option key={vt.id} value={vt.name}>
+                      {vt.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Vehicle Number</label>
+                <input
+                  value={vehicleDraft.vehicleNumber}
+                  onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleNumber: e.target.value }))}
+                  placeholder="MP09 AB 1234"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Vehicle Brand</label>
+                <input
+                  value={vehicleDraft.vehicleBrand}
+                  onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleBrand: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Vehicle Model</label>
+                <input
+                  value={vehicleDraft.vehicleModel}
+                  onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleModel: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="font-bold text-slate-700">Allowed Ride Categories for This Driver</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {[
+                  ['micro_ambulance', 'Micro Ambulance'],
+                  ['mini_ambulance', 'Mini / BLS'],
+                  ['mini_non_ac', 'Mini Non-AC'],
+                  ['big_ambulance', 'Big Traveller'],
+                  ['icu_ambulance', 'ICU Ventilator'],
+                  ['dead_body_van', 'Dead Body Van'],
+                  ['swargarath', 'Swargarath'],
+                  ['outstation_rental', 'Outstation'],
+                  ['local_rental', 'Local Rental'],
+                ].map(([k, lbl]) => {
+                  const checked = !!vehicleDraft.enabledServices?.[k]
+                  return (
+                    <label
+                      key={k}
+                      className={`p-2 rounded-lg border cursor-pointer flex items-center gap-1.5 font-semibold ${
+                        checked ? 'bg-blue-50 border-blue-400 text-blue-900' : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setVehicleDraft((p) => ({
+                            ...p,
+                            enabledServices: { ...p.enabledServices, [k]: e.target.checked },
+                          }))
+                        }
+                      />
+                      {lbl}
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setVehicleModalDriver(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onAssignDriverVehicle && onAssignDriverVehicle(vehicleModalDriver, vehicleDraft)
+                  setVehicleModalDriver(null)
+                }}
+                className="px-4 py-2 rounded-lg bg-[#0B4DD8] text-white text-xs font-bold cursor-pointer"
+              >
+                Save Assigned Vehicle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Block Driver For Unpaid Recharge Modal */}
+      {blockModalDriver && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl">
+            <h3 className="font-display font-bold text-base text-slate-900">
+              Block Driver (No Recharge) — {blockModalDriver.name}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Blocking will set this driver OFF DUTY and prevent them from taking trips until they recharge and are unblocked.
+            </p>
+            <textarea
+              rows={3}
+              value={blockReason}
+              onChange={(e) => setBlockReason(e.target.value)}
+              className="w-full p-3 rounded-xl border border-slate-300 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBlockModalDriver(null)}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onBlockDriverForRecharge && onBlockDriverForRecharge(blockModalDriver, blockReason)
+                  setBlockModalDriver(null)
+                }}
+                className="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold cursor-pointer"
+              >
+                Confirm Block Driver
               </button>
             </div>
           </div>

@@ -8,7 +8,7 @@ import {
   Send,
 } from 'lucide-react'
 import { CityMap } from '../components/CityMap'
-import { formatINR, PERMISSION_KEYS } from './adminConfig'
+import { checkAreaAllowed, formatINR, PERMISSION_KEYS } from './adminConfig'
 
 function StatusPill({ status }) {
   const active = String(status).toLowerCase() === 'active' || String(status).toLowerCase() === 'approved' || String(status).toLowerCase() === 'resolved'
@@ -924,7 +924,12 @@ export function AdminTripsAndUsersSection({
   const [newAdminPass, setNewAdminPass] = useState('')
   const [newSubAdmin, setNewSubAdmin] = useState({ name: '', email: '', mobile: '', role: 'Driver Verification Officer' })
   const [newLocName, setNewLocName] = useState('')
-  const [newZone, setNewZone] = useState({ name: '', location: 'India (All Regions)', radiusKm: 25 })
+  const [newZone, setNewZone] = useState({ name: '', location: 'Indore, Madhya Pradesh', keywords: '', radiusKm: 25 })
+  const [locFilter, setLocFilter] = useState('both') // 'both' | 'drivers' | 'customers' | 'online_drivers'
+  const [focusedPin, setFocusedPin] = useState(null)
+  const [editingFareId, setEditingFareId] = useState(null)
+  const [fareEditDraft, setFareEditDraft] = useState(null)
+  const [newVehicleFare, setNewVehicleFare] = useState({ category: 'BLS', vehicleName: '', baseFare: 1200, hourlyRate: 0, perKm: 30, waitingPerMin: 5, adminCommissionPct: 10, hospitalCommissionPct: 5 })
   const [newVehicleType, setNewVehicleType] = useState({ name: '', capacity: '' })
   const [newPrice, setNewPrice] = useState({
     location: 'India (All Regions)',
@@ -1659,64 +1664,343 @@ export function AdminTripsAndUsersSection({
     )
   }
 
-  // Geofencing
-  if (subView === 'geofencing') {
+  // Live Locations View (Drivers + Customers on Radar Map & Live Address List)
+  if (subView === 'live_locations') {
+    const visibleDrivers =
+      locFilter === 'customers'
+        ? []
+        : locFilter === 'online_drivers'
+        ? drivers.filter((d) => d.is_online)
+        : drivers
+    const visibleCustomers =
+      locFilter === 'drivers' || locFilter === 'online_drivers' ? [] : customers
+
+    // Deterministic visual pin positions on the 400x260 radar map (or parse GPS coords if present)
+    const getPinCoords = (text, idx, isDriver) => {
+      const m = String(text || '').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/)
+      if (m) {
+        const lat = parseFloat(m[1])
+        const lng = parseFloat(m[2])
+        const x = 60 + ((Math.abs(lng * 1000) % 280))
+        const y = 40 + ((Math.abs(lat * 1000) % 180))
+        return { x, y, hasGps: true }
+      }
+      const x = isDriver ? 75 + ((idx * 67) % 250) : 95 + ((idx * 83) % 230)
+      const y = isDriver ? 55 + ((idx * 53) % 150) : 70 + ((idx * 61) % 140)
+      return { x, y, hasGps: false }
+    }
+
     return (
       <div className="space-y-4">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-3">
-          <h2 className="font-display font-bold text-base text-slate-800">
-            Geofencing Zones &amp; Live Coverage Map
-          </h2>
-          <CityMap mode="home" heightClass="h-64" />
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display font-bold text-base text-slate-800">
+                Live Locations — Drivers &amp; Customers Tracker
+              </h2>
+              <p className="text-xs text-slate-500">
+                Track all Driver vehicles ({drivers.length}) and Customer pickup/drop locations ({customers.length}) in real time
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {[
+                { id: 'both', label: 'Both (Drivers & Customers)' },
+                { id: 'online_drivers', label: 'Online Drivers Only' },
+                { id: 'drivers', label: 'All Drivers' },
+                { id: 'customers', label: 'Customers Only' },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setLocFilter(f.id)}
+                  className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                    locFilter === f.id
+                      ? 'bg-[#0B4DD8] text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Interactive Live Map Plotting All Drivers & Customers */}
+          <div className="relative rounded-2xl overflow-hidden border border-slate-200 bg-[#ECEFF1]">
+            <svg viewBox="0 0 400 240" className="w-full h-72 sm:h-80">
+              <rect width="400" height="240" fill="#F1F5F9" />
+              <path d="M20 20H115V80H20Z" fill="#D9F0DC" />
+              <path d="M280 150H380V225H280Z" fill="#D9F0DC" />
+              <path d="M-10 115 Q 100 95, 195 135 T 410 120" fill="none" stroke="#BFE0F9" strokeWidth="14" />
+              <g stroke="#FFFFFF" strokeWidth="4">
+                <line x1="0" y1="60" x2="400" y2="60" />
+                <line x1="0" y1="165" x2="400" y2="165" />
+                <line x1="90" y1="0" x2="90" y2="240" />
+                <line x1="205" y1="0" x2="205" y2="240" />
+                <line x1="310" y1="0" x2="310" y2="240" />
+              </g>
+              <path d="M20 220 L 155 140 L 265 110 L 385 30" fill="none" stroke="#FDE68A" strokeWidth="7" />
+
+              {visibleDrivers.map((d, idx) => {
+                const pos = getPinCoords(d.go_to_address, idx, true)
+                return (
+                  <g
+                    key={`drv-${d.id}`}
+                    className="cursor-pointer"
+                    onClick={() =>
+                      setFocusedPin({
+                        type: 'Driver',
+                        title: `${d.name} (${d.vehicle_number || d.id})`,
+                        sub: d.go_to_address || 'Active City GPS',
+                        status: d.is_online ? 'ON DUTY' : 'OFF DUTY',
+                        phone: d.mobile,
+                      })
+                    }
+                  >
+                    <circle
+                      cx={pos.x}
+                      cy={pos.y}
+                      r="14"
+                      fill={d.is_online ? '#16A34A' : '#64748B'}
+                      fillOpacity="0.2"
+                    />
+                    <circle
+                      cx={pos.x}
+                      cy={pos.y}
+                      r="7"
+                      fill={d.is_online ? '#16A34A' : '#475569'}
+                      stroke="#FFFFFF"
+                      strokeWidth="2"
+                    />
+                    <text x={pos.x + 10} y={pos.y + 3} fontSize="8" fontWeight="700" fill="#0F172A">
+                      🚑 {d.name}
+                    </text>
+                  </g>
+                )
+              })}
+
+              {visibleCustomers.map((c, idx) => {
+                const pos = getPinCoords(c.location_label || c.pickup_address, idx, false)
+                return (
+                  <g
+                    key={`cust-${c.id}`}
+                    className="cursor-pointer"
+                    onClick={() =>
+                      setFocusedPin({
+                        type: 'Customer',
+                        title: c.name,
+                        sub: `Pickup: ${c.pickup_address || c.location_label || '—'} → Drop: ${c.drop_address || '—'}`,
+                        status: 'Customer',
+                        phone: c.mobile,
+                      })
+                    }
+                  >
+                    <circle cx={pos.x} cy={pos.y} r="13" fill="#2563EB" fillOpacity="0.18" />
+                    <circle cx={pos.x} cy={pos.y} r="6.5" fill="#2563EB" stroke="#FFFFFF" strokeWidth="2" />
+                    <text x={pos.x + 9} y={pos.y + 3} fontSize="8" fontWeight="700" fill="#1E3A8A">
+                      📍 {c.name}
+                    </text>
+                  </g>
+                )
+              })}
+            </svg>
+
+            <div className="bg-white/95 border-t border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-4 font-bold">
+                <span className="inline-flex items-center gap-1.5 text-emerald-700">
+                  <span className="w-3 h-3 rounded-full bg-emerald-600 inline-block" /> Driver Online ({drivers.filter((d) => d.is_online).length})
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-slate-600">
+                  <span className="w-3 h-3 rounded-full bg-slate-500 inline-block" /> Driver Offline
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-blue-700">
+                  <span className="w-3 h-3 rounded-full bg-blue-600 inline-block" /> Customer ({customers.length})
+                </span>
+              </div>
+              {focusedPin && (
+                <div className="font-semibold text-slate-800">
+                  <strong>[{focusedPin.type}] {focusedPin.title}</strong> • {focusedPin.sub} ({focusedPin.phone})
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Side-by-Side Driver & Customer Location Tables */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <h3 className="font-bold text-sm text-slate-800">
+              Drivers Live Location ({visibleDrivers.length})
+            </h3>
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {visibleDrivers.map((d) => (
+                <div
+                  key={d.id}
+                  onClick={() =>
+                    setFocusedPin({
+                      type: 'Driver',
+                      title: `${d.name} (${d.vehicle_number || d.id})`,
+                      sub: d.go_to_address || 'Active City GPS',
+                      status: d.is_online ? 'ON DUTY' : 'OFF DUTY',
+                      phone: d.mobile,
+                    })
+                  }
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-emerald-400 cursor-pointer text-xs flex justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      {d.name} • {d.vehicle_name} ({d.vehicle_number || '—'})
+                    </div>
+                    <div className="text-slate-600 mt-0.5">
+                      Location: <strong>{d.go_to_address || 'City GPS Active'}</strong>
+                    </div>
+                    <div className="text-[11px] text-slate-400">Mobile: {d.mobile}</div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded h-fit text-[10px] font-bold ${
+                      d.is_online ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {d.is_online ? 'ON DUTY' : 'OFF DUTY'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+            <h3 className="font-bold text-sm text-slate-800">
+              Customers Live Location ({visibleCustomers.length})
+            </h3>
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {visibleCustomers.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() =>
+                    setFocusedPin({
+                      type: 'Customer',
+                      title: c.name,
+                      sub: `Pickup: ${c.pickup_address || c.location_label || '—'} → Drop: ${c.drop_address || '—'}`,
+                      status: 'Customer',
+                      phone: c.mobile,
+                    })
+                  }
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:border-blue-400 cursor-pointer text-xs"
+                >
+                  <div className="font-bold text-slate-900">
+                    {c.name} ({c.mobile})
+                  </div>
+                  <div className="text-slate-600 mt-0.5">
+                    GPS / Area: <strong>{c.location_label || '—'}</strong>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Pickup: {c.pickup_address || '—'} • Drop: {c.drop_address || '—'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Geofencing & Area Order Control
+  if (subView === 'geofencing') {
+    const strictOn = !!config.strictAreaOrderFilter
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display font-bold text-base text-slate-800">
+                Area Location &amp; Zone Order Restriction
+              </h2>
+              <p className="text-xs text-slate-500">
+                Add allowed cities, areas, or pincodes so you only receive orders from inside your active service zones
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={strictOn}
+                onChange={(e) =>
+                  onSaveConfig(
+                    { ...config, strictAreaOrderFilter: e.target.checked },
+                    e.target.checked
+                      ? 'Strict Area Filter ON — Orders restricted to active zones!'
+                      : 'Strict Area Filter OFF — All India orders allowed'
+                  )
+                }
+              />
+              <span className={strictOn ? 'text-emerald-700' : 'text-slate-700'}>
+                {strictOn
+                  ? 'Active: Accept Orders ONLY Inside Added Areas/Zones'
+                  : 'Allow All India Orders (Click to Restrict to Zones Only)'}
+              </span>
+            </label>
+          </div>
+          <CityMap mode="home" heightClass="h-56" />
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
             <input
               value={newZone.name}
               onChange={(e) => setNewZone((p) => ({ ...p, name: e.target.value }))}
-              placeholder="Zone Name (e.g. Ujjain Ring Zone)"
-              className="px-3 py-2 rounded-lg border border-slate-300 flex-1 min-w-[180px]"
+              placeholder="Zone / Area Name (e.g. Indore Zone)"
+              className="px-3 py-2 rounded-lg border border-slate-300"
             />
             <input
-              type="number"
-              value={newZone.radiusKm}
-              onChange={(e) => setNewZone((p) => ({ ...p, radiusKm: Number(e.target.value) }))}
-              placeholder="Radius (km)"
-              className="px-3 py-2 rounded-lg border border-slate-300 w-32"
+              value={newZone.keywords}
+              onChange={(e) => setNewZone((p) => ({ ...p, keywords: e.target.value }))}
+              placeholder="Area / Pincode Keywords (e.g. indore, 452001, vijay nagar)"
+              className="px-3 py-2 rounded-lg border border-slate-300 sm:col-span-2"
             />
-            <button
-              type="button"
-              onClick={() => {
-                if (!newZone.name.trim()) return
-                onSaveConfig(
-                  {
-                    ...config,
-                    geofencingZones: [
-                      ...(config.geofencingZones || []),
-                      {
-                        id: `ZN-${Date.now().toString().slice(-4)}`,
-                        ...newZone,
-                        unit: 'Km',
-                        status: 'Active',
-                      },
-                    ],
-                  },
-                  'Geofence zone added'
-                )
-                setNewZone({ name: '', location: 'India (All Regions)', radiusKm: 25 })
-              }}
-              className="px-4 py-2 rounded-lg bg-[#6366F1] text-white font-bold cursor-pointer"
-            >
-              + Add Zone
-            </button>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                value={newZone.radiusKm}
+                onChange={(e) => setNewZone((p) => ({ ...p, radiusKm: Number(e.target.value) }))}
+                placeholder="Km"
+                className="px-3 py-2 rounded-lg border border-slate-300 w-20"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newZone.name.trim()) return
+                  onSaveConfig(
+                    {
+                      ...config,
+                      geofencingZones: [
+                        ...(config.geofencingZones || []),
+                        {
+                          id: `ZN-${Date.now().toString().slice(-4)}`,
+                          name: newZone.name.trim(),
+                          location: newZone.name.trim(),
+                          keywords: newZone.keywords.trim() || newZone.name.trim().toLowerCase(),
+                          radiusKm: Number(newZone.radiusKm || 25),
+                          unit: 'Km',
+                          status: 'Active',
+                        },
+                      ],
+                    },
+                    'Area / Zone added!'
+                  )
+                  setNewZone({ name: '', location: '', keywords: '', radiusKm: 25 })
+                }}
+                className="flex-1 px-3 py-2 rounded-lg bg-[#6366F1] text-white font-bold cursor-pointer"
+              >
+                + Add Area/Zone
+              </button>
+            </div>
           </div>
 
           <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2.5 px-3">Zone Name</th>
-                <th className="py-2.5 px-3">Service Location</th>
+                <th className="py-2.5 px-3">Zone / Area Name</th>
+                <th className="py-2.5 px-3">Allowed Area / Pincode Keywords</th>
                 <th className="py-2.5 px-3">Radius</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3 text-right">Action</th>
@@ -1726,12 +2010,12 @@ export function AdminTripsAndUsersSection({
               {(config.geofencingZones || []).map((z) => (
                 <tr key={z.id}>
                   <td className="py-3 px-3 font-bold text-slate-900">{z.name}</td>
-                  <td className="py-3 px-3">{z.location}</td>
+                  <td className="py-3 px-3 text-slate-600">{z.keywords || z.location}</td>
                   <td className="py-3 px-3 font-semibold">{z.radiusKm} {z.unit}</td>
                   <td className="py-3 px-3">
                     <StatusPill status={z.status} />
                   </td>
-                  <td className="py-3 px-3 text-right">
+                  <td className="py-3 px-3 text-right space-x-1.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -1751,169 +2035,15 @@ export function AdminTripsAndUsersSection({
                     >
                       Toggle
                     </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    )
-  }
-
-  // Set Price (matching Video Frame f_050)
-  if (subView === 'set_price') {
-    const list = (config.pricingRules || []).filter((p) =>
-      p.vehicleType.toLowerCase().includes(keyword.toLowerCase())
-    )
-    return (
-      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display font-bold text-base text-slate-800">
-            Set Price &amp; Admin Commission (%)
-          </h2>
-          <input
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder="Enter Keyword"
-            className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
-          />
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
-          <select
-            value={newPrice.vehicleType}
-            onChange={(e) => setNewPrice((p) => ({ ...p, vehicleType: e.target.value }))}
-            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white col-span-2 sm:col-span-2"
-          >
-            {(config.vehicleTypes || []).map((v) => (
-              <option key={v.id} value={v.name}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={newPrice.priceType}
-            onChange={(e) => setNewPrice((p) => ({ ...p, priceType: e.target.value }))}
-            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-          >
-            <option value="Ride Now">Ride Now</option>
-            <option value="Ride Later">Ride Later</option>
-            <option value="Outstation">Outstation</option>
-            <option value="Rental">Rental</option>
-          </select>
-          <input
-            type="number"
-            value={newPrice.baseFare}
-            onChange={(e) => setNewPrice((p) => ({ ...p, baseFare: Number(e.target.value) }))}
-            placeholder="Base ₹"
-            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-          />
-          <input
-            type="number"
-            value={newPrice.perKm}
-            onChange={(e) => setNewPrice((p) => ({ ...p, perKm: Number(e.target.value) }))}
-            placeholder="₹ / km"
-            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-          />
-          <input
-            type="number"
-            value={newPrice.adminCommissionPct}
-            onChange={(e) =>
-              setNewPrice((p) => ({ ...p, adminCommissionPct: Number(e.target.value) }))
-            }
-            placeholder="Comm %"
-            className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              onSaveConfig(
-                {
-                  ...config,
-                  pricingRules: [
-                    ...(config.pricingRules || []),
-                    {
-                      id: `PR-${Date.now().toString().slice(-4)}`,
-                      ...newPrice,
-                      status: 'Active',
-                    },
-                  ],
-                },
-                'Price rule added'
-              )
-            }}
-            className="px-3 py-2 rounded-lg bg-[#6366F1] text-white font-bold cursor-pointer"
-          >
-            + Add Price
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse min-w-[760px]">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2.5 px-3">S.No</th>
-                <th className="py-2.5 px-3">Vehicle Type</th>
-                <th className="py-2.5 px-3">Price Type</th>
-                <th className="py-2.5 px-3">Base Fare</th>
-                <th className="py-2.5 px-3">Per Km</th>
-                <th className="py-2.5 px-3">Waiting / Min</th>
-                <th className="py-2.5 px-3">Commission %</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {list.map((pr, idx) => (
-                <tr key={pr.id}>
-                  <td className="py-3 px-3">{idx + 1}</td>
-                  <td className="py-3 px-3 font-bold text-slate-900">{pr.vehicleType}</td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold text-white ${
-                        pr.priceType === 'Ride Later' ? 'bg-rose-500' : 'bg-[#2dd4bf]'
-                      }`}
-                    >
-                      {pr.priceType}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 font-bold">{formatINR(pr.baseFare)}</td>
-                  <td className="py-3 px-3">{formatINR(pr.perKm)}/km</td>
-                  <td className="py-3 px-3">{formatINR(pr.waitingPerMin)}/min</td>
-                  <td className="py-3 px-3 font-bold text-indigo-700">{pr.adminCommissionPct}%</td>
-                  <td className="py-3 px-3">
-                    <StatusPill status={pr.status} />
-                  </td>
-                  <td className="py-3 px-3 text-right space-x-1.5">
                     <button
                       type="button"
                       onClick={() =>
                         onSaveConfig(
                           {
                             ...config,
-                            pricingRules: config.pricingRules.map((x) =>
-                              x.id === pr.id
-                                ? { ...x, status: x.status === 'Active' ? 'Inactive' : 'Active' }
-                                : x
-                            ),
+                            geofencingZones: config.geofencingZones.filter((x) => x.id !== z.id),
                           },
-                          'Price status toggled'
-                        )
-                      }
-                      className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
-                    >
-                      Toggle
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSaveConfig(
-                          {
-                            ...config,
-                            pricingRules: config.pricingRules.filter((x) => x.id !== pr.id),
-                          },
-                          'Price rule deleted'
+                          'Zone removed'
                         )
                       }
                       className="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
@@ -1925,6 +2055,450 @@ export function AdminTripsAndUsersSection({
               ))}
             </tbody>
           </table>
+        </div>
+
+        {/* Live Orders Inside vs Outside Zone Check */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-2.5">
+          <h3 className="font-bold text-sm text-slate-800">
+            Recent Customer Orders — Zone Coverage Check
+          </h3>
+          <div className="space-y-2">
+            {customerBookings.slice(0, 6).map((b) => {
+              const res = checkAreaAllowed(b.pickup, b.drop_location, { ...config, strictAreaOrderFilter: true })
+              return (
+                <div
+                  key={b.id}
+                  className="p-3 rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span className="font-bold text-slate-900">{b.id}</span> • {b.customer_name} •{' '}
+                    <span className="text-slate-600">{b.pickup} → {b.drop_location}</span>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded font-bold text-[10px] ${
+                      res.allowed ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                    }`}
+                  >
+                    {res.allowed ? `Inside Zone (${res.matchedZone?.name || 'Matched'})` : 'Outside Active Zones'}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Fare & All Vehicles Pricing Manager (both 'fare_manager' and 'set_price')
+  if (subView === 'fare_manager' || subView === 'set_price') {
+    const faresList = (config.vehicleFares || []).filter(
+      (vf) =>
+        vf.vehicleName.toLowerCase().includes(keyword.toLowerCase()) ||
+        vf.category.toLowerCase().includes(keyword.toLowerCase())
+    )
+    const list = (config.pricingRules || []).filter((p) =>
+      p.vehicleType.toLowerCase().includes(keyword.toLowerCase())
+    )
+    return (
+      <div className="space-y-5">
+        {/* ALL VEHICLES FARE RATE CARD */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display font-bold text-base text-slate-800">
+                Fare &amp; Rate Card — Set Price For All Vehicles (Gadi)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Edit Base Fare, Hourly Rental Rate, Per Km, Waiting Charge &amp; Commission for every ambulance/vehicle (syncs live to Customer App!)
+              </p>
+            </div>
+            <input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Search vehicle or category"
+              className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+            />
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
+            <select
+              value={newVehicleFare.category}
+              onChange={(e) => setNewVehicleFare((p) => ({ ...p, category: e.target.value }))}
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            >
+              <option value="BLS">BLS</option>
+              <option value="ICU">ICU</option>
+              <option value="Dead Body">Dead Body</option>
+              <option value="Outstation">Outstation</option>
+              <option value="Rental">Rental</option>
+            </select>
+            <input
+              value={newVehicleFare.vehicleName}
+              onChange={(e) => setNewVehicleFare((p) => ({ ...p, vehicleName: e.target.value }))}
+              placeholder="Vehicle Name *"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white sm:col-span-2"
+            />
+            <input
+              type="number"
+              value={newVehicleFare.baseFare}
+              onChange={(e) => setNewVehicleFare((p) => ({ ...p, baseFare: Number(e.target.value) }))}
+              placeholder="Base ₹"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            />
+            <input
+              type="number"
+              value={newVehicleFare.perKm}
+              onChange={(e) => setNewVehicleFare((p) => ({ ...p, perKm: Number(e.target.value) }))}
+              placeholder="₹ / km"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!newVehicleFare.vehicleName.trim()) return
+                onSaveConfig(
+                  {
+                    ...config,
+                    vehicleFares: [
+                      ...(config.vehicleFares || []),
+                      {
+                        id: `veh_${Date.now().toString().slice(-4)}`,
+                        ...newVehicleFare,
+                        vehicleName: newVehicleFare.vehicleName.trim(),
+                        active: true,
+                      },
+                    ],
+                  },
+                  'Vehicle fare added!'
+                )
+                setNewVehicleFare({
+                  category: 'BLS',
+                  vehicleName: '',
+                  baseFare: 1200,
+                  hourlyRate: 0,
+                  perKm: 30,
+                  waitingPerMin: 5,
+                  adminCommissionPct: 10,
+                  hospitalCommissionPct: 5,
+                })
+              }}
+              className="px-3 py-2 rounded-lg bg-[#6366F1] text-white font-bold cursor-pointer"
+            >
+              + Add Vehicle Fare
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse min-w-[820px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2.5 px-3">Category</th>
+                  <th className="py-2.5 px-3">Vehicle Name</th>
+                  <th className="py-2.5 px-3">Base Fare (₹)</th>
+                  <th className="py-2.5 px-3">Per Km (₹)</th>
+                  <th className="py-2.5 px-3">Hourly (₹)</th>
+                  <th className="py-2.5 px-3">Waiting/Min</th>
+                  <th className="py-2.5 px-3">Admin / Hosp %</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {faresList.map((vf) => {
+                  const isEditing = editingFareId === vf.id
+                  return (
+                    <tr key={vf.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-3 font-bold text-indigo-700">{vf.category}</td>
+                      <td className="py-3 px-3 font-bold text-slate-900">{vf.vehicleName}</td>
+                      <td className="py-3 px-3">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            value={fareEditDraft.baseFare}
+                            onChange={(e) =>
+                              setFareEditDraft((p) => ({ ...p, baseFare: Number(e.target.value) }))
+                            }
+                            className="w-20 px-2 py-1 rounded border border-blue-500 font-bold"
+                          />
+                        ) : (
+                          <span className="font-extrabold text-emerald-700">{formatINR(vf.baseFare)}</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            value={fareEditDraft.perKm}
+                            onChange={(e) =>
+                              setFareEditDraft((p) => ({ ...p, perKm: Number(e.target.value) }))
+                            }
+                            className="w-16 px-2 py-1 rounded border border-blue-500"
+                          />
+                        ) : (
+                          `${formatINR(vf.perKm)}/km`
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            value={fareEditDraft.hourlyRate}
+                            onChange={(e) =>
+                              setFareEditDraft((p) => ({ ...p, hourlyRate: Number(e.target.value) }))
+                            }
+                            className="w-16 px-2 py-1 rounded border border-blue-500"
+                          />
+                        ) : vf.hourlyRate > 0 ? (
+                          `${formatINR(vf.hourlyRate)}/hr`
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        {isEditing ? (
+                          <input
+                            type="number"
+                            value={fareEditDraft.waitingPerMin}
+                            onChange={(e) =>
+                              setFareEditDraft((p) => ({
+                                ...p,
+                                waitingPerMin: Number(e.target.value),
+                              }))
+                            }
+                            className="w-14 px-2 py-1 rounded border border-blue-500"
+                          />
+                        ) : (
+                          `${formatINR(vf.waitingPerMin)}/m`
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-semibold">
+                        {vf.adminCommissionPct}% / {vf.hospitalCommissionPct ?? 5}%
+                      </td>
+                      <td className="py-3 px-3">
+                        <StatusPill status={vf.active !== false ? 'Active' : 'Inactive'} />
+                      </td>
+                      <td className="py-3 px-3 text-right space-x-1.5">
+                        {isEditing ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveConfig(
+                                  {
+                                    ...config,
+                                    vehicleFares: (config.vehicleFares || []).map((x) =>
+                                      x.id === vf.id ? fareEditDraft : x
+                                    ),
+                                  },
+                                  `Fare updated for ${vf.vehicleName}`
+                                )
+                                setEditingFareId(null)
+                              }}
+                              className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold cursor-pointer"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingFareId(null)}
+                              className="px-2 py-1 rounded border border-slate-300 font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingFareId(vf.id)
+                                setFareEditDraft({ ...vf })
+                              }}
+                              className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                            >
+                              Edit Fare
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSaveConfig(
+                                  {
+                                    ...config,
+                                    vehicleFares: (config.vehicleFares || []).map((x) =>
+                                      x.id === vf.id ? { ...x, active: x.active === false } : x
+                                    ),
+                                  },
+                                  'Vehicle fare toggled'
+                                )
+                              }
+                              className="px-2 py-1 rounded bg-slate-100 text-slate-700 font-bold cursor-pointer"
+                            >
+                              {vf.active !== false ? 'Hide' : 'Show'}
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Ride Now / Ride Later Category Rules */}
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <h3 className="font-display font-bold text-sm text-slate-800">
+            Category Price Type Rules (Ride Now / Ride Later / Outstation)
+          </h3>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
+            <select
+              value={newPrice.vehicleType}
+              onChange={(e) => setNewPrice((p) => ({ ...p, vehicleType: e.target.value }))}
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white col-span-2 sm:col-span-2"
+            >
+              {(config.vehicleTypes || []).map((v) => (
+                <option key={v.id} value={v.name}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={newPrice.priceType}
+              onChange={(e) => setNewPrice((p) => ({ ...p, priceType: e.target.value }))}
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            >
+              <option value="Ride Now">Ride Now</option>
+              <option value="Ride Later">Ride Later</option>
+              <option value="Outstation">Outstation</option>
+              <option value="Rental">Rental</option>
+            </select>
+            <input
+              type="number"
+              value={newPrice.baseFare}
+              onChange={(e) => setNewPrice((p) => ({ ...p, baseFare: Number(e.target.value) }))}
+              placeholder="Base ₹"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            />
+            <input
+              type="number"
+              value={newPrice.perKm}
+              onChange={(e) => setNewPrice((p) => ({ ...p, perKm: Number(e.target.value) }))}
+              placeholder="₹ / km"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            />
+            <input
+              type="number"
+              value={newPrice.adminCommissionPct}
+              onChange={(e) =>
+                setNewPrice((p) => ({ ...p, adminCommissionPct: Number(e.target.value) }))
+              }
+              placeholder="Comm %"
+              className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                onSaveConfig(
+                  {
+                    ...config,
+                    pricingRules: [
+                      ...(config.pricingRules || []),
+                      {
+                        id: `PR-${Date.now().toString().slice(-4)}`,
+                        ...newPrice,
+                        status: 'Active',
+                      },
+                    ],
+                  },
+                  'Price rule added'
+                )
+              }}
+              className="px-3 py-2 rounded-lg bg-[#6366F1] text-white font-bold cursor-pointer"
+            >
+              + Add Price
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2.5 px-3">S.No</th>
+                  <th className="py-2.5 px-3">Vehicle Type</th>
+                  <th className="py-2.5 px-3">Price Type</th>
+                  <th className="py-2.5 px-3">Base Fare</th>
+                  <th className="py-2.5 px-3">Per Km</th>
+                  <th className="py-2.5 px-3">Waiting / Min</th>
+                  <th className="py-2.5 px-3">Commission %</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.map((pr, idx) => (
+                  <tr key={pr.id}>
+                    <td className="py-3 px-3">{idx + 1}</td>
+                    <td className="py-3 px-3 font-bold text-slate-900">{pr.vehicleType}</td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2.5 py-1 rounded text-[11px] font-bold text-white ${
+                          pr.priceType === 'Ride Later' ? 'bg-rose-500' : 'bg-[#2dd4bf]'
+                        }`}
+                      >
+                        {pr.priceType}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 font-bold">{formatINR(pr.baseFare)}</td>
+                    <td className="py-3 px-3">{formatINR(pr.perKm)}/km</td>
+                    <td className="py-3 px-3">{formatINR(pr.waitingPerMin)}/min</td>
+                    <td className="py-3 px-3 font-bold text-indigo-700">{pr.adminCommissionPct}%</td>
+                    <td className="py-3 px-3">
+                      <StatusPill status={pr.status} />
+                    </td>
+                    <td className="py-3 px-3 text-right space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveConfig(
+                            {
+                              ...config,
+                              pricingRules: config.pricingRules.map((x) =>
+                                x.id === pr.id
+                                  ? { ...x, status: x.status === 'Active' ? 'Inactive' : 'Active' }
+                                  : x
+                              ),
+                            },
+                            'Price status toggled'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                      >
+                        Toggle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveConfig(
+                            {
+                              ...config,
+                              pricingRules: config.pricingRules.filter((x) => x.id !== pr.id),
+                            },
+                            'Price rule deleted'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     )

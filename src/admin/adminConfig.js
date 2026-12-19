@@ -1,4 +1,25 @@
-import { HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData'
+import { AMBULANCE_CATALOG, HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData'
+
+function buildDefaultVehicleFares() {
+  const rows = []
+  Object.entries(AMBULANCE_CATALOG).forEach(([cat, items]) => {
+    items.forEach((item) => {
+      rows.push({
+        id: item.id,
+        category: cat,
+        vehicleName: item.name,
+        baseFare: Number(item.price || 1000),
+        hourlyRate: Number(item.hourlyRate || 0),
+        perKm: cat === 'ICU' ? 60 : cat === 'Outstation' ? 35 : 25,
+        waitingPerMin: cat === 'ICU' ? 10 : 5,
+        adminCommissionPct: 10,
+        hospitalCommissionPct: 5,
+        active: true,
+      })
+    })
+  })
+  return rows
+}
 
 export const ADMIN_CONFIG_LOCAL_KEY = 'sai_seva_admin_panel_config_v2'
 
@@ -158,10 +179,12 @@ export const DEFAULT_ADMIN_CONFIG = {
     { id: 'LOC-4', name: 'Ujjain, Madhya Pradesh', timezone: 'Asia/Kolkata', status: 'Active' },
   ],
   geofencingZones: [
-    { id: 'ZN-1', name: 'Indore Metro & Hospital Ring', location: 'Indore, Madhya Pradesh', radiusKm: 35, unit: 'Km', status: 'Active' },
-    { id: 'ZN-2', name: 'Bhopal AIIMS & City Zone', location: 'Bhopal, Madhya Pradesh', radiusKm: 40, unit: 'Km', status: 'Active' },
-    { id: 'ZN-3', name: 'All India Outstation Corridor', location: 'India (All Regions)', radiusKm: 500, unit: 'Km', status: 'Active' },
+    { id: 'ZN-1', name: 'Indore Metro & Hospital Ring', location: 'Indore, Madhya Pradesh', keywords: 'indore, vijay nagar, rajwada, palasia, civil hospital, bombay hospital, chl, 452', radiusKm: 35, unit: 'Km', status: 'Active' },
+    { id: 'ZN-2', name: 'Bhopal AIIMS & City Zone', location: 'Bhopal, Madhya Pradesh', keywords: 'bhopal, aiims, habibganj, mp nagar, 462', radiusKm: 40, unit: 'Km', status: 'Active' },
+    { id: 'ZN-3', name: 'Ujjain City & Highway Zone', location: 'Ujjain, Madhya Pradesh', keywords: 'ujjain, dewas, mahakal, 456', radiusKm: 45, unit: 'Km', status: 'Active' },
   ],
+  strictAreaOrderFilter: false,
+  vehicleFares: buildDefaultVehicleFares(),
   vehicleTypes: [
     { id: 'VT-1', name: 'Micro Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 1 Attendant', status: 'Active' },
     { id: 'VT-2', name: 'Mini / BLS Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 2 Attendants', status: 'Active' },
@@ -259,11 +282,43 @@ export function mergeAdminConfig(raw) {
       ...DEFAULT_ADMIN_CONFIG.cancellationRules,
       ...(raw.cancellationRules || {}),
     },
+    vehicleFares:
+      Array.isArray(raw.vehicleFares) && raw.vehicleFares.length > 0
+        ? raw.vehicleFares
+        : DEFAULT_ADMIN_CONFIG.vehicleFares,
+    strictAreaOrderFilter: Boolean(raw.strictAreaOrderFilter),
   }
+}
+
+export function isDriverBlocked(driver) {
+  const s = String(driver?.status || '').toLowerCase()
+  const meta = driver?.documents?._adminMeta || {}
+  return s === 'blocked' || meta.blocked === true
+}
+
+export function checkAreaAllowed(pickup, drop, config) {
+  if (!config?.strictAreaOrderFilter) return { allowed: true, matchedZone: null }
+  const activeZones = (config.geofencingZones || []).filter((z) => z.status === 'Active')
+  if (activeZones.length === 0) return { allowed: true, matchedZone: null }
+
+  const text = `${pickup || ''} ${drop || ''}`.toLowerCase()
+  if (text.includes('gps (')) return { allowed: true, matchedZone: activeZones[0] }
+
+  for (const zone of activeZones) {
+    const tokens = String(zone.keywords || zone.location || zone.name || '')
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2)
+    if (tokens.some((tok) => text.includes(tok))) {
+      return { allowed: true, matchedZone: zone }
+    }
+  }
+  return { allowed: false, matchedZone: null }
 }
 
 export function getDriverApprovalStatus(driver) {
   const s = String(driver?.status || '').toLowerCase()
+  if (s === 'blocked' || driver?.documents?._adminMeta?.blocked) return 'Blocked'
   if (s === 'verified' || s === 'approved') return 'Approved'
   if (s === 'disapproved' || s === 'declined' || s === 'rejected') return 'Disapproved'
   return 'Pending'
