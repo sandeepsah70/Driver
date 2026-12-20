@@ -1201,6 +1201,16 @@ export default function AdminApp() {
                         setHospitals(updated)
                         showToast(`Hospital ${h.name} Disapproved`, 'error')
                       },
+                      onUpdateHospital: async (updatedHosp) => {
+                        const updated = await saveHospitalAccounts(
+                          hospitals.map((x) => (x.id === updatedHosp.id ? { ...x, ...updatedHosp } : x))
+                        )
+                        setHospitals(updated)
+                        showToast(
+                          `Updated ${updatedHosp.name} (Commission: ${updatedHosp.commissionPct ?? 0}%)`,
+                          'success'
+                        )
+                      },
                     },
                   }}
                   onSaveConfig={saveAdminConfig}

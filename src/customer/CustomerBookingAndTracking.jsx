@@ -62,9 +62,33 @@ export function BookAmbulanceScreen({
   const chosenVehicle =
     vehicles.find((v) => v.id === state.selectedVehicleId) || vehicles[0] || rawVehicles[0]
 
+  const addonPricing = adminConfig?.addonAndSpecialPricing || {}
+  const oxygenPrice = Number(addonPricing.oxygenPrice ?? 250)
+  const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
+  const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
+  const acPrice = Number(addonPricing.acPrice ?? 200)
+  const deadBodySupportPrice = Number(addonPricing.deadBodySupportPrice ?? 600)
+  const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
+  const rentalHourlyRate = Number(addonPricing.rentalHourlyRate ?? 500)
+  const outstationBaseFare = Number(addonPricing.outstationBaseFare ?? 2400)
+
   const getVehiclePrice = (veh) => {
-    if (cat === 'Rental' && veh.hourlyRate) {
-      return veh.hourlyRate * (state.rentalHours || 2)
+    const ov = fareOverrides.find(
+      (f) => f.id === veh.id || f.vehicleName?.toLowerCase() === veh.name.toLowerCase()
+    )
+    if (cat === 'Rental') {
+      if (ov && Number(ov.hourlyRate) > 0) {
+        return Number(ov.hourlyRate) * (state.rentalHours || 2)
+      }
+      if (rentalHourlyRate > 0) {
+        return Math.max(rentalBaseFare, rentalHourlyRate * (state.rentalHours || 2))
+      }
+      if (veh.hourlyRate) {
+        return veh.hourlyRate * (state.rentalHours || 2)
+      }
+    }
+    if (cat === 'Outstation' && !ov && outstationBaseFare > 0) {
+      return Math.max(Number(veh.price || 0), outstationBaseFare)
     }
     return veh.price
   }
@@ -73,19 +97,19 @@ export function BookAmbulanceScreen({
 
   let addonsTotal = 0
   if ((cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && state.addons.oxygen) {
-    addonsTotal += 250
+    addonsTotal += oxygenPrice
   }
   if (cat !== 'ICU' && state.addons.ac) {
-    addonsTotal += 200
+    addonsTotal += acPrice
   }
   if (cat === 'Dead Body' && state.addons.freezerBox) {
-    addonsTotal += 500
+    addonsTotal += fridgeBoxPrice
   }
   if (cat === 'Outstation' && state.addons.deadBodySupport) {
-    addonsTotal += 600
+    addonsTotal += deadBodySupportPrice
   }
   const shiftingCount = Number(state.addons.shiftingBoys || 0)
-  addonsTotal += shiftingCount * 300
+  addonsTotal += shiftingCount * shiftingBoyPrice
 
   const totalFare = basePrice + addonsTotal
 
@@ -326,7 +350,7 @@ export function BookAmbulanceScreen({
                 </div>
                 <div>
                   <div className="text-xs sm:text-sm font-bold text-slate-900">Oxygen Support</div>
-                  <div className="text-[11px] text-slate-500">+₹250</div>
+                  <div className="text-[11px] text-slate-500">+₹{oxygenPrice}</div>
                 </div>
               </div>
               <button
@@ -378,7 +402,7 @@ export function BookAmbulanceScreen({
                 </div>
                 <div>
                   <div className="text-xs sm:text-sm font-bold text-slate-900">Freezer Box</div>
-                  <div className="text-[11px] text-slate-500">+₹500 • Ice-cooled dead body box</div>
+                  <div className="text-[11px] text-slate-500">+₹{fridgeBoxPrice} • Ice-cooled dead body box</div>
                 </div>
               </div>
               <button
@@ -406,7 +430,7 @@ export function BookAmbulanceScreen({
                   <div className="text-xs sm:text-sm font-bold text-slate-900">
                     Dead Body Transfer / Box
                   </div>
-                  <div className="text-[11px] text-slate-500">+₹600 • Outstation body carrier</div>
+                  <div className="text-[11px] text-slate-500">+₹{deadBodySupportPrice} • Outstation body carrier</div>
                 </div>
               </div>
               <button
@@ -432,7 +456,7 @@ export function BookAmbulanceScreen({
                 </div>
                 <div>
                   <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
-                  <div className="text-[11px] text-slate-500">+₹200</div>
+                  <div className="text-[11px] text-slate-500">+₹{acPrice}</div>
                 </div>
               </div>
               <button
@@ -458,7 +482,7 @@ export function BookAmbulanceScreen({
                   Shifting Boy (Number of Helpers)
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  ₹300 per boy • Enter count needed
+                  ₹{shiftingBoyPrice} per boy • Enter count needed
                 </div>
               </div>
             </div>

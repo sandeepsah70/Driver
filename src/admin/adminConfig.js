@@ -21,6 +21,28 @@ function buildDefaultVehicleFares() {
   return rows
 }
 
+function buildDefaultFleetVehicles() {
+  const rows = []
+  let n = 1
+  Object.entries(AMBULANCE_CATALOG).forEach(([cat, items]) => {
+    const fleetCat = cat === 'Rental' ? 'Rental' : cat === 'Outstation' ? 'Outstation' : 'Ambulance'
+    items.forEach((item) => {
+      rows.push({
+        id: `FLT-${100 + n}`,
+        vehicleNumber: `MP09 SS ${1000 + n}`,
+        vehicleName: item.name,
+        vehicleType: `${cat} • ${item.shortName}`,
+        fleetCategory: fleetCat,
+        ownerName: 'Sai Seva Fleet Partner',
+        assignedDriver: n === 1 ? 'Rakesh Kumar' : 'Available / Unassigned',
+        status: 'Active',
+      })
+      n += 1
+    })
+  })
+  return rows
+}
+
 export const ADMIN_CONFIG_LOCAL_KEY = 'sai_seva_admin_panel_config_v2'
 
 export const PERMISSION_KEYS = [
@@ -161,11 +183,11 @@ export const DEFAULT_ADMIN_CONFIG = {
       { id: 'FD-2', name: 'Pollution Certificate (PUC)', hasExpiry: true, hasIdNumber: false, status: 'Active' },
     ],
     rentalPackages: [
-      { id: 'RP-1', name: '2 Hours (20 km)', hours: 2, km: 20, status: 'Active' },
-      { id: 'RP-2', name: '4 Hours (40 km)', hours: 4, km: 40, status: 'Active' },
-      { id: 'RP-3', name: '8 Hours (80 km)', hours: 8, km: 80, status: 'Active' },
-      { id: 'RP-4', name: '12 Hours (120 km)', hours: 12, km: 120, status: 'Active' },
-      { id: 'RP-5', name: '24 Hours (Full Day)', hours: 24, km: 200, status: 'Active' },
+      { id: 'RP-1', name: '2 Hours (20 km)', hours: 2, km: 20, price: 1000, extraKmRate: 25, extraHourRate: 400, status: 'Active' },
+      { id: 'RP-2', name: '4 Hours (40 km)', hours: 4, km: 40, price: 1800, extraKmRate: 25, extraHourRate: 400, status: 'Active' },
+      { id: 'RP-3', name: '8 Hours (80 km)', hours: 8, km: 80, price: 3200, extraKmRate: 25, extraHourRate: 350, status: 'Active' },
+      { id: 'RP-4', name: '12 Hours (120 km)', hours: 12, km: 120, price: 4500, extraKmRate: 25, extraHourRate: 350, status: 'Active' },
+      { id: 'RP-5', name: '24 Hours (Full Day)', hours: 24, km: 200, price: 7500, extraKmRate: 22, extraHourRate: 300, status: 'Active' },
     ],
     banners: [
       { id: 'BN-1', title: '24x7 Emergency Ambulance Dispatch', subtitle: 'BLS, ICU Ventilator & Dead Body Van across India', placement: 'Customer Home', status: 'Active' },
@@ -173,25 +195,36 @@ export const DEFAULT_ADMIN_CONFIG = {
     ],
   },
   serviceLocations: [
-    { id: 'LOC-1', name: 'India (All Regions)', timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-2', name: 'Indore, Madhya Pradesh', timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-3', name: 'Bhopal, Madhya Pradesh', timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-4', name: 'Ujjain, Madhya Pradesh', timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-1', name: 'Indore, Madhya Pradesh', pincode: '452001', radiusKm: 35, lat: 22.7196, lng: 75.8577, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-2', name: 'Bhopal, Madhya Pradesh', pincode: '462001', radiusKm: 40, lat: 23.2599, lng: 77.4126, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-3', name: 'Ujjain, Madhya Pradesh', pincode: '456001', radiusKm: 30, lat: 23.1765, lng: 75.7885, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-4', name: 'India (All Regions)', pincode: '110001', radiusKm: 150, lat: 28.6139, lng: 77.209, timezone: 'Asia/Kolkata', status: 'Active' },
   ],
   geofencingZones: [
-    { id: 'ZN-1', name: 'Indore Metro & Hospital Ring', location: 'Indore, Madhya Pradesh', keywords: 'indore, vijay nagar, rajwada, palasia, civil hospital, bombay hospital, chl, 452', radiusKm: 35, unit: 'Km', status: 'Active' },
-    { id: 'ZN-2', name: 'Bhopal AIIMS & City Zone', location: 'Bhopal, Madhya Pradesh', keywords: 'bhopal, aiims, habibganj, mp nagar, 462', radiusKm: 40, unit: 'Km', status: 'Active' },
-    { id: 'ZN-3', name: 'Ujjain City & Highway Zone', location: 'Ujjain, Madhya Pradesh', keywords: 'ujjain, dewas, mahakal, 456', radiusKm: 45, unit: 'Km', status: 'Active' },
+    { id: 'ZN-1', name: 'Indore Metro & Hospital Ring', location: 'Indore, Madhya Pradesh', pincode: '452001', keywords: 'indore, vijay nagar, rajwada, palasia, civil hospital, bombay hospital, chl, 452, 452001', radiusKm: 35, unit: 'Km', status: 'Active' },
+    { id: 'ZN-2', name: 'Bhopal AIIMS & City Zone', location: 'Bhopal, Madhya Pradesh', pincode: '462001', keywords: 'bhopal, aiims, habibganj, mp nagar, 462, 462001', radiusKm: 40, unit: 'Km', status: 'Active' },
+    { id: 'ZN-3', name: 'Ujjain City & Highway Zone', location: 'Ujjain, Madhya Pradesh', pincode: '456001', keywords: 'ujjain, dewas, mahakal, 456, 456001', radiusKm: 30, unit: 'Km', status: 'Active' },
   ],
   strictAreaOrderFilter: false,
+  addonAndSpecialPricing: {
+    oxygenPrice: 250,
+    shiftingBoyPrice: 300,
+    fridgeBoxPrice: 500,
+    acPrice: 200,
+    deadBodySupportPrice: 600,
+    rentalBaseFare: 1000,
+    rentalHourlyRate: 500,
+    outstationBaseFare: 2400,
+    outstationPerKm: 35,
+  },
   vehicleFares: buildDefaultVehicleFares(),
   vehicleTypes: [
-    { id: 'VT-1', name: 'Micro Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 1 Attendant', status: 'Active' },
-    { id: 'VT-2', name: 'Mini / BLS Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 2 Attendants', status: 'Active' },
-    { id: 'VT-3', name: 'Big Ambulance (Traveller)', iconType: 'Traveller', capacity: '1 Patient + 4 Attendants', status: 'Active' },
-    { id: 'VT-4', name: 'ICU Ventilator Ambulance', iconType: 'ICU', capacity: 'Ventilator + Paramedic', status: 'Active' },
-    { id: 'VT-5', name: 'Dead Body Van / Freezer', iconType: 'Special', capacity: 'Freezer Box + 2 Attendants', status: 'Active' },
-    { id: 'VT-6', name: 'Swargarath (Antim Yatra)', iconType: 'Swargarath', capacity: 'Ceremonial Support', status: 'Active' },
+    { id: 'VT-1', name: 'Micro Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 1 Attendant', price: 250, commissionPct: 10, pricingMode: 'both', status: 'Active' },
+    { id: 'VT-2', name: 'Mini / BLS Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 2 Attendants', price: 1200, commissionPct: 10, pricingMode: 'both', status: 'Active' },
+    { id: 'VT-3', name: 'Big Ambulance (Traveller)', iconType: 'Traveller', capacity: '1 Patient + 4 Attendants', price: 2000, commissionPct: 12, pricingMode: 'both', status: 'Active' },
+    { id: 'VT-4', name: 'ICU Ventilator Ambulance', iconType: 'ICU', capacity: 'Ventilator + Paramedic', price: 3500, commissionPct: 12, pricingMode: 'both', status: 'Active' },
+    { id: 'VT-5', name: 'Dead Body Van / Freezer', iconType: 'Special', capacity: 'Freezer Box + 2 Attendants', price: 1200, commissionPct: 10, pricingMode: 'both', status: 'Active' },
+    { id: 'VT-6', name: 'Swargarath (Antim Yatra)', iconType: 'Swargarath', capacity: 'Ceremonial Support', price: 1800, commissionPct: 10, pricingMode: 'both', status: 'Active' },
   ],
   pricingRules: [
     { id: 'PR-1', location: 'India (All Regions)', vehicleType: 'Micro Ambulance', priceType: 'Ride Now', baseFare: 250, baseDistanceKm: 2, perKm: 25, waitingPerMin: 3, adminCommissionPct: 10, status: 'Active' },
@@ -205,10 +238,7 @@ export const DEFAULT_ADMIN_CONFIG = {
     { id: 'OWN-101', name: 'Sai Seva Fleet Partner', company: 'Sai Seva Medical Transport', mobile: '+91 98260 11223', email: 'fleet@saiseva.in', location: 'Indore, Madhya Pradesh', totalVehicles: 4, approvalStatus: 'Approved', declinedReason: '' },
     { id: 'OWN-102', name: 'Malwa Ambulance Care', company: 'Malwa Care Travels', mobile: '+91 97550 33445', email: 'malwa@care.in', location: 'Ujjain, Madhya Pradesh', totalVehicles: 2, approvalStatus: 'Pending', declinedReason: '' },
   ],
-  fleetVehicles: [
-    { id: 'FLT-1', vehicleNumber: 'MP09 AB 1080', vehicleType: 'ICU Ventilator Ambulance', ownerName: 'Sai Seva Fleet Partner', assignedDriver: 'Rakesh Kumar', status: 'Active' },
-    { id: 'FLT-2', vehicleNumber: 'UP32 AB 1234', vehicleType: 'Mini / BLS Ambulance', ownerName: 'Sai Seva Fleet Partner', assignedDriver: 'Rakesh Kumar', status: 'Active' },
-  ],
+  fleetVehicles: buildDefaultFleetVehicles(),
   sosNumbers: [
     { id: 'SOS-1', name: 'Sai Seva 24x7 Helpline', number: HELPLINE_NUMBER, status: 'Active' },
     { id: 'SOS-2', name: 'National Emergency SOS', number: SOS_NUMBER, status: 'Active' },
@@ -286,6 +316,10 @@ export function mergeAdminConfig(raw) {
       Array.isArray(raw.vehicleFares) && raw.vehicleFares.length > 0
         ? raw.vehicleFares
         : DEFAULT_ADMIN_CONFIG.vehicleFares,
+    addonAndSpecialPricing: {
+      ...DEFAULT_ADMIN_CONFIG.addonAndSpecialPricing,
+      ...(raw.addonAndSpecialPricing || {}),
+    },
     strictAreaOrderFilter: Boolean(raw.strictAreaOrderFilter),
   }
 }
