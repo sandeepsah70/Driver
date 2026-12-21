@@ -74,6 +74,36 @@ function calcRoadKm(a, b) {
   return Math.max(1.2, Math.round(straight * 1.22 * 10) / 10)
 }
 
+const NEARBY_FROM_AMBULANCES = [
+  { id: 'AMB-01', dx: -34, dy: -22, ax: 7, ay: 4, speed: 0.24, phase: 0.0, eta: '2m' },
+  { id: 'AMB-02', dx: 36, dy: -26, ax: 6, ay: 6, speed: 0.20, phase: 1.1, eta: '3m' },
+  { id: 'AMB-03', dx: -44, dy: 14, ax: 5, ay: 7, speed: 0.22, phase: 2.2, eta: '4m' },
+  { id: 'AMB-04', dx: 28, dy: 24, ax: 8, ay: 4, speed: 0.26, phase: 3.1, eta: '2m' },
+  { id: 'AMB-05', dx: 4, dy: -38, ax: 9, ay: 3, speed: 0.19, phase: 4.0, eta: '5m' },
+  { id: 'AMB-06', dx: -16, dy: 34, ax: 6, ay: 5, speed: 0.25, phase: 5.0, eta: '3m' },
+  { id: 'AMB-07', dx: 48, dy: 2, ax: 5, ay: 8, speed: 0.21, phase: 5.8, eta: '6m' },
+]
+
+function computeNearbyAmbulancePositions(
+  anchorX,
+  anchorY,
+  tick,
+  width,
+  height,
+  minPadX = 20,
+  minTop = 26,
+  minBottom = 40
+) {
+  return NEARBY_FROM_AMBULANCES.map((a) => {
+    const rawX = anchorX + a.dx + Math.sin(tick * a.speed + a.phase) * a.ax
+    const rawY = anchorY + a.dy + Math.cos(tick * a.speed + a.phase) * a.ay
+    const x = Math.max(minPadX, Math.min(width - minPadX, rawX))
+    const y = Math.max(minTop, Math.min(height - minBottom, rawY))
+    const vx = Math.cos(tick * a.speed + a.phase) * a.ax * a.speed
+    return { ...a, x, y, facingLeft: vx < 0 }
+  })
+}
+
 /**
  * Real Google Road Map Tiles + Blue Route + Animated Moving Ambulance from FROM -> TO.
  * Uses pointer-events-none on tiles so mobile touch scrolling stays 100% smooth.
@@ -98,6 +128,14 @@ export function GoogleLiveAmbulanceMap({
       : parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
   )
   const [loopProgress, setLoopProgress] = useState(0.08)
+  const [patrolTick, setPatrolTick] = useState(0)
+
+  useEffect(() => {
+    const patrolTimer = window.setInterval(() => {
+      setPatrolTick((t) => (t + 1) % 10000)
+    }, 250)
+    return () => window.clearInterval(patrolTimer)
+  }, [])
 
   useEffect(() => {
     if (fromCoordsOverride?.lat && fromCoordsOverride?.lng) {
@@ -213,6 +251,20 @@ export function GoogleLiveAmbulanceMap({
 
   const roadKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
   const etaMin = useMemo(() => Math.max(4, Math.round((roadKm / 40) * 60)), [roadKm])
+  const nearbyFromAmbulances = useMemo(
+    () =>
+      computeNearbyAmbulancePositions(
+        mapBox.fromPx.x,
+        mapBox.fromPx.y,
+        patrolTick,
+        mapBox.W,
+        mapBox.H,
+        20,
+        28,
+        42
+      ),
+    [mapBox.fromPx.x, mapBox.fromPx.y, mapBox.W, mapBox.H, patrolTick]
+  )
 
   // Interpolate ambulance along quadratic bezier from FROM -> TO
   const u = 1 - activeT
@@ -310,6 +362,32 @@ export function GoogleLiveAmbulanceMap({
             </text>
           </g>
         </svg>
+
+        {/* 7 Always-On Nearby Ambulances patrolling around Customer FROM Location */}
+        {nearbyFromAmbulances.map((amb) => (
+          <div
+            key={amb.id}
+            data-nearby-ambulance={amb.id}
+            className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-200"
+            style={{
+              left: `${(amb.x / mapBox.W) * 100}%`,
+              top: `${(amb.y / mapBox.H) * 100}%`,
+            }}
+          >
+            <div className="relative bg-white/95 rounded-lg px-1 py-0.5 shadow-md border border-emerald-500/80 flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-green-500 border border-white" />
+              <div style={{ transform: amb.facingLeft ? 'scaleX(-1)' : 'none' }}>
+                <AmbulanceIllustration className="w-7 h-4" />
+              </div>
+            </div>
+          </div>
+        ))}
+
+        {/* Top-Left Live Fleet Count Near FROM */}
+        <div className="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15">
+          <span className="w-2 h-2 rounded-full bg-lime-400 animate-pulse" />
+          <span>7 Ambulances Near FROM</span>
+        </div>
 
         {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO */}
         <div
@@ -435,6 +513,20 @@ export function CityMap({
   heightClass = 'h-64',
 }) {
   const [zoom, setZoom] = useState(1)
+  const [patrolTick, setPatrolTick] = useState(0)
+
+  useEffect(() => {
+    const patrolTimer = window.setInterval(() => {
+      setPatrolTick((t) => (t + 1) % 10000)
+    }, 250)
+    return () => window.clearInterval(patrolTimer)
+  }, [])
+
+  const fromAnchor = mode === 'home' ? { x: 200, y: 150 } : { x: 95, y: 245 }
+  const nearbyCityAmbulances = useMemo(
+    () => computeNearbyAmbulancePositions(fromAnchor.x, fromAnchor.y, patrolTick, 400, 300, 24, 30, 34),
+    [fromAnchor.x, fromAnchor.y, patrolTick]
+  )
 
   // Interpolate ambulance position along the curved route (M 95 250 C 145 200, 215 155, 290 78)
   // Using cubic bezier approximation for smooth position
@@ -585,6 +677,41 @@ export function CityMap({
           </g>
         )}
       </svg>
+
+      {/* 7 Nearby Patrolling Ambulances around Customer FROM / Pickup Marker */}
+      <div
+        className="absolute inset-0 pointer-events-none transition-transform duration-300"
+        style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
+      >
+        {nearbyCityAmbulances.map((amb) => (
+          <div
+            key={amb.id}
+            data-nearby-ambulance={amb.id}
+            className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-200"
+            style={{
+              left: `${(amb.x / 400) * 100}%`,
+              top: `${(amb.y / 300) * 100}%`,
+            }}
+          >
+            <div className="relative bg-white/95 rounded-lg px-1 py-0.5 shadow border border-emerald-500/80 flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-green-500 border border-white" />
+              <div style={{ transform: amb.facingLeft ? 'scaleX(-1)' : 'none' }}>
+                <AmbulanceIllustration className="w-7 h-4" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Live Count Badge of Nearby Ambulances */}
+      <div
+        className={`absolute left-3 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 pointer-events-none ${
+          mode === 'home' ? 'top-3' : 'bottom-3'
+        }`}
+      >
+        <span className="w-2 h-2 rounded-full bg-lime-400 animate-pulse" />
+        <span>7 Ambulances Near FROM</span>
+      </div>
 
       {/* Top Navigation Floating Banner (when in navigation mode) */}
       {mode === 'navigation' && (
