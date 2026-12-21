@@ -269,6 +269,11 @@ export function CustomerHomeScreen({
               onChange={(val) =>
                 onUpdateLocations({ pickupAddress: val, locationLabel: val, pickupCoords: null })
               }
+              onSelectMeta={(item) => {
+                if (item?.lat && item?.lng) {
+                  onUpdateLocations({ pickupCoords: { lat: item.lat, lng: item.lng } })
+                }
+              }}
               placeholder="Enter pickup area, city or pincode"
             />
           </div>
@@ -290,8 +295,13 @@ export function CustomerHomeScreen({
           <div className="flex-1 min-w-0">
             <IndiaLocationInput
               value={state.dropAddress}
-              onChange={(val) => onUpdateLocations({ dropAddress: val })}
-              placeholder="Enter drop or hospital location"
+              onChange={(val) => onUpdateLocations({ dropAddress: val, dropCoords: null })}
+              onSelectMeta={(item) => {
+                if (item?.lat && item?.lng) {
+                  onUpdateLocations({ dropCoords: { lat: item.lat, lng: item.lng } })
+                }
+              }}
+              placeholder="Search any hospital in India (e.g. AIIMS), address or pincode"
             />
           </div>
           <button
@@ -301,7 +311,8 @@ export function CustomerHomeScreen({
                 pickupAddress: state.dropAddress,
                 dropAddress: state.pickupAddress,
                 locationLabel: state.dropAddress,
-                pickupCoords: null,
+                pickupCoords: state.dropCoords || null,
+                dropCoords: state.pickupCoords || null,
               })
             }
             className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer shrink-0"

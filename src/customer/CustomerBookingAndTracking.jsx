@@ -159,6 +159,7 @@ export function BookAmbulanceScreen({
             pickup={state.pickupAddress}
             drop={state.dropAddress}
             fromCoordsOverride={state.pickupCoords}
+            toCoordsOverride={state.dropCoords}
             animateLoop
             heightClass="h-52 sm:h-60"
           />
@@ -804,6 +805,8 @@ export function LiveTrackingScreen({
         <GoogleLiveAmbulanceMap
           pickup={booking.pickup}
           drop={booking.drop}
+          fromCoordsOverride={booking.pickupCoords}
+          toCoordsOverride={booking.dropCoords}
           animateLoop={stage === 'searching'}
           progress={mapProgress}
           heightClass="h-60 sm:h-72"

@@ -82,6 +82,7 @@ export function GoogleLiveAmbulanceMap({
   pickup = 'Indore, Madhya Pradesh',
   drop = 'Bombay Hospital, Indore',
   fromCoordsOverride = null,
+  toCoordsOverride = null,
   animateLoop = true,
   progress = 0.45,
   heightClass = 'h-56 sm:h-64',
@@ -92,7 +93,9 @@ export function GoogleLiveAmbulanceMap({
       : parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
   )
   const [toCoords, setToCoords] = useState(() =>
-    parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
+    toCoordsOverride
+      ? { ...toCoordsOverride, exact: true }
+      : parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
   )
   const [loopProgress, setLoopProgress] = useState(0.08)
 
@@ -120,6 +123,10 @@ export function GoogleLiveAmbulanceMap({
   }, [pickup, fromCoordsOverride])
 
   useEffect(() => {
+    if (toCoordsOverride?.lat && toCoordsOverride?.lng) {
+      setToCoords({ lat: toCoordsOverride.lat, lng: toCoordsOverride.lng, exact: true })
+      return
+    }
     const localTo = parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
     setToCoords(localTo)
     if (localTo.exact || !drop) return
@@ -136,7 +143,7 @@ export function GoogleLiveAmbulanceMap({
     return () => {
       active = false
     }
-  }, [drop])
+  }, [drop, toCoordsOverride])
 
   useEffect(() => {
     if (!animateLoop) return

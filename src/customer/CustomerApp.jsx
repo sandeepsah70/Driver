@@ -405,6 +405,8 @@ export default function CustomerApp() {
       vehicleName: vehicle.name,
       pickup: state.pickupAddress,
       drop: state.dropAddress,
+      pickupCoords: state.pickupCoords || null,
+      dropCoords: state.dropCoords || null,
       distanceKm: vehicle.distanceKm,
       etaMin: vehicle.etaMin,
       durationMin: cat === 'Rental' ? state.rentalHours * 60 : vehicle.etaMin + 6,
