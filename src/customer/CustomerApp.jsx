@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
+import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import {
   CustomerAccountScreen,
   CustomerBookingsScreen,
@@ -235,17 +236,38 @@ export default function CustomerApp() {
     }
   }, [state.activeBooking?.id])
 
+  // Upgrade any cached "GPS (lat, lng)" string cleanly to readable Location Name + Pincode
+  useEffect(() => {
+    const raw = String(state.pickupAddress || '')
+    const m = raw.match(/^GPS\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)/i)
+    if (!m) return
+    const lat = parseFloat(m[1])
+    const lng = parseFloat(m[2])
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
+    reverseGeocodeIndia(lat, lng).then((resolved) => {
+      setState((p) => ({
+        ...p,
+        pickupCoords: { lat, lng },
+        locationLabel: resolved,
+        pickupAddress: resolved,
+      }))
+    })
+  }, [state.pickupAddress])
+
   // Request browser GPS location permission automatically when app opens
   useEffect(() => {
     if (state.screen !== 'app') return
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const coordsLabel = `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+      async (pos) => {
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        const readableName = await reverseGeocodeIndia(lat, lng)
         setState((p) => ({
           ...p,
-          locationLabel: coordsLabel,
-          pickupAddress: coordsLabel,
+          pickupCoords: { lat, lng },
+          locationLabel: readableName,
+          pickupAddress: readableName,
         }))
       },
       () => {},
@@ -306,21 +328,25 @@ export default function CustomerApp() {
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      showToast('GPS unavailable — tap Edit icon to type location manually', 'info')
+      showToast('GPS unavailable — type your city, area or pincode', 'info')
       return
     }
+    showToast('Detecting your area & pincode...', 'info')
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const label = `GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
+      async (pos) => {
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        const readableName = await reverseGeocodeIndia(lat, lng)
         setState((p) => ({
           ...p,
-          locationLabel: label,
-          pickupAddress: label,
+          pickupCoords: { lat, lng },
+          locationLabel: readableName,
+          pickupAddress: readableName,
         }))
-        showToast('Live GPS location detected!', 'success')
+        showToast(`Location detected: ${readableName}`, 'success')
       },
       () => {
-        showToast('Location permission denied — use Edit icon to type address', 'info')
+        showToast('Location permission denied — type city or pincode manually', 'info')
       },
       { enableHighAccuracy: true, timeout: 7000 }
     )

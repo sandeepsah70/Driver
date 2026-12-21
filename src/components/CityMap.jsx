@@ -81,12 +81,15 @@ function calcRoadKm(a, b) {
 export function GoogleLiveAmbulanceMap({
   pickup = 'Indore, Madhya Pradesh',
   drop = 'Bombay Hospital, Indore',
+  fromCoordsOverride = null,
   animateLoop = true,
   progress = 0.45,
   heightClass = 'h-56 sm:h-64',
 }) {
   const [fromCoords, setFromCoords] = useState(() =>
-    parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
+    fromCoordsOverride
+      ? { ...fromCoordsOverride, exact: true }
+      : parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
   )
   const [toCoords, setToCoords] = useState(() =>
     parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
@@ -94,6 +97,10 @@ export function GoogleLiveAmbulanceMap({
   const [loopProgress, setLoopProgress] = useState(0.08)
 
   useEffect(() => {
+    if (fromCoordsOverride?.lat && fromCoordsOverride?.lng) {
+      setFromCoords({ lat: fromCoordsOverride.lat, lng: fromCoordsOverride.lng, exact: true })
+      return
+    }
     const localFrom = parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
     setFromCoords(localFrom)
     if (localFrom.exact || !pickup) return
@@ -109,7 +116,7 @@ export function GoogleLiveAmbulanceMap({
     return () => {
       active = false
     }
-  }, [pickup])
+  }, [pickup, fromCoordsOverride])
 
   useEffect(() => {
     const localTo = parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })

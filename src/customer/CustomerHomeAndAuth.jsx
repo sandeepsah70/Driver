@@ -266,7 +266,9 @@ export function CustomerHomeScreen({
           <div className="flex-1 min-w-0">
             <IndiaLocationInput
               value={state.pickupAddress}
-              onChange={(val) => onUpdateLocations({ pickupAddress: val, locationLabel: val })}
+              onChange={(val) =>
+                onUpdateLocations({ pickupAddress: val, locationLabel: val, pickupCoords: null })
+              }
               placeholder="Enter pickup area, city or pincode"
             />
           </div>
@@ -299,6 +301,7 @@ export function CustomerHomeScreen({
                 pickupAddress: state.dropAddress,
                 dropAddress: state.pickupAddress,
                 locationLabel: state.dropAddress,
+                pickupCoords: null,
               })
             }
             className="p-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer shrink-0"

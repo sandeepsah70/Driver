@@ -158,6 +158,7 @@ export function BookAmbulanceScreen({
           <GoogleLiveAmbulanceMap
             pickup={state.pickupAddress}
             drop={state.dropAddress}
+            fromCoordsOverride={state.pickupCoords}
             animateLoop
             heightClass="h-52 sm:h-60"
           />
