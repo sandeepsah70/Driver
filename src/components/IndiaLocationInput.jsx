@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Building2, MapPin, Search, X } from 'lucide-react'
 import { INDIA_HOSPITALS_DIRECTORY } from '../data/indiaHospitals'
 import { BHUBANESWAR_HOSPITALS, BHUBANESWAR_PLACES } from '../data/bhubaneswarDirectory'
+import { GJAY_ODISHA_HOSPITALS } from '../data/gjayOdishaHospitals'
 
-// Curated fast-access All-India cities & localities (merged with Pan-India + Bhubaneswar directories)
+// Curated fast-access All-India cities & localities (merged with Pan-India + Bhubaneswar + GJAY Odisha directories)
 const INDIA_QUICK_LOCATIONS = [
   ...INDIA_HOSPITALS_DIRECTORY.map((h) => ({ ...h, isHospital: true })),
   ...BHUBANESWAR_HOSPITALS.map((h) => ({ ...h, isHospital: true })),
+  ...GJAY_ODISHA_HOSPITALS.map((h) => ({ ...h, isHospital: true })),
   ...BHUBANESWAR_PLACES,
   { area: 'Connaught Place', city: 'New Delhi', state: 'Delhi' },
   { area: 'Uttam Nagar', city: 'New Delhi', state: 'Delhi' },
