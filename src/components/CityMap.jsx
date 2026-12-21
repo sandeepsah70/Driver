@@ -1,5 +1,328 @@
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Crosshair, ExternalLink, MapPin, Minus, Navigation, Plus, Siren } from 'lucide-react'
+import { AmbulanceIllustration } from './BrandAssets'
+
+const KNOWN_PLACE_COORDS = [
+  { match: 'bombay hospital', lat: 22.7533, lng: 75.8937 },
+  { match: 'my hospital', lat: 22.7145, lng: 75.8812 },
+  { match: 'maharaja yeshwantrao', lat: 22.7145, lng: 75.8812 },
+  { match: 'apollo', lat: 22.7351, lng: 75.8902 },
+  { match: 'chl', lat: 22.7351, lng: 75.8902 },
+  { match: 'civil hospital', lat: 22.7077, lng: 75.8758 },
+  { match: 'medanta', lat: 22.7787, lng: 75.8266 },
+  { match: 'sai rehab', lat: 22.7532, lng: 75.8937 },
+  { match: 'vijay nagar', lat: 22.7533, lng: 75.8937 },
+  { match: 'rajwada', lat: 22.7186, lng: 75.8557 },
+  { match: 'palasia', lat: 22.7244, lng: 75.8839 },
+  { match: 'indore', lat: 22.7196, lng: 75.8577 },
+  { match: 'bhopal', lat: 23.2599, lng: 77.4126 },
+  { match: 'ujjain', lat: 23.1765, lng: 75.7885 },
+  { match: 'dewas', lat: 22.9676, lng: 76.0534 },
+  { match: 'delhi', lat: 28.6139, lng: 77.2090 },
+  { match: 'mumbai', lat: 19.0760, lng: 72.8777 },
+  { match: 'pune', lat: 18.5204, lng: 73.8567 },
+  { match: 'bengaluru', lat: 12.9716, lng: 77.5946 },
+  { match: 'hyderabad', lat: 17.3850, lng: 78.4867 },
+  { match: 'chennai', lat: 13.0827, lng: 80.2707 },
+  { match: 'kolkata', lat: 22.5726, lng: 88.3639 },
+  { match: 'jaipur', lat: 26.9124, lng: 75.7873 },
+  { match: 'lucknow', lat: 26.8467, lng: 80.9462 },
+  { match: 'ahmedabad', lat: 23.0225, lng: 72.5714 },
+  { match: 'nagpur', lat: 21.1458, lng: 79.0882 },
+  { match: 'surat', lat: 21.1702, lng: 72.8311 },
+  { match: 'patna', lat: 25.5941, lng: 85.1376 },
+]
+
+function parseOrLookupLocalCoords(label, fallback) {
+  const s = String(label || '').trim()
+  const coordMatch = s.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/)
+  if (coordMatch) {
+    const lat = parseFloat(coordMatch[1])
+    const lng = parseFloat(coordMatch[2])
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 85) {
+      return { lat, lng, exact: true }
+    }
+  }
+  const lower = s.toLowerCase()
+  for (const entry of KNOWN_PLACE_COORDS) {
+    if (lower.includes(entry.match)) {
+      return { lat: entry.lat, lng: entry.lng, exact: true }
+    }
+  }
+  return { ...fallback, exact: false }
+}
+
+function latLngToWorld(lat, lng, zoom) {
+  const scale = 256 * Math.pow(2, zoom)
+  const clampedLat = Math.max(-85, Math.min(85, lat))
+  const sinLat = Math.sin((clampedLat * Math.PI) / 180)
+  const x = ((lng + 180) / 360) * scale
+  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale
+  return { x, y }
+}
+
+function calcRoadKm(a, b) {
+  const R = 6371
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((a.lat * Math.PI) / 180) *
+      Math.cos((b.lat * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2
+  const straight = 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+  return Math.max(1.2, Math.round(straight * 1.22 * 10) / 10)
+}
+
+/**
+ * Real Google Road Map Tiles + Blue Route + Animated Moving Ambulance from FROM -> TO.
+ * Uses pointer-events-none on tiles so mobile touch scrolling stays 100% smooth.
+ */
+export function GoogleLiveAmbulanceMap({
+  pickup = 'Indore, Madhya Pradesh',
+  drop = 'Bombay Hospital, Indore',
+  animateLoop = true,
+  progress = 0.45,
+  heightClass = 'h-56 sm:h-64',
+}) {
+  const [fromCoords, setFromCoords] = useState(() =>
+    parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
+  )
+  const [toCoords, setToCoords] = useState(() =>
+    parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
+  )
+  const [loopProgress, setLoopProgress] = useState(0.08)
+
+  useEffect(() => {
+    const localFrom = parseOrLookupLocalCoords(pickup, { lat: 22.7196, lng: 75.8577 })
+    setFromCoords(localFrom)
+    if (localFrom.exact || !pickup) return
+    let active = true
+    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(pickup)}`)
+      .then((r) => r.json())
+      .then((arr) => {
+        if (active && arr?.[0]) {
+          setFromCoords({ lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), exact: true })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [pickup])
+
+  useEffect(() => {
+    const localTo = parseOrLookupLocalCoords(drop, { lat: 22.7533, lng: 75.8937 })
+    setToCoords(localTo)
+    if (localTo.exact || !drop) return
+    let active = true
+    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(drop)}`)
+      .then((r) => r.json())
+      .then((arr) => {
+        if (active && arr?.[0]) {
+          setToCoords({ lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), exact: true })
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [drop])
+
+  useEffect(() => {
+    if (!animateLoop) return
+    const timer = window.setInterval(() => {
+      setLoopProgress((p) => (p >= 0.98 ? 0.04 : +(p + 0.025).toFixed(3)))
+    }, 120)
+    return () => window.clearInterval(timer)
+  }, [animateLoop])
+
+  const activeT = animateLoop ? loopProgress : Math.max(0.03, Math.min(0.97, progress))
+
+  const mapBox = useMemo(() => {
+    const W = 400
+    const H = 240
+    const pad = 44
+    let chosenZoom = 12
+    for (let z = 14; z >= 4; z--) {
+      const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, z)
+      const wt = latLngToWorld(toCoords.lat, toCoords.lng, z)
+      if (Math.abs(wf.x - wt.x) <= W - pad * 2 && Math.abs(wf.y - wt.y) <= H - pad * 2) {
+        chosenZoom = z
+        break
+      }
+    }
+
+    const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, chosenZoom)
+    const wt = latLngToWorld(toCoords.lat, toCoords.lng, chosenZoom)
+    const cx = (wf.x + wt.x) / 2
+    const cy = (wf.y + wt.y) / 2
+
+    const fromPx = { x: wf.x - cx + W / 2, y: wf.y - cy + H / 2 }
+    const toPx = { x: wt.x - cx + W / 2, y: wt.y - cy + H / 2 }
+
+    // Control point for gentle curved road path
+    const midX = (fromPx.x + toPx.x) / 2
+    const midY = (fromPx.y + toPx.y) / 2
+    const dx = toPx.x - fromPx.x
+    const dy = toPx.y - fromPx.y
+    const ctrl = { x: midX - dy * 0.16, y: midY + dx * 0.16 }
+
+    // Tile grid covering W x H
+    const leftWorld = cx - W / 2
+    const topWorld = cy - H / 2
+    const minTx = Math.floor(leftWorld / 256)
+    const maxTx = Math.floor((cx + W / 2) / 256)
+    const minTy = Math.floor(topWorld / 256)
+    const maxTy = Math.floor((cy + H / 2) / 256)
+    const maxTileIdx = Math.pow(2, chosenZoom) - 1
+
+    const tiles = []
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        if (ty < 0 || ty > maxTileIdx) continue
+        const wrapTx = ((tx % (maxTileIdx + 1)) + (maxTileIdx + 1)) % (maxTileIdx + 1)
+        tiles.push({
+          key: `${chosenZoom}-${tx}-${ty}`,
+          xPx: tx * 256 - leftWorld,
+          yPx: ty * 256 - topWorld,
+          src: `https://mt1.google.com/vt/lyrs=m&x=${wrapTx}&y=${ty}&z=${chosenZoom}`,
+          fallbackSrc: `https://tile.openstreetmap.org/${chosenZoom}/${wrapTx}/${ty}.png`,
+        })
+      }
+    }
+
+    return { W, H, fromPx, toPx, ctrl, tiles }
+  }, [fromCoords, toCoords])
+
+  const roadKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
+  const etaMin = useMemo(() => Math.max(4, Math.round((roadKm / 40) * 60)), [roadKm])
+
+  // Interpolate ambulance along quadratic bezier from FROM -> TO
+  const u = 1 - activeT
+  const ambX =
+    u * u * mapBox.fromPx.x + 2 * u * activeT * mapBox.ctrl.x + activeT * activeT * mapBox.toPx.x
+  const ambY =
+    u * u * mapBox.fromPx.y + 2 * u * activeT * mapBox.ctrl.y + activeT * activeT * mapBox.toPx.y
+  const facingLeft = mapBox.toPx.x < mapBox.fromPx.x
+
+  return (
+    <div className="w-full max-w-full min-w-0 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+      <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <span className="w-2.5 h-2.5 rounded-full bg-lime-300 animate-pulse shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] font-bold text-lime-300 uppercase tracking-wider truncate">
+              Google Map Route • Ambulance Live Dispatch
+            </div>
+            <div className="text-[11px] font-semibold truncate text-slate-100">
+              {pickup || 'Pickup'} → {drop || 'Destination'}
+            </div>
+          </div>
+        </div>
+        <span className="px-2 py-1 rounded-lg bg-white/15 text-lime-300 text-[11px] font-extrabold shrink-0 whitespace-nowrap">
+          {roadKm} km • {etaMin} min
+        </span>
+      </div>
+
+      <div className={`relative w-full ${heightClass} bg-[#E5E7EB] overflow-hidden pointer-events-none select-none`}>
+        {/* Real Google Map Road Tiles with OpenStreetMap fallback */}
+        <div className="absolute inset-0">
+          {mapBox.tiles.map((t) => (
+            <img
+              key={t.key}
+              src={t.src}
+              alt=""
+              draggable={false}
+              onError={(e) => {
+                if (!e.currentTarget.dataset.fb) {
+                  e.currentTarget.dataset.fb = '1'
+                  e.currentTarget.src = t.fallbackSrc
+                }
+              }}
+              className="absolute max-w-none block"
+              style={{
+                left: `${(t.xPx / mapBox.W) * 100}%`,
+                top: `${(t.yPx / mapBox.H) * 100}%`,
+                width: `${(256 / mapBox.W) * 100}%`,
+                height: `${(256 / mapBox.H) * 100}%`,
+              }}
+            />
+          ))}
+        </div>
+
+        {/* Route Path + A/B Markers */}
+        <svg viewBox={`0 0 ${mapBox.W} ${mapBox.H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+
+          {/* Route Halo + Blue Path */}
+          <path
+            d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+            fill="none"
+            stroke="#1E40AF"
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeOpacity="0.28"
+          />
+          <path
+            d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+            fill="none"
+            stroke="#2563EB"
+            strokeWidth="4.5"
+            strokeDasharray="8 6"
+            strokeLinecap="round"
+          />
+
+          {/* FROM Green Marker */}
+          <g transform={`translate(${mapBox.fromPx.x}, ${mapBox.fromPx.y})`}>
+            <circle r="13" fill="#16A34A" fillOpacity="0.22" />
+            <circle r="9" fill="#16A34A" stroke="#FFFFFF" strokeWidth="2.5" />
+            <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+              A
+            </text>
+          </g>
+
+          {/* TO Red Pin */}
+          <g transform={`translate(${mapBox.toPx.x}, ${mapBox.toPx.y})`}>
+            <path
+              d="M0 -22 C-8 -22 -13 -16 -13 -9 C-13 -2 0 9 0 9 C0 9 13 -2 13 -9 C13 -16 8 -22 0 -22 Z"
+              fill="#DC2626"
+              stroke="#FFFFFF"
+              strokeWidth="2"
+            />
+            <text y="-7" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+              B
+            </text>
+          </g>
+        </svg>
+
+        {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO */}
+        <div
+          className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-100"
+          style={{
+            left: `${(ambX / mapBox.W) * 100}%`,
+            top: `${(ambY / mapBox.H) * 100}%`,
+          }}
+        >
+          <div className="relative bg-white/95 rounded-xl px-1.5 py-0.5 shadow-lg border-2 border-emerald-600 flex items-center justify-center">
+            <div style={{ transform: facingLeft ? 'scaleX(-1)' : 'none' }}>
+              <AmbulanceIllustration className="w-11 h-7" sirenOn />
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Route Status Chip */}
+        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
+          <span className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 shadow border border-slate-200 truncate max-w-[48%]">
+            A: {String(pickup || 'Pickup').slice(0, 22)}
+          </span>
+          <span className="px-2.5 py-1 rounded-lg bg-white/95 text-red-700 shadow border border-slate-200 truncate max-w-[48%]">
+            B: {String(drop || 'Hospital').slice(0, 22)}
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Interactive Google Map showing Pickup -> Drop route cleanly without requiring an API key.

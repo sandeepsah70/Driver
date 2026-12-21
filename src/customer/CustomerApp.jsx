@@ -79,6 +79,7 @@ export default function CustomerApp() {
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
   const [hospitalRequests, setHospitalRequests] = useState([])
   const [adminConfig, setAdminConfig] = useState(DEFAULT_ADMIN_CONFIG)
+  const [showBookRouteMap, setShowBookRouteMap] = useState(false)
 
   useEffect(() => {
     const refreshHospitalData = async () => {
@@ -632,6 +633,7 @@ export default function CustomerApp() {
               state={state}
               onSelectCategoryAndBook={(cat) => {
                 const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
+                setShowBookRouteMap(false)
                 setState((p) => ({
                   ...p,
                   selectedCategory: cat,
@@ -639,15 +641,25 @@ export default function CustomerApp() {
                   activeTab: 'book',
                 }))
               }}
+              onBookRouteFromTo={() => {
+                setShowBookRouteMap(true)
+                setState((p) => ({
+                  ...p,
+                  activeTab: 'book',
+                }))
+                window.history.pushState({ saiseva: true, screen: 'app', tab: 'book' }, '')
+                window.scrollTo({ top: 0, behavior: 'smooth' })
+              }}
               onOpenBedBooking={() => navigate('beds')}
-              onSelectPopularAmbulance={(cat, vehicleId) =>
+              onSelectPopularAmbulance={(cat, vehicleId) => {
+                setShowBookRouteMap(false)
                 setState((p) => ({
                   ...p,
                   selectedCategory: cat,
                   selectedVehicleId: vehicleId,
                   activeTab: 'book',
                 }))
-              }
+              }}
               onCallEmergency={() =>
                 setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })
               }
@@ -658,7 +670,6 @@ export default function CustomerApp() {
               onUpdateLocations={(patch) => {
                 setState((p) => ({ ...p, ...patch }))
               }}
-              onNavigate={navigate}
             />
           )}
 
@@ -666,6 +677,7 @@ export default function CustomerApp() {
             <BookAmbulanceScreen
               state={state}
               adminConfig={adminConfig}
+              showRouteMap={showBookRouteMap}
               onBack={() => navigate('home')}
               onUpdateField={(field, val) => setState((p) => ({ ...p, [field]: val }))}
               onSelectCategory={(cat) => {

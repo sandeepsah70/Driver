@@ -192,6 +192,7 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
 export function CustomerHomeScreen({
   state,
   onSelectCategoryAndBook,
+  onBookRouteFromTo,
   onOpenBedBooking,
   onSelectPopularAmbulance,
   onCallEmergency,
@@ -306,6 +307,15 @@ export function CustomerHomeScreen({
             <ArrowUpDown className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onBookRouteFromTo}
+          className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-display font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer transition"
+        >
+          <span>Book Ambulance • View Route</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
       </div>
 
       {/* 5 Category Tiles: BLS | ICU | Dead Body | Outstation | Rental */}

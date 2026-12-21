@@ -23,7 +23,7 @@ import {
   Wind,
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from '../components/BrandAssets'
-import { CityMap } from '../components/CityMap'
+import { GoogleLiveAmbulanceMap } from '../components/CityMap'
 import { maskPhoneToVirtual } from '../hospital/hospitalStore'
 import {
   buildInvoiceText,
@@ -41,6 +41,7 @@ import {
 export function BookAmbulanceScreen({
   state,
   adminConfig,
+  showRouteMap = false,
   onBack,
   onUpdateField,
   onSelectCategory,
@@ -133,7 +134,7 @@ export function BookAmbulanceScreen({
             <ArrowLeft className="w-5 h-5" />
           </button>
           <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
-            Book Ambulance
+            {showRouteMap ? 'Route & Select Ambulance' : 'Book Ambulance'}
           </h2>
         </div>
         <a
@@ -144,6 +145,24 @@ export function BookAmbulanceScreen({
           <span>{HELPLINE_NUMBER}</span>
         </a>
       </div>
+
+      {/* Step-by-Step Route Map with Moving Ambulance Photo (when tapped from Home Book button) */}
+      {showRouteMap && (
+        <div className="space-y-2.5">
+          <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 grid grid-cols-3 gap-1 text-center text-[10px] sm:text-xs font-bold">
+            <div className="text-green-700">1. Route Map ✓</div>
+            <div className="text-slate-900">2. Select Ambulance</div>
+            <div className="text-slate-400">3. Confirm &amp; Track</div>
+          </div>
+
+          <GoogleLiveAmbulanceMap
+            pickup={state.pickupAddress}
+            drop={state.dropAddress}
+            animateLoop
+            heightClass="h-52 sm:h-60"
+          />
+        </div>
+      )}
 
       {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
       <div className="flex flex-wrap sm:grid sm:grid-cols-5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs gap-1">
@@ -781,13 +800,12 @@ export function LiveTrackingScreen({
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-        <CityMap
-          mode={stage === 'searching' ? 'home' : 'navigation'}
+        <GoogleLiveAmbulanceMap
           pickup={booking.pickup}
           drop={booking.drop}
+          animateLoop={stage === 'searching'}
           progress={mapProgress}
-          sirenActive={stage !== 'searching'}
-          heightClass="h-64 sm:h-72"
+          heightClass="h-60 sm:h-72"
         />
 
         <div className="px-4 py-2.5 bg-slate-50 border-y border-slate-100 flex items-center justify-between text-xs">
