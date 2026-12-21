@@ -9,7 +9,7 @@ import {
   Home,
   Landmark,
   LogOut,
-  Map,
+  Map as MapIcon,
   MapPin,
   Menu,
   PhoneCall,
@@ -166,7 +166,7 @@ export function App() {
         const filtered = pending.filter(
           (o) => !rejectedOrderIdsRef.current.has(o.id) && prev.activeTrip?.id !== o.id
         )
-        const existingMap = new Map(prev.availableInquiries.map((i) => [i.id, i]))
+        const existingMap = new globalThis.Map(prev.availableInquiries.map((i) => [i.id, i]))
         let hasBrandNew = false
         filtered.forEach((o) => {
           if (!existingMap.has(o.id) && !seenLiveOrderIdsRef.current.has(o.id)) {
@@ -619,7 +619,7 @@ export function App() {
     { id: 'home', label: t.home, icon: Home },
     { id: 'duty', label: 'Duty & Services', icon: SlidersHorizontal },
     { id: 'trips', label: 'Trips & Outstation', icon: History },
-    { id: 'navigation', label: 'Live Map / Active Trip', icon: Map },
+    { id: 'navigation', label: 'Live Map / Active Trip', icon: MapIcon },
     { id: 'incentives', label: t.incentives, icon: Trophy },
     { id: 'wallet', label: t.wallet, icon: Wallet },
     { id: 'documents', label: 'Vehicle & Documents', icon: FileCheck2 },
