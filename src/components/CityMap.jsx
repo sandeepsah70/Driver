@@ -105,11 +105,12 @@ export function GoogleLiveAmbulanceMap({
     setFromCoords(localFrom)
     if (localFrom.exact || !pickup) return
     let active = true
-    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(pickup)}`)
+    fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(pickup)}&limit=1`)
       .then((r) => r.json())
-      .then((arr) => {
-        if (active && arr?.[0]) {
-          setFromCoords({ lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), exact: true })
+      .then((data) => {
+        const coords = data?.features?.[0]?.geometry?.coordinates
+        if (active && Array.isArray(coords) && coords.length >= 2) {
+          setFromCoords({ lat: Number(coords[1]), lng: Number(coords[0]), exact: true })
         }
       })
       .catch(() => {})
@@ -123,11 +124,12 @@ export function GoogleLiveAmbulanceMap({
     setToCoords(localTo)
     if (localTo.exact || !drop) return
     let active = true
-    fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(drop)}`)
+    fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(drop)}&limit=1`)
       .then((r) => r.json())
-      .then((arr) => {
-        if (active && arr?.[0]) {
-          setToCoords({ lat: parseFloat(arr[0].lat), lng: parseFloat(arr[0].lon), exact: true })
+      .then((data) => {
+        const coords = data?.features?.[0]?.geometry?.coordinates
+        if (active && Array.isArray(coords) && coords.length >= 2) {
+          setToCoords({ lat: Number(coords[1]), lng: Number(coords[0]), exact: true })
         }
       })
       .catch(() => {})

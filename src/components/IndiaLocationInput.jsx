@@ -64,28 +64,33 @@ function formatLocationLabel(item) {
  */
 export async function reverseGeocodeIndia(lat, lng) {
   try {
-    const res = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`
-    )
-    const data = await res.json()
-    const a = data?.address || {}
-    const area =
-      a.neighbourhood ||
-      a.suburb ||
-      a.residential ||
-      a.road ||
-      a.village ||
-      a.town ||
-      a.city_district ||
-      ''
-    const city = a.city || a.town || a.state_district || a.county || ''
-    const state = a.state || ''
-    const pincode = a.postcode || ''
+    const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`)
+    if (res.ok) {
+      const data = await res.json()
+      const p = data?.features?.[0]?.properties || {}
+      const area = p.name || p.street || p.district || p.locality || ''
+      const city = p.city || p.county || ''
+      const state = p.state || ''
+      const pincode = p.postcode || ''
+      const label = formatLocationLabel({ area, city, state, pincode })
+      if (label) return label
+    }
+  } catch {
+    // try BigDataCloud backup below
+  }
 
-    const label = formatLocationLabel({ area, city, state, pincode })
-    if (label) return label
-    if (data?.display_name) {
-      return String(data.display_name).split(',').slice(0, 3).join(', ').trim()
+  try {
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=en`
+    )
+    if (res.ok) {
+      const d = await res.json()
+      const area = d.locality || ''
+      const city = d.city || ''
+      const state = d.principalSubdivision || ''
+      const pincode = d.postcode || ''
+      const label = formatLocationLabel({ area, city, state, pincode })
+      if (label) return label
     }
   } catch {
     // fallback below
@@ -151,12 +156,11 @@ export function IndiaLocationInput({
               .catch(() => null)
           )
         } else {
-          // 1) OpenStreetMap Nominatim India search (all streets, hospitals, villages, cities + postcodes)
+          // 1) Photon Komoot India search (all streets, hospitals, villages, cities + postcodes)
+          const searchQ = q.toLowerCase().includes('india') ? q : `${q}, India`
           requests.push(
             fetch(
-              `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=in&limit=8&q=${encodeURIComponent(
-                q
-              )}`,
+              `https://photon.komoot.io/api/?q=${encodeURIComponent(searchQ)}&limit=10`,
               { signal: controller.signal }
             )
               .then((r) => r.json())
@@ -189,27 +193,24 @@ export function IndiaLocationInput({
             })
           }
         } else {
-          const osmList = Array.isArray(responses[0]) ? responses[0] : []
+          const photonFeatures = Array.isArray(responses[0]?.features)
+            ? responses[0].features.filter(
+                (f) =>
+                  !f?.properties?.countrycode ||
+                  String(f.properties.countrycode).toUpperCase() === 'IN'
+              )
+            : []
           const postOffices = Array.isArray(responses[1]?.[0]?.PostOffice)
             ? responses[1][0].PostOffice
             : []
           const fallbackPin = postOffices[0]?.Pincode || ''
 
-          osmList.forEach((item) => {
-            const a = item.address || {}
-            const area =
-              item.name ||
-              a.neighbourhood ||
-              a.suburb ||
-              a.road ||
-              a.village ||
-              a.town ||
-              a.city ||
-              String(item.display_name || '').split(',')[0] ||
-              ''
-            const city = a.city || a.town || a.state_district || a.county || ''
-            const state = a.state || ''
-            const pincode = a.postcode || fallbackPin || ''
+          photonFeatures.forEach((f) => {
+            const p = f?.properties || {}
+            const area = p.name || p.street || p.district || p.locality || ''
+            const city = p.city || p.county || ''
+            const state = p.state || ''
+            const pincode = p.postcode || fallbackPin || ''
             if (area) {
               collected.push({ area, city, state, pincode })
             }
