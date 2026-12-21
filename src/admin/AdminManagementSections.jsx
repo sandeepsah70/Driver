@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { CityMap } from '../components/CityMap'
 import { checkAreaAllowed, formatINR, PERMISSION_KEYS } from './adminConfig'
+import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 
 function GoogleMapCirclePreview({ areaLabel, pincode, radiusKm, onRadiusChange }) {
   const query = [pincode, areaLabel, 'India'].filter(Boolean).join(', ') || 'Indore, India'
@@ -696,6 +697,24 @@ export function AdminConfigurationsSection({
               className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
             />
           </div>
+          <div className="md:col-span-2">
+            <label className="font-bold text-slate-600 block mb-1">
+              Google Maps &amp; Places API Key (Maps JavaScript API + Places API)
+            </label>
+            <input
+              value={draftSettings.mapFirebase.googleMapsApiKey || ''}
+              onChange={(e) => {
+                const v = e.target.value
+                updateDraft('mapFirebase', 'googleMapsApiKey', v)
+                saveGoogleMapsApiKey(v)
+              }}
+              placeholder="Paste AIza... key for live Google Places & Google Maps SDK (optional)"
+              className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-mono"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Key enter karte hi Customer App me Google Places Hospital Search aur Interactive Google Map API live active ho jayegi. Bina key ke built-in 31,000+ India Hospital Directory + Live Map chalta rahega.
+            </p>
+          </div>
         </div>
       )}
 
@@ -724,6 +743,7 @@ export function AdminConfigurationsSection({
         <button
           type="button"
           onClick={() => {
+            saveGoogleMapsApiKey(draftSettings?.mapFirebase?.googleMapsApiKey || '')
             onSaveConfig(
               { ...config, systemSettings: draftSettings },
               'System settings updated & synced to Supabase!'

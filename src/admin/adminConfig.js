@@ -107,6 +107,7 @@ export const DEFAULT_ADMIN_CONFIG = {
     mapFirebase: {
       mapProvider: 'Sai Seva Interactive Map',
       defaultLocation: 'Indore, India',
+      googleMapsApiKey: '',
       pushNotificationsEnabled: true,
     },
     mail: {

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, ExternalLink, MapPin, Minus, Navigation, Plus, Siren } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
+import { getGoogleMapsApiKey, loadGoogleMapsSdk } from '../utils/googleMapsLoader'
 
 const KNOWN_PLACE_COORDS = [
   { match: 'bombay hospital', lat: 22.7533, lng: 75.8937 },
@@ -132,6 +133,12 @@ export function GoogleLiveAmbulanceMap({
   homeMode = false,
 }) {
   const hasDrop = Boolean(String(drop || '').trim())
+  const dropShortName = String(drop || '').split(',')[0].trim()
+  const [mapMode, setMapMode] = useState('route') // 'route' | 'gmap'
+  const [sdkReady, setSdkReady] = useState(false)
+  const gMapDivRef = useRef(null)
+  const apiKey = getGoogleMapsApiKey()
+
   const [fromCoords, setFromCoords] = useState(() =>
     fromCoordsOverride
       ? { ...fromCoordsOverride, exact: true }
@@ -144,6 +151,62 @@ export function GoogleLiveAmbulanceMap({
   )
   const [loopProgress, setLoopProgress] = useState(0.08)
   const [patrolTick, setPatrolTick] = useState(0)
+
+  // Activate official Google Maps JS SDK when a Google Maps API key is configured
+  useEffect(() => {
+    if (!apiKey) {
+      setSdkReady(false)
+      return
+    }
+    let active = true
+    loadGoogleMapsSdk(apiKey).then((g) => {
+      if (!active || !g?.maps || !gMapDivRef.current) return
+      try {
+        const map = new g.maps.Map(gMapDivRef.current, {
+          center: { lat: fromCoords.lat, lng: fromCoords.lng },
+          zoom: 13,
+          disableDefaultUI: false,
+          gestureHandling: 'cooperative',
+        })
+        new g.maps.Marker({
+          position: { lat: fromCoords.lat, lng: fromCoords.lng },
+          map,
+          label: 'A',
+          title: pickup || 'Pickup (FROM)',
+        })
+        if (hasDrop) {
+          const dropMarker = new g.maps.Marker({
+            position: { lat: toCoords.lat, lng: toCoords.lng },
+            map,
+            label: 'B',
+            title: drop,
+          })
+          const info = new g.maps.InfoWindow({
+            content: `<div style="font-size:12px;font-weight:700;max-width:200px;">${String(drop).replace(/</g, '&lt;')}</div>`,
+          })
+          info.open(map, dropMarker)
+          const dirSvc = new g.maps.DirectionsService()
+          const dirRenderer = new g.maps.DirectionsRenderer({ map, suppressMarkers: true })
+          dirSvc.route(
+            {
+              origin: { lat: fromCoords.lat, lng: fromCoords.lng },
+              destination: { lat: toCoords.lat, lng: toCoords.lng },
+              travelMode: g.maps.TravelMode.DRIVING,
+            },
+            (res, status) => {
+              if (status === 'OK') dirRenderer.setDirections(res)
+            }
+          )
+        }
+        setSdkReady(true)
+      } catch {
+        setSdkReady(false)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [apiKey, fromCoords.lat, fromCoords.lng, toCoords.lat, toCoords.lng, pickup, drop, hasDrop])
 
   useEffect(() => {
     const patrolTimer = window.setInterval(() => {
@@ -327,118 +390,168 @@ export function GoogleLiveAmbulanceMap({
         </div>
       )}
 
-      <div className={`relative w-full ${heightClass} bg-[#E5E7EB] overflow-hidden pointer-events-none select-none`}>
-        {/* Real Google Map Road Tiles with OpenStreetMap fallback */}
-        <div className="absolute inset-0">
-          {mapBox.tiles.map((t) => (
-            <img
-              key={t.key}
-              src={t.src}
-              alt=""
-              draggable={false}
-              onError={(e) => {
-                if (!e.currentTarget.dataset.fb) {
-                  e.currentTarget.dataset.fb = '1'
-                  e.currentTarget.src = t.fallbackSrc
-                }
-              }}
-              className="absolute max-w-none block"
-              style={{
-                left: `${(t.xPx / mapBox.W) * 100}%`,
-                top: `${(t.yPx / mapBox.H) * 100}%`,
-                width: `${(256 / mapBox.W) * 100}%`,
-                height: `${(256 / mapBox.H) * 100}%`,
-              }}
-            />
-          ))}
-        </div>
-
-        {/* Route Path + A/B Markers + Hospital Badges */}
-        <svg viewBox={`0 0 ${mapBox.W} ${mapBox.H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
-          {/* Nearby Hospital H Badges around pickup area */}
-          <g transform={`translate(${Math.max(24, mapBox.fromPx.x - 95)}, ${Math.max(36, mapBox.fromPx.y - 30)})`}>
-            <circle r="10" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.8" />
-            <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FFFFFF">
-              H
-            </text>
-          </g>
-          <g transform={`translate(${Math.min(mapBox.W - 24, mapBox.fromPx.x + 110)}, ${Math.max(40, mapBox.fromPx.y - 45)})`}>
-            <circle r="9" fill="#EF4444" stroke="#FFFFFF" strokeWidth="1.8" />
-            <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
-              H
-            </text>
-          </g>
-
-          {(!homeMode || hasDrop) && (
-            <>
-              {/* Route Halo + Blue Path */}
-              <path
-                d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
-                fill="none"
-                stroke="#1E40AF"
-                strokeWidth="8"
-                strokeLinecap="round"
-                strokeOpacity="0.28"
-              />
-              <path
-                d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
-                fill="none"
-                stroke="#2563EB"
-                strokeWidth="4.5"
-                strokeDasharray="8 6"
-                strokeLinecap="round"
-              />
-            </>
-          )}
-
-          {/* FROM Green Marker */}
-          <g transform={`translate(${mapBox.fromPx.x}, ${mapBox.fromPx.y})`}>
-            <circle r="13" fill="#16A34A" fillOpacity="0.22" />
-            <circle r="9" fill="#16A34A" stroke="#FFFFFF" strokeWidth="2.5" />
-            <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
-              A
-            </text>
-          </g>
-
-          {/* TO Red Pin (only when destination is entered or in route view) */}
-          {(!homeMode || hasDrop) && (
-            <g transform={`translate(${mapBox.toPx.x}, ${mapBox.toPx.y})`}>
-              <path
-                d="M0 -22 C-8 -22 -13 -16 -13 -9 C-13 -2 0 9 0 9 C0 9 13 -2 13 -9 C13 -16 8 -22 0 -22 Z"
-                fill="#DC2626"
-                stroke="#FFFFFF"
-                strokeWidth="2"
-              />
-              <text y="-7" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
-                B
-              </text>
-            </g>
-          )}
-        </svg>
-
-        {/* 7 Always-On Nearby Ambulances patrolling around Customer FROM Location */}
-        {nearbyFromAmbulances.map((amb) => (
-          <div
-            key={amb.id}
-            data-nearby-ambulance={amb.id}
-            className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-200"
-            style={{
-              left: `${(amb.x / mapBox.W) * 100}%`,
-              top: `${(amb.y / mapBox.H) * 100}%`,
-            }}
-          >
-            <div className="relative bg-white/95 rounded-lg px-1 py-0.5 shadow-md border border-emerald-500/80 flex items-center justify-center">
-              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-green-500 border border-white" />
-              <div style={{ transform: amb.facingLeft ? 'scaleX(-1)' : 'none' }}>
-                <AmbulanceIllustration className="w-7 h-4" />
-              </div>
+      <div className={`relative w-full ${heightClass} bg-[#E5E7EB] overflow-hidden select-none`}>
+        {sdkReady ? (
+          <div ref={gMapDivRef} className="w-full h-full" />
+        ) : mapMode === 'gmap' ? (
+          <iframe
+            title="Live Google Map"
+            src={
+              hasDrop && String(pickup || '').trim()
+                ? `https://maps.google.com/maps?saddr=${encodeURIComponent(
+                    String(pickup).trim()
+                  )}&daddr=${encodeURIComponent(String(drop).trim())}&output=embed`
+                : `https://maps.google.com/maps?q=${encodeURIComponent(
+                    String(drop || pickup || 'Bhubaneswar, India').trim()
+                  )}&output=embed`
+            }
+            className="w-full h-full border-0 block"
+            referrerPolicy="no-referrer-when-downgrade"
+          />
+        ) : (
+          <div className="absolute inset-0 pointer-events-none">
+            {/* Real Google Map Road Tiles with OpenStreetMap fallback */}
+            <div className="absolute inset-0">
+              {mapBox.tiles.map((t) => (
+                <img
+                  key={t.key}
+                  src={t.src}
+                  alt=""
+                  draggable={false}
+                  onError={(e) => {
+                    if (!e.currentTarget.dataset.fb) {
+                      e.currentTarget.dataset.fb = '1'
+                      e.currentTarget.src = t.fallbackSrc
+                    }
+                  }}
+                  className="absolute max-w-none block"
+                  style={{
+                    left: `${(t.xPx / mapBox.W) * 100}%`,
+                    top: `${(t.yPx / mapBox.H) * 100}%`,
+                    width: `${(256 / mapBox.W) * 100}%`,
+                    height: `${(256 / mapBox.H) * 100}%`,
+                  }}
+                />
+              ))}
             </div>
-          </div>
-        ))}
 
-        {/* Top-Left Live Fleet Count Near FROM */}
+            {/* Route Path + A/B Markers + Hospital Badges */}
+            <svg viewBox={`0 0 ${mapBox.W} ${mapBox.H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+              {/* Nearby Hospital H Badges around pickup area */}
+              <g transform={`translate(${Math.max(24, mapBox.fromPx.x - 95)}, ${Math.max(36, mapBox.fromPx.y - 30)})`}>
+                <circle r="10" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.8" />
+                <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FFFFFF">
+                  H
+                </text>
+              </g>
+              <g transform={`translate(${Math.min(mapBox.W - 24, mapBox.fromPx.x + 110)}, ${Math.max(40, mapBox.fromPx.y - 45)})`}>
+                <circle r="9" fill="#EF4444" stroke="#FFFFFF" strokeWidth="1.8" />
+                <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+                  H
+                </text>
+              </g>
+
+              {(!homeMode || hasDrop) && (
+                <>
+                  <path
+                    d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+                    fill="none"
+                    stroke="#1E40AF"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    strokeOpacity="0.28"
+                  />
+                  <path
+                    d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+                    fill="none"
+                    stroke="#2563EB"
+                    strokeWidth="4.5"
+                    strokeDasharray="8 6"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+
+              {/* FROM Green Marker */}
+              <g transform={`translate(${mapBox.fromPx.x}, ${mapBox.fromPx.y})`}>
+                <circle r="13" fill="#16A34A" fillOpacity="0.22" />
+                <circle r="9" fill="#16A34A" stroke="#FFFFFF" strokeWidth="2.5" />
+                <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+                  A
+                </text>
+              </g>
+
+              {/* TO Red Pin */}
+              {(!homeMode || hasDrop) && (
+                <g transform={`translate(${mapBox.toPx.x}, ${mapBox.toPx.y})`}>
+                  <path
+                    d="M0 -22 C-8 -22 -13 -16 -13 -9 C-13 -2 0 9 0 9 C0 9 13 -2 13 -9 C13 -16 8 -22 0 -22 Z"
+                    fill="#DC2626"
+                    stroke="#FFFFFF"
+                    strokeWidth="2"
+                  />
+                  <text y="-7" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+                    B
+                  </text>
+                </g>
+              )}
+            </svg>
+
+            {/* Searched Hospital Name Callout near Pin B */}
+            {(!homeMode || hasDrop) && dropShortName && (
+              <div
+                className="absolute -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-md bg-white/95 border border-red-300 shadow text-[9px] font-extrabold text-red-700 max-w-[140px] truncate"
+                style={{
+                  left: `${Math.max(18, Math.min(82, (mapBox.toPx.x / mapBox.W) * 100))}%`,
+                  top: `${Math.max(16, (mapBox.toPx.y / mapBox.H) * 100 - 9)}%`,
+                }}
+              >
+                {dropShortName}
+              </div>
+            )}
+
+            {/* 7 Always-On Nearby Ambulances patrolling around Customer FROM Location */}
+            {nearbyFromAmbulances.map((amb) => (
+              <div
+                key={amb.id}
+                data-nearby-ambulance={amb.id}
+                className="absolute -translate-x-1/2 -translate-y-1/2 transition-all duration-200"
+                style={{
+                  left: `${(amb.x / mapBox.W) * 100}%`,
+                  top: `${(amb.y / mapBox.H) * 100}%`,
+                }}
+              >
+                <div className="relative bg-white/95 rounded-lg px-1 py-0.5 shadow-md border border-emerald-500/80 flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-green-500 border border-white" />
+                  <div style={{ transform: amb.facingLeft ? 'scaleX(-1)' : 'none' }}>
+                    <AmbulanceIllustration className="w-7 h-4" />
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO */}
+            {(!homeMode || hasDrop) && (
+              <div
+                className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-100"
+                style={{
+                  left: `${(ambX / mapBox.W) * 100}%`,
+                  top: `${(ambY / mapBox.H) * 100}%`,
+                }}
+              >
+                <div className="relative bg-white/95 rounded-xl px-1.5 py-0.5 shadow-lg border-2 border-emerald-600 flex items-center justify-center">
+                  <div style={{ transform: facingLeft ? 'scaleX(-1)' : 'none' }}>
+                    <AmbulanceIllustration className="w-11 h-7" sirenOn />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Top-Left Live Fleet Count Near FROM + Top-Right Google Map Live Toggle */}
         <div
-          className={`absolute left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 ${
+          className={`pointer-events-none absolute left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 ${
             homeMode ? 'top-3' : 'top-2'
           }`}
         >
@@ -446,29 +559,28 @@ export function GoogleLiveAmbulanceMap({
           <span>7 Ambulances Near FROM</span>
         </div>
 
-        {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO (shown when route exists) */}
-        {(!homeMode || hasDrop) && (
-          <div
-            className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-100"
-            style={{
-              left: `${(ambX / mapBox.W) * 100}%`,
-              top: `${(ambY / mapBox.H) * 100}%`,
-            }}
+        {!sdkReady && (
+          <button
+            type="button"
+            onClick={() => setMapMode((m) => (m === 'route' ? 'gmap' : 'route'))}
+            className={`pointer-events-auto absolute right-2 z-20 px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-md border cursor-pointer transition ${
+              homeMode ? 'top-3' : 'top-2'
+            } ${
+              mapMode === 'gmap'
+                ? 'bg-slate-900 text-lime-300 border-slate-700'
+                : 'bg-white/95 hover:bg-white text-blue-700 border-blue-200'
+            }`}
           >
-            <div className="relative bg-white/95 rounded-xl px-1.5 py-0.5 shadow-lg border-2 border-emerald-600 flex items-center justify-center">
-              <div style={{ transform: facingLeft ? 'scaleX(-1)' : 'none' }}>
-                <AmbulanceIllustration className="w-11 h-7" sirenOn />
-              </div>
-            </div>
-          </div>
+            {mapMode === 'gmap' ? 'Route View' : 'Google Map Live'}
+          </button>
         )}
 
-        {/* Home Mode: Floating WhatsApp Support Button + Optional Route Pill */}
+        {/* Bottom Status Pills & WhatsApp Support */}
         {homeMode ? (
           <>
-            {hasDrop && (
-              <div className="absolute bottom-3 left-2.5 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[10px] font-extrabold shadow border border-slate-200">
-                {roadKm} km • {etaMin} min
+            {hasDrop && mapMode === 'route' && (
+              <div className="pointer-events-none absolute bottom-3 left-2.5 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[10px] font-extrabold shadow border border-slate-200 max-w-[75%] truncate">
+                {roadKm} km • {etaMin} min • {dropShortName}
               </div>
             )}
             <a
@@ -484,12 +596,12 @@ export function GoogleLiveAmbulanceMap({
             </a>
           </>
         ) : (
-          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
+          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
             <span className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 shadow border border-slate-200 truncate max-w-[48%]">
-              A: {String(pickup || 'Pickup').slice(0, 22)}
+              A: {String(pickup || 'Pickup').slice(0, 26)}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-white/95 text-red-700 shadow border border-slate-200 truncate max-w-[48%]">
-              B: {String(drop || 'Hospital').slice(0, 22)}
+              B: {String(drop || 'Hospital').slice(0, 26)}
             </span>
           </div>
         )}

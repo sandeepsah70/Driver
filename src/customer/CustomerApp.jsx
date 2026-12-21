@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
+import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import {
   CustomerAccountScreen,
   CustomerBookingsScreen,
@@ -95,7 +96,11 @@ export default function CustomerApp() {
             typeof cfgRes.data.value === 'string'
               ? JSON.parse(cfgRes.data.value)
               : cfgRes.data.value
-          setAdminConfig(mergeAdminConfig(parsed))
+          const mergedCfg = mergeAdminConfig(parsed)
+          setAdminConfig(mergedCfg)
+          if (mergedCfg?.systemSettings?.mapFirebase?.googleMapsApiKey !== undefined) {
+            saveGoogleMapsApiKey(mergedCfg.systemSettings.mapFirebase.googleMapsApiKey)
+          }
         } catch {
           // ignore
         }

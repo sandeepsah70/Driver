@@ -4,6 +4,11 @@ import { INDIA_HOSPITALS_DIRECTORY } from '../data/indiaHospitals'
 import { BHUBANESWAR_HOSPITALS, BHUBANESWAR_PLACES } from '../data/bhubaneswarDirectory'
 import { GJAY_ODISHA_HOSPITALS } from '../data/gjayOdishaHospitals'
 import nhpHospitalsUrl from '../data/nhpHospitals.json?url'
+import {
+  getGoogleMapsApiKey,
+  resolveGooglePlaceCoords,
+  searchGooglePlacesIndia,
+} from '../utils/googleMapsLoader'
 
 let nhpCache = null
 let nhpFetchPromise = null
@@ -344,7 +349,10 @@ export function IndiaLocationInput({
           q
         )}&countryCode=IND&outFields=PlaceName,Place_addr,City,Region&maxLocations=8&f=json`
 
-        const [arcDirect, arcCity, osmRes, arcGeneral] = await Promise.all([
+        const gKey = getGoogleMapsApiKey()
+
+        const [googleRes, arcDirect, arcCity, osmRes, arcGeneral] = await Promise.all([
+          gKey ? searchGooglePlacesIndia(q, gKey).catch(() => []) : Promise.resolve([]),
           fetch(hospDirectUrl, { signal: controller.signal })
             .then((r) => r.json())
             .catch(() => null),
@@ -362,6 +370,9 @@ export function IndiaLocationInput({
         ])
 
         const collected = []
+        if (Array.isArray(googleRes)) {
+          googleRes.forEach((g) => collected.push(g))
+        }
         ;(arcDirect?.candidates || []).forEach((c) => {
           const m = mapArcGisCandidate(c, true)
           if (m) collected.push(m)
@@ -489,7 +500,15 @@ export function IndiaLocationInput({
               type="button"
               onClick={() => {
                 onChange(formatLocationLabel(item))
-                if (onSelectMeta) onSelectMeta(item)
+                if (onSelectMeta) {
+                  if (item.placeId && !Number.isFinite(item.lat)) {
+                    resolveGooglePlaceCoords(item.placeId).then((coords) => {
+                      onSelectMeta(coords ? { ...item, ...coords } : item)
+                    })
+                  } else {
+                    onSelectMeta(item)
+                  }
+                }
                 setOpen(false)
               }}
               className="w-full px-3.5 py-2.5 text-left hover:bg-emerald-50/70 flex items-start gap-2 cursor-pointer"
