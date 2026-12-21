@@ -7,7 +7,6 @@ import {
   BedDouble,
   Building2,
   CheckCircle2,
-  ChevronRight,
   Clock,
   Crosshair,
   FileUp,
@@ -25,7 +24,6 @@ import {
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
-  AMBULANCE_CATALOG,
   HELPLINE_NUMBER,
   HOSPITALS_LIST,
   POPULAR_AMBULANCES,
@@ -200,11 +198,7 @@ export function CustomerHomeScreen({
   onCallHelpline,
   onDetectGps,
   onUpdateLocations,
-  onNavigate,
 }) {
-  const [olaMode, setOlaMode] = useState('CITY') // 'CITY' | 'OUTSTATION' | 'RENTALS'
-  const [rideWhen, setRideWhen] = useState('Now')
-
   const categories = [
     { id: 'BLS', label: 'BLS', sub: 'Micro/Mini' },
     { id: 'ICU', label: 'ICU', sub: 'Force/Vent' },
@@ -212,19 +206,6 @@ export function CustomerHomeScreen({
     { id: 'Outstation', label: 'Outstation', sub: 'Inter-City' },
     { id: 'Rental', label: 'Rental', sub: 'Hourly' },
   ]
-
-  const olaRides =
-    olaMode === 'OUTSTATION'
-      ? (AMBULANCE_CATALOG.Outstation || []).map((v) => ({ ...v, cat: 'Outstation' }))
-      : olaMode === 'RENTALS'
-      ? (AMBULANCE_CATALOG.Rental || []).map((v) => ({ ...v, cat: 'Rental' }))
-      : [
-          ...AMBULANCE_CATALOG.BLS.slice(0, 2).map((v) => ({ ...v, cat: 'BLS' })),
-          ...AMBULANCE_CATALOG.ICU.slice(0, 1).map((v) => ({ ...v, cat: 'ICU' })),
-          ...AMBULANCE_CATALOG['Dead Body']
-            .filter((v) => v.id === 'db_swargarath' || v.id === 'db_big_ambulance')
-            .map((v) => ({ ...v, cat: 'Dead Body' })),
-        ]
 
   return (
     <div className="space-y-3 w-full max-w-full min-w-0">
@@ -274,30 +255,8 @@ export function CustomerHomeScreen({
         </div>
       </div>
 
-      {/* Ola / Uber Style In-App FROM / TO / WHEN Booking Card (Zero External Redirects) */}
+      {/* Ola / Uber Style In-App FROM & TO Card (Zero External Redirects) */}
       <div className="w-full min-w-0 bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-2.5">
-        {/* Ola Top Mode Tabs: CITY AMBULANCE | OUTSTATION | RENTALS */}
-        <div className="grid grid-cols-3 gap-1 text-center pb-1">
-          {[
-            { id: 'CITY', label: 'CITY RIDE' },
-            { id: 'OUTSTATION', label: 'OUTSTATION' },
-            { id: 'RENTALS', label: 'RENTALS' },
-          ].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setOlaMode(m.id)}
-              className={`py-2 px-1 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide transition cursor-pointer ${
-                olaMode === m.id
-                  ? 'bg-[#D9F91B] text-slate-950 shadow-2xs'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
         {/* FROM Field (In-App Autocomplete + GPS) */}
         <div className="flex items-center gap-2 bg-slate-100/90 rounded-xl px-3 py-2.5 border border-slate-200/80 focus-within:border-green-600 focus-within:bg-white min-w-0">
           <span className="text-[10px] font-extrabold text-slate-400 uppercase w-9 shrink-0">
@@ -329,7 +288,7 @@ export function CustomerHomeScreen({
             <IndiaLocationInput
               value={state.dropAddress}
               onChange={(val) => onUpdateLocations({ dropAddress: val })}
-              placeholder="Enter drop or hospital for estimate"
+              placeholder="Enter drop or hospital location"
             />
           </div>
           <button
@@ -347,88 +306,7 @@ export function CustomerHomeScreen({
             <ArrowUpDown className="w-3.5 h-3.5" />
           </button>
         </div>
-
-        {/* WHEN Field */}
-        <div className="flex items-center gap-2 bg-slate-100/90 rounded-xl px-3 py-2 border border-slate-200/80 min-w-0">
-          <span className="text-[10px] font-extrabold text-slate-400 uppercase w-9 shrink-0">
-            WHEN
-          </span>
-          <select
-            value={rideWhen}
-            onChange={(e) => setRideWhen(e.target.value)}
-            className="flex-1 bg-transparent text-xs sm:text-sm font-bold text-slate-900 outline-none cursor-pointer"
-          >
-            <option value="Now">Now (Immediate Dispatch)</option>
-            <option value="30min">Schedule in 30 mins</option>
-            <option value="Custom">Schedule for Later Today</option>
-          </select>
-        </div>
-
-        {/* AVAILABLE RIDES List (Ola Style inside website) */}
-        <div className="pt-1.5">
-          <div className="flex items-center justify-between px-1 pb-1.5">
-            <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider">
-              AVAILABLE RIDES ({olaRides.length})
-            </span>
-            <span className="text-[10px] font-bold text-green-700">
-              {state.pickupAddress ? 'Tap to select & book' : 'Enter pickup'}
-            </span>
-          </div>
-
-          <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
-            {olaRides.map((veh) => (
-              <button
-                key={veh.id}
-                type="button"
-                onClick={() => onSelectPopularAmbulance(veh.cat, veh.id)}
-                className="w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-emerald-50/50 transition cursor-pointer bg-white"
-              >
-                <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="flex flex-col items-center shrink-0 w-12">
-                    <AmbulanceIllustration className="w-11 h-7" />
-                    <span className="text-[10px] font-bold text-slate-500 mt-0.5">
-                      {veh.etaMin} min
-                    </span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                      {veh.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">{veh.desc}</div>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-xs sm:text-sm font-extrabold text-slate-900">
-                    ₹{veh.price.toLocaleString('en-IN')}
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
-
-      {/* Active Tracking Shortcut */}
-      {state.activeBooking && (
-        <div className="bg-slate-900 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md">
-          <div>
-            <div className="text-[11px] font-bold text-lime-300 uppercase">
-              Active Ambulance • OTP: {state.activeBooking.otp}
-            </div>
-            <div className="text-sm font-bold truncate max-w-[210px]">
-              {state.activeBooking.vehicleName} → {state.activeBooking.drop}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('tracking')}
-            className="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-xs font-bold shrink-0 cursor-pointer"
-          >
-            Live Track
-          </button>
-        </div>
-      )}
 
       {/* 5 Category Tiles: BLS | ICU | Dead Body | Outstation | Rental */}
       <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
