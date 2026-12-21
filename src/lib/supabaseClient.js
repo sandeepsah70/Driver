@@ -540,7 +540,13 @@ export async function fetchPendingCustomerOrders() {
   const byId = new Map()
   local.forEach((r) => byId.set(r.id, r))
   remote.forEach((r) => byId.set(r.id, r))
-  return Array.from(byId.values()).map((r) => ({
+  return Array.from(byId.values())
+    .sort((a, b) => {
+      const ta = new Date(a.updated_at || a.created_at || 0).getTime()
+      const tb = new Date(b.updated_at || b.created_at || 0).getTime()
+      return tb - ta
+    })
+    .map((r) => ({
     id: r.id,
     bookingId: r.id,
     isLiveCustomerOrder: true,

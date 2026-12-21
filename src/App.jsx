@@ -185,12 +185,12 @@ export function App() {
           }
           existingMap.set(o.id, o)
         })
-        // Put live customer orders at the top
+        // Put live customer orders at the top (newest-first from fetchPendingCustomerOrders)
         const merged = [
           ...filtered,
           ...prev.availableInquiries.filter((i) => !i.isLiveCustomerOrder && !filtered.some((f) => f.id === i.id)),
         ]
-        if (hasBrandNew && prev.isOnline && !prev.activeTrip && orderSoundEnabled) {
+        if (hasBrandNew && prev.isOnline && orderSoundEnabled) {
           const ok = startOrderRingtone()
           setDriverAudioBlocked(!ok)
         }

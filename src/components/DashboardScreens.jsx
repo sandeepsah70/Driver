@@ -63,6 +63,7 @@ export function HomeScreen({
     state.isOnline && state.availableInquiries.length > 0
       ? state.availableInquiries[0]
       : null
+  const waitingLiveOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
 
   return (
     <div className="space-y-4">
@@ -164,9 +165,42 @@ export function HomeScreen({
         </div>
       )}
 
+      {/* If Driver is OFF DUTY while live Customer Bookings are waiting */}
+      {!state.isOnline && waitingLiveOrdersCount > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-extrabold text-amber-900">
+              {waitingLiveOrdersCount} Live Customer Booking{waitingLiveOrdersCount > 1 ? 's' : ''} Waiting!
+            </div>
+            <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+              You are currently OFF DUTY — Go Online to receive Pickup &amp; Drop details with sound
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleOnline}
+            className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Go ON DUTY
+          </button>
+        </div>
+      )}
+
       {/* Incoming New Inquiry Card with OTP + Outstation Badge */}
-      {topInquiry && !state.activeTrip && (
+      {topInquiry && (
         <div className="bg-white rounded-2xl border-2 border-green-500 shadow-md p-4 space-y-3 relative overflow-hidden">
+          {state.activeTrip && (
+            <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 flex items-center justify-between gap-2">
+              <span>Active trip in progress — finish it on Navigation tab before accepting next order</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('navigation')}
+                className="underline shrink-0 cursor-pointer"
+              >
+                Open Trip
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold flex items-center gap-1">
