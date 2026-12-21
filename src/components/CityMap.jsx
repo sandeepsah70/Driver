@@ -497,13 +497,18 @@ export function GoogleLiveAmbulanceMap({
               )}
             </svg>
 
-            {/* Searched Hospital Name Callout near Pin B */}
+            {/* Searched Hospital Name Callout near Pin B (below Pin B if near top buttons) */}
             {(!homeMode || hasDrop) && dropShortName && (
               <div
-                className="absolute -translate-x-1/2 -translate-y-full px-2 py-0.5 rounded-md bg-white/95 border border-red-300 shadow text-[9px] font-extrabold text-red-700 max-w-[140px] truncate"
+                className={`absolute -translate-x-1/2 px-2 py-0.5 rounded-md bg-white/95 border border-red-300 shadow text-[9px] font-extrabold text-red-700 max-w-[130px] truncate ${
+                  (mapBox.toPx.y / mapBox.H) * 100 < 42 ? 'translate-y-2' : '-translate-y-full'
+                }`}
                 style={{
-                  left: `${Math.max(18, Math.min(82, (mapBox.toPx.x / mapBox.W) * 100))}%`,
-                  top: `${Math.max(16, (mapBox.toPx.y / mapBox.H) * 100 - 9)}%`,
+                  left: `${Math.max(20, Math.min(78, (mapBox.toPx.x / mapBox.W) * 100))}%`,
+                  top:
+                    (mapBox.toPx.y / mapBox.H) * 100 < 42
+                      ? `${Math.min(72, (mapBox.toPx.y / mapBox.H) * 100 + 2)}%`
+                      : `${Math.max(18, (mapBox.toPx.y / mapBox.H) * 100 - 9)}%`,
                 }}
               >
                 {dropShortName}
