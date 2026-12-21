@@ -1,17 +1,12 @@
 import { HOSPITALS_LIST, REHAB_CENTERS_LIST } from '../customer/customerData'
-import { supabase } from '../lib/supabaseClient'
+import { maskToVirtualPhone, supabase } from '../lib/supabaseClient'
 
 export const HOSPITAL_ACCOUNTS_LOCAL_KEY = 'sai_seva_hospital_accounts_v1'
 export const HOSPITAL_REQUESTS_LOCAL_KEY = 'sai_seva_hospital_bed_requests_v1'
 export const HOSPITAL_SESSION_KEY = 'sai_seva_hospital_session_id'
 export const HOSPITAL_ACCEPT_TIMEOUT_SEC = 30
 
-export function maskPhoneToVirtual(phone) {
-  const digits = String(phone || '9876543210').replace(/\D/g, '')
-  const last4 = digits.slice(-4) || '3210'
-  const first2 = digits.slice(-10, -8) || '98'
-  return `+91 ${first2}XX-XX-${last4}`
-}
+export const maskPhoneToVirtual = maskToVirtualPhone
 
 function buildSeedHospitals() {
   const hospitals = HOSPITALS_LIST.filter((h) => h.id !== 'hosp-all').map((h, i) => ({
@@ -241,6 +236,15 @@ export async function dispatchHospitalBedRequest({
   const existing = await fetchHospitalRequests()
   const updated = [newRequest, ...existing.filter((r) => r.id !== newRequest.id)]
   await saveHospitalRequests(updated)
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('sai_seva_orders_channel')
+      ch.postMessage({ type: 'HOSPITAL_REQ', id: newRequest.id })
+      ch.close()
+    }
+  } catch {
+    // ignore
+  }
 
   // Mirror live target hospital & virtual number into customer_bookings
   try {
@@ -405,3 +409,7 @@ export function stopHospitalRingtone() {
     ringtoneTimer = null
   }
 }
+
+export const startOrderRingtone = startHospitalRingtone
+export const stopOrderRingtone = stopHospitalRingtone
+export const unlockOrderAudio = unlockHospitalAudio

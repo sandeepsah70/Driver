@@ -31,11 +31,14 @@ import {
   SOS_NUMBER,
 } from './customerData'
 import {
+  fetchLiveBookingById,
   getCustomerId,
+  maskToVirtualPhone,
   supabase,
   syncCustomerBooking,
   syncCustomerProfile,
   syncWalletTransaction,
+  updateBookingDispatchState,
 } from '../lib/supabaseClient'
 import {
   computeAutoForwardedRequests,
@@ -131,6 +134,105 @@ export default function CustomerApp() {
       syncCustomerProfile(state)
     }
   }, [state])
+
+  // Sync live driver acceptance / stage transitions back to Customer Tracking screen
+  useEffect(() => {
+    const activeId = state.activeBooking?.id
+    if (!activeId) return
+
+    const syncActive = async () => {
+      const row = await fetchLiveBookingById(activeId)
+      if (!row) return
+      const mappedStage =
+        row.stage === 'completed' || row.status === 'Completed'
+          ? 'completed'
+          : row.stage === 'in_trip' || row.status === 'On Trip'
+          ? 'in_trip'
+          : row.stage === 'arrived'
+          ? 'arrived'
+          : row.stage === 'on_way' || row.status === 'Driver Assigned'
+          ? 'on_way'
+          : null
+
+      setState((prev) => {
+        if (!prev.activeBooking || prev.activeBooking.id !== activeId) return prev
+        if (mappedStage === 'completed') {
+          const finished = {
+            ...prev.activeBooking,
+            driverName: row.driver_name || prev.activeBooking.driverName,
+            driverPhone: maskToVirtualPhone(row.driver_phone || HELPLINE_NUMBER),
+            vehicleNumber: row.vehicle_number || prev.activeBooking.vehicleNumber,
+            fare: Number(row.fare || prev.activeBooking.fare),
+            paymentMode: 'Paid via UPI',
+            status: 'Completed',
+            ratingGiven: null,
+          }
+          return {
+            ...prev,
+            activeBooking: null,
+            lastCompletedBooking: finished,
+            bookings: [finished, ...prev.bookings.filter((b) => b.id !== finished.id)],
+          }
+        }
+        const nextDriverName =
+          row.driver_name && row.driver_id !== 'PENDING'
+            ? row.driver_name
+            : prev.activeBooking.driverName
+        const nextVehicleNo =
+          row.vehicle_number && row.driver_id !== 'PENDING'
+            ? row.vehicle_number
+            : prev.activeBooking.vehicleNumber
+        const nextStage = mappedStage || prev.activeBooking.stage
+        const nextPhone = maskToVirtualPhone(row.driver_phone || HELPLINE_NUMBER)
+
+        if (
+          nextStage === prev.activeBooking.stage &&
+          nextDriverName === prev.activeBooking.driverName &&
+          nextVehicleNo === prev.activeBooking.vehicleNumber &&
+          nextPhone === prev.activeBooking.driverPhone
+        ) {
+          return prev
+        }
+        return {
+          ...prev,
+          activeBooking: {
+            ...prev.activeBooking,
+            stage: nextStage,
+            driverName: nextDriverName,
+            vehicleNumber: nextVehicleNo,
+            driverPhone: nextPhone,
+          },
+        }
+      })
+    }
+
+    syncActive()
+    const timer = window.setInterval(syncActive, 2500)
+    const channel = supabase
+      .channel(`cust-track-${activeId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'customer_bookings', filter: `id=eq.${activeId}` },
+        () => syncActive()
+      )
+      .subscribe()
+
+    let bc = null
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('sai_seva_orders_channel')
+        bc.onmessage = () => syncActive()
+      }
+    } catch {
+      // ignore
+    }
+
+    return () => {
+      window.clearInterval(timer)
+      supabase.removeChannel(channel)
+      if (bc) bc.close()
+    }
+  }, [state.activeBooking?.id])
 
   // Request browser GPS location permission automatically when app opens
   useEffect(() => {
@@ -267,8 +369,9 @@ export default function CustomerApp() {
     }
     const otp = String(Math.floor(1000 + Math.random() * 9000))
     const cat = state.selectedCategory || 'BLS'
+    const bookingId = `AMB-${Math.floor(1000 + Math.random() * 9000)}`
     const booking = {
-      id: `AMB-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: bookingId,
       kind: 'Ambulance',
       category: cat,
       dateLabel: 'Today, Just now',
@@ -289,10 +392,10 @@ export default function CustomerApp() {
       fare: totalFare,
       otp,
       stage: 'searching',
-      driverName: 'Rohit Kumar',
+      driverName: 'Matching Nearest Ambulance...',
       driverRating: 4.8,
-      driverPhone: `+91 ${HELPLINE_NUMBER}`,
-      vehicleNumber: 'MP09AB1234',
+      driverPhone: maskToVirtualPhone(HELPLINE_NUMBER),
+      vehicleNumber: 'Assigning...',
     }
     setState((p) => ({
       ...p,
@@ -300,8 +403,35 @@ export default function CustomerApp() {
       lastCompletedBooking: null,
       activeTab: 'tracking',
     }))
-    syncCustomerBooking(state.user, booking)
-    showToast(`Booking confirmed! Share OTP ${otp} with driver.`, 'success')
+    syncCustomerBooking(state.user, booking).then(() => {
+      // Notify matching/nearest Hospital Desk at /customer/admin/hosptial/ too
+      const dropLower = String(state.dropAddress || '').toLowerCase()
+      const matchedHospital =
+        hospitals.find(
+          (h) =>
+            h.name &&
+            (dropLower.includes(h.name.toLowerCase().split(' ')[0]) ||
+              dropLower.includes((h.area || '').toLowerCase().split(',')[0]))
+        ) || hospitals[0]
+      if (matchedHospital) {
+        dispatchHospitalBedRequest({
+          booking: {
+            ...booking,
+            kind: 'Ambulance Order',
+            bedType: `${cat} Emergency Arrival (${vehicle.shortName || vehicle.name})`,
+            patientName: state.user.name,
+            disease: `${cat} • Drop: ${state.dropAddress}`,
+            paymentScheme: 'Cash / UPI',
+          },
+          selectedHospital: matchedHospital,
+          customerUser: { ...state.user, location: state.pickupAddress },
+          allHospitals: hospitals,
+        }).then((newReq) => {
+          setHospitalRequests((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)])
+        })
+      }
+    })
+    showToast(`Order sent to Driver & Hospital Desk! OTP: ${otp}`, 'success')
   }
 
   const handleConfirmBed = ({
@@ -628,6 +758,7 @@ export default function CustomerApp() {
                   bookings: [cancelled, ...p.bookings],
                   activeTab: 'bookings',
                 }))
+                updateBookingDispatchState(booking.id, { status: 'Cancelled', stage: 'cancelled' })
                 syncCustomerBooking(state.user, cancelled)
                 showToast('Booking cancelled', 'info')
               }}
@@ -679,6 +810,17 @@ export default function CustomerApp() {
               onUpdateEmergencyContact={(num) => {
                 setState((p) => ({ ...p, user: { ...p.user, emergencyContact: num } }))
                 showToast('Emergency contact saved!', 'success')
+              }}
+              onUpdateProfile={(profileForm) => {
+                setState((p) => ({
+                  ...p,
+                  user: { ...p.user, ...profileForm },
+                }))
+                showToast('Profile updated!', 'success')
+              }}
+              onSelectSavedPlace={(addr) => {
+                setState((p) => ({ ...p, dropAddress: addr, activeTab: 'home' }))
+                showToast(`Drop set to ${addr}`, 'success')
               }}
               onNavigate={navigate}
               onCallSupport={() =>
@@ -769,14 +911,25 @@ export default function CustomerApp() {
             </div>
             <div>
               <div className="text-xs font-semibold text-lime-300 uppercase tracking-wider">
-                Connecting Call
+                {String(activeCall.number || '').includes('XX')
+                  ? 'Virtual Masked Bridge Call'
+                  : 'Connecting Call'}
               </div>
               <div className="font-display text-xl font-bold mt-1">{activeCall.name}</div>
-              <div className="text-base font-extrabold text-white mt-0.5">{activeCall.number}</div>
+              <div className="text-base font-extrabold text-white mt-0.5 font-mono">
+                {activeCall.number}
+              </div>
+              {String(activeCall.number || '').includes('XX') && (
+                <div className="text-[10px] text-slate-300 mt-1">
+                  Personal phone numbers hidden • Connecting via Helpline Bridge
+                </div>
+              )}
             </div>
             <div className="flex gap-2">
               <a
-                href={`tel:${activeCall.number}`}
+                href={`tel:${
+                  String(activeCall.number || '').includes('XX') ? HELPLINE_NUMBER : activeCall.number
+                }`}
                 className="flex-1 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white font-bold text-sm flex items-center justify-center gap-1.5"
               >
                 <Phone className="w-4 h-4" />

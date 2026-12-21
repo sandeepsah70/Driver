@@ -23,6 +23,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { SaiSevaLogo } from '../components/BrandAssets'
+import { maskPersonName } from '../lib/invoiceUtils'
 import { supabase } from '../lib/supabaseClient'
 import {
   computeAutoForwardedRequests,
@@ -69,14 +70,20 @@ export default function HospitalApp() {
     name: '',
     kind: 'Hospital',
     area: '',
+    fullAddress: '',
+    pincode: '',
     mobile: '',
     email: '',
     password: '',
     regNumber: '',
+    gstOrNabh: '',
+    ownerName: '',
     coordinatorName: '',
     icuBeds: 5,
+    ventilatorBeds: 3,
     oxygenBeds: 12,
     generalBeds: 20,
+    specialties: ['24x7 Emergency', 'Ayushman Bharat', 'ICU / Ventilator'],
   })
 
   const [activeTab, setActiveTab] = useState('incoming') // 'incoming' | 'accepted' | 'missed' | 'profile'
@@ -123,10 +130,28 @@ export default function HospitalApp() {
       syncAll()
     }, 2500)
 
+    let bc = null
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('sai_seva_orders_channel')
+        bc.onmessage = () => syncAll()
+      }
+    } catch {
+      // ignore
+    }
+    const onStorage = (e) => {
+      if (e.key === 'sai_seva_hospital_bed_requests_v1' || e.key === 'sai_seva_hospital_accounts_v1') {
+        syncAll()
+      }
+    }
+    window.addEventListener('storage', onStorage)
+
     return () => {
       active = false
       window.clearInterval(pollTimer)
+      window.removeEventListener('storage', onStorage)
       supabase.removeChannel(channel)
+      if (bc) bc.close()
     }
   }, [syncAll])
 
@@ -274,8 +299,18 @@ export default function HospitalApp() {
   const handleSignupSubmit = async (e) => {
     e.preventDefault()
     unlockHospitalAudio()
-    if (!signupForm.name.trim() || !signupForm.area.trim() || !signupForm.mobile.trim() || !signupForm.password.trim()) {
-      setAuthError('Please fill Hospital Name, Area/City, Mobile and Password.')
+    if (
+      !signupForm.name.trim() ||
+      !signupForm.area.trim() ||
+      !signupForm.fullAddress.trim() ||
+      !signupForm.pincode.trim() ||
+      !signupForm.regNumber.trim() ||
+      !signupForm.mobile.trim() ||
+      !signupForm.password.trim()
+    ) {
+      setAuthError(
+        'Please fill Hospital Name, City/Area, Full Address, Pincode, Reg/License No, Mobile and Password.'
+      )
       return
     }
 
@@ -285,8 +320,11 @@ export default function HospitalApp() {
       kind: signupForm.kind,
       name: signupForm.name.trim(),
       area: signupForm.area.trim(),
+      fullAddress: signupForm.fullAddress.trim(),
+      pincode: signupForm.pincode.trim(),
       distanceKm: 2.0,
       icuBeds: Number(signupForm.icuBeds || 0),
+      ventilatorBeds: Number(signupForm.ventilatorBeds || 0),
       oxygenBeds: Number(signupForm.oxygenBeds || 0),
       generalBeds: Number(signupForm.generalBeds || 0),
       rating: 4.8,
@@ -294,8 +332,12 @@ export default function HospitalApp() {
       mobile: signupForm.mobile.trim(),
       virtualNumber: maskPhoneToVirtual(signupForm.mobile),
       password: signupForm.password.trim(),
-      regNumber: signupForm.regNumber.trim() || `REG-${Date.now().toString().slice(-4)}`,
+      regNumber: signupForm.regNumber.trim(),
+      gstOrNabh: signupForm.gstOrNabh.trim(),
+      ownerName: signupForm.ownerName.trim() || 'Hospital Director',
       coordinatorName: signupForm.coordinatorName.trim() || 'Duty Officer',
+      specialties: signupForm.specialties || [],
+      commissionPct: 5,
       isOnline: true,
       approvalStatus: 'Approved',
       createdAt: new Date().toISOString(),
@@ -514,6 +556,7 @@ export default function HospitalApp() {
                   >
                     <option value="Hospital">Hospital</option>
                     <option value="Rehab / Physiotherapy">Rehab / Physiotherapy Center</option>
+                    <option value="Trauma & ICU Center">Trauma &amp; ICU Center</option>
                   </select>
                 </div>
                 <div>
@@ -522,6 +565,51 @@ export default function HospitalApp() {
                     value={signupForm.area}
                     onChange={(e) => setSignupForm((p) => ({ ...p, area: e.target.value }))}
                     placeholder="e.g. Vijay Nagar, Indore"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-600 block mb-1">Complete Street Address *</label>
+                  <input
+                    value={signupForm.fullAddress}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, fullAddress: e.target.value }))}
+                    placeholder="Plot / Building No, Road, Landmark"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Pincode *</label>
+                  <input
+                    value={signupForm.pincode}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, pincode: e.target.value }))}
+                    placeholder="e.g. 452010"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">License / Reg No *</label>
+                  <input
+                    value={signupForm.regNumber}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, regNumber: e.target.value }))}
+                    placeholder="MP-HOSP-2026"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Owner / Medical Director</label>
+                  <input
+                    value={signupForm.ownerName}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, ownerName: e.target.value }))}
+                    placeholder="Dr. / Owner Name"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Duty Coordinator</label>
+                  <input
+                    value={signupForm.coordinatorName}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, coordinatorName: e.target.value }))}
+                    placeholder="Emergency Desk Officer"
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
                   />
                 </div>
@@ -545,6 +633,15 @@ export default function HospitalApp() {
                   />
                 </div>
                 <div>
+                  <label className="font-bold text-slate-600 block mb-1">NABH / GSTIN (Optional)</label>
+                  <input
+                    value={signupForm.gstOrNabh}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, gstOrNabh: e.target.value }))}
+                    placeholder="NABH / GST Number"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
                   <label className="font-bold text-slate-600 block mb-1">Create Password *</label>
                   <input
                     type="password"
@@ -554,41 +651,81 @@ export default function HospitalApp() {
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
                   />
                 </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">License / Reg No</label>
-                  <input
-                    value={signupForm.regNumber}
-                    onChange={(e) => setSignupForm((p) => ({ ...p, regNumber: e.target.value }))}
-                    placeholder="MP-HOSP-2026"
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">ICU Beds</label>
-                  <input
-                    type="number"
-                    value={signupForm.icuBeds}
-                    onChange={(e) => setSignupForm((p) => ({ ...p, icuBeds: e.target.value }))}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-600 block mb-1">Oxygen / General Beds</label>
-                  <div className="grid grid-cols-2 gap-1.5">
+                <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">ICU Beds</label>
+                    <input
+                      type="number"
+                      value={signupForm.icuBeds}
+                      onChange={(e) => setSignupForm((p) => ({ ...p, icuBeds: e.target.value }))}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Ventilator</label>
+                    <input
+                      type="number"
+                      value={signupForm.ventilatorBeds}
+                      onChange={(e) => setSignupForm((p) => ({ ...p, ventilatorBeds: e.target.value }))}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Oxygen Beds</label>
                     <input
                       type="number"
                       value={signupForm.oxygenBeds}
                       onChange={(e) => setSignupForm((p) => ({ ...p, oxygenBeds: e.target.value }))}
-                      placeholder="O2"
-                      className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
                     />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">General Beds</label>
                     <input
                       type="number"
                       value={signupForm.generalBeds}
                       onChange={(e) => setSignupForm((p) => ({ ...p, generalBeds: e.target.value }))}
-                      placeholder="Gen"
-                      className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300"
                     />
+                  </div>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="font-bold text-slate-600 block mb-1.5">
+                    Hospital Facilities &amp; Specialties
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      '24x7 Emergency',
+                      'ICU / Ventilator',
+                      'Ayushman Bharat',
+                      'Insurance Cashless',
+                      'Trauma & Ortho',
+                      'Neuro & Rehab',
+                      'Dead Body Freezer',
+                    ].map((sp) => {
+                      const active = signupForm.specialties.includes(sp)
+                      return (
+                        <button
+                          key={sp}
+                          type="button"
+                          onClick={() =>
+                            setSignupForm((p) => ({
+                              ...p,
+                              specialties: active
+                                ? p.specialties.filter((x) => x !== sp)
+                                : [...p.specialties, sp],
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer ${
+                            active
+                              ? 'bg-[#0B4DD8] text-white border-[#0B4DD8]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {sp}
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
               </div>
@@ -704,10 +841,10 @@ export default function HospitalApp() {
                   </div>
                   <div>
                     <div className="text-xs font-extrabold text-rose-600 uppercase tracking-wider">
-                      Incoming Patient Bed Request • Ringing Now
+                      Incoming {req.kind || 'Inquiry'} • Ringing ({secLeft}s to Auto-Forward)
                     </div>
                     <h2 className="font-display font-extrabold text-lg text-slate-900">
-                      {req.patientName} • {req.bedType}
+                      {maskPersonName(req.patientName)} • {req.bedType}
                     </h2>
                   </div>
                 </div>
@@ -731,53 +868,41 @@ export default function HospitalApp() {
                 />
               </div>
 
-              {/* Customer Profile + Virtual Number Grid */}
+              {/* Masked Summary Before Accept (Full Customer Details Unlock After Accept) */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
                   <div className="font-bold text-slate-400 uppercase text-[10px] flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-blue-600" /> Customer Profile
+                    <User className="w-3.5 h-3.5 text-blue-600" /> Inquiry Summary (Masked)
                   </div>
                   <div className="font-extrabold text-sm text-slate-900">
-                    {req.customerProfile?.name}
+                    {maskPersonName(req.customerProfile?.name || req.patientName)}
                   </div>
                   <div className="text-slate-600">
-                    Patient: <strong>{req.patientName}</strong>
-                  </div>
-                  <div className="text-slate-600">
-                    Condition: <strong>{req.disease}</strong>
+                    Case / Disease: <strong>{req.disease}</strong>
                   </div>
                   <div className="text-slate-500">
-                    Area: {req.customerProfile?.location || 'Indore'}
+                    Area / City: {String(req.customerProfile?.location || 'Indore').split(',')[0]}
+                  </div>
+                  <div className="text-[11px] font-bold text-amber-700 pt-1">
+                    Full Name &amp; Exact Address locked until Accept
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-1.5">
                   <div className="font-bold text-blue-700 uppercase text-[10px] flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5" /> Customer Virtual Number
+                    <Phone className="w-3.5 h-3.5" /> Virtual Number (Pre-Accept)
                   </div>
                   <div className="font-mono font-extrabold text-base text-slate-900">
                     {req.virtualNumber}
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    Masked Virtual Bridge • Direct call stays private
+                    Accept within {secLeft}s to unlock Customer Profile &amp; Virtual Call Bridge
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setVirtualCallModal({
-                        number: req.virtualNumber,
-                        name: req.customerProfile?.name || req.patientName,
-                      })
-                    }
-                    className="px-3 py-1.5 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <PhoneCall className="w-3.5 h-3.5" /> Call Customer (Virtual)
-                  </button>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1">
                   <div className="font-bold text-emerald-700 uppercase text-[10px] flex items-center gap-1">
-                    <FileText className="w-3.5 h-3.5" /> Scheme &amp; Document
+                    <FileText className="w-3.5 h-3.5" /> Scheme &amp; Dispatch Info
                   </div>
                   <div className="font-extrabold text-sm text-emerald-900">
                     {req.paymentScheme}
@@ -786,13 +911,13 @@ export default function HospitalApp() {
                     Document:{' '}
                     <strong>
                       {req.docMode === 'with_document'
-                        ? `Attached (${req.docFileName})`
+                        ? 'Document Attached (Unlocks on Accept)'
                         : 'No Document'}
                     </strong>
                   </div>
                   <div className="text-[11px] text-slate-500">
                     Queue Attempt: #{Number(req.currentIndex || 0) + 1} of{' '}
-                    {(req.queueIds || []).length}
+                    {(req.queueIds || []).length} • No accept = Auto next hospital
                   </div>
                 </div>
               </div>
@@ -943,7 +1068,7 @@ export default function HospitalApp() {
                 >
                   <div>
                     <div className="font-bold text-slate-900">
-                      {req.patientName} ({req.bedType}) • {req.disease}
+                      {maskPersonName(req.patientName)} ({req.bedType}) • {req.disease}
                     </div>
                     <div className="text-slate-600">
                       Forwarded to: <strong>{req.acceptedHospitalName || req.targetHospitalName}</strong> ({req.status})
@@ -966,11 +1091,37 @@ export default function HospitalApp() {
                   Hospital Registration &amp; Bed Availability
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Reg No: {currentHospital.regNumber} • Status: {currentHospital.approvalStatus}
+                  Reg No: {currentHospital.regNumber} • Pincode: {currentHospital.pincode || '452010'} • Status:{' '}
+                  {currentHospital.approvalStatus}
                 </p>
               </div>
               <BadgeCheck className="w-6 h-6 text-emerald-600" />
             </div>
+
+            {currentHospital.fullAddress && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                <div>
+                  <strong>Address:</strong> {currentHospital.fullAddress} ({currentHospital.area})
+                </div>
+                {currentHospital.ownerName && (
+                  <div>
+                    <strong>Medical Director / Owner:</strong> {currentHospital.ownerName}
+                  </div>
+                )}
+                {Array.isArray(currentHospital.specialties) && currentHospital.specialties.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {currentHospital.specialties.map((s) => (
+                      <span
+                        key={s}
+                        className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[10px] font-bold border border-blue-200"
+                      >
+                        {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>

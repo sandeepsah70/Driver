@@ -21,6 +21,8 @@ import {
   SlidersHorizontal,
   Trophy,
   User,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react'
@@ -44,10 +46,18 @@ import {
 } from './components/TripWorkflowScreens'
 import { INITIAL_STATE, SAMPLE_INQUIRIES, TRANSLATIONS } from './data/initialData'
 import {
+  startOrderRingtone,
+  stopOrderRingtone,
+  unlockOrderAudio,
+} from './hospital/hospitalStore'
+import {
+  fetchPendingCustomerOrders,
+  maskToVirtualPhone,
   supabase,
   syncDriverState,
   syncDriverTrip,
   syncWalletTransaction,
+  updateBookingDispatchState,
 } from './lib/supabaseClient'
 
 const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
@@ -70,6 +80,10 @@ export function App() {
   const [activeCall, setActiveCall] = useState(null) // { number, name }
   const [sosModalOpen, setSosModalOpen] = useState(false)
   const [liveCoords, setLiveCoords] = useState(null)
+  const [orderSoundEnabled, setOrderSoundEnabled] = useState(true)
+  const [driverAudioBlocked, setDriverAudioBlocked] = useState(false)
+  const rejectedOrderIdsRef = React.useRef(new Set())
+  const seenLiveOrderIdsRef = React.useRef(new Set())
 
   useEffect(() => {
     if (state.screen !== 'app') return
@@ -139,6 +153,119 @@ export function App() {
       supabase.removeChannel(channel)
     }
   }, [state.screen, state.driver?.driverId])
+
+  // Real-time Customer -> Driver Order Receiver + Incoming Ringtone Sound
+  useEffect(() => {
+    if (state.screen !== 'app') {
+      stopOrderRingtone()
+      return
+    }
+    const pullCustomerOrders = async () => {
+      const pending = await fetchPendingCustomerOrders()
+      setState((prev) => {
+        const filtered = pending.filter(
+          (o) => !rejectedOrderIdsRef.current.has(o.id) && prev.activeTrip?.id !== o.id
+        )
+        const existingMap = new Map(prev.availableInquiries.map((i) => [i.id, i]))
+        let hasBrandNew = false
+        filtered.forEach((o) => {
+          if (!existingMap.has(o.id) && !seenLiveOrderIdsRef.current.has(o.id)) {
+            hasBrandNew = true
+            seenLiveOrderIdsRef.current.add(o.id)
+          }
+          existingMap.set(o.id, o)
+        })
+        // Put live customer orders at the top
+        const merged = [
+          ...filtered,
+          ...prev.availableInquiries.filter((i) => !i.isLiveCustomerOrder && !filtered.some((f) => f.id === i.id)),
+        ]
+        if (hasBrandNew && prev.isOnline && !prev.activeTrip && orderSoundEnabled) {
+          const ok = startOrderRingtone()
+          setDriverAudioBlocked(!ok)
+        }
+        return {
+          ...prev,
+          availableInquiries: merged,
+          notifications: hasBrandNew
+            ? [
+                {
+                  id: `NTF-LIVE-${Date.now()}`,
+                  title: 'New Live Customer Order!',
+                  subtitle: `${filtered[0]?.serviceType || 'Ambulance'}: ${filtered[0]?.pickup} → ${filtered[0]?.drop}`,
+                  time: 'Just now',
+                  read: false,
+                  targetTab: 'home',
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications,
+        }
+      })
+    }
+
+    pullCustomerOrders()
+    const poll = window.setInterval(pullCustomerOrders, 2500)
+    const channel = supabase
+      .channel('driver-live-customer-orders')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_bookings' }, () => {
+        pullCustomerOrders()
+      })
+      .subscribe()
+
+    let bc = null
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('sai_seva_orders_channel')
+        bc.onmessage = () => pullCustomerOrders()
+      }
+    } catch {
+      // ignore
+    }
+    const onStorage = (e) => {
+      if (e.key === 'sai_seva_live_customer_orders_v1') pullCustomerOrders()
+    }
+    window.addEventListener('storage', onStorage)
+
+    return () => {
+      window.clearInterval(poll)
+      window.removeEventListener('storage', onStorage)
+      supabase.removeChannel(channel)
+      if (bc) bc.close()
+    }
+  }, [state.screen, orderSoundEnabled])
+
+  // Keep Ringtone active while a live unaccepted customer order is waiting on On-Duty Driver phone
+  const livePendingOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
+  useEffect(() => {
+    if (
+      state.screen !== 'app' ||
+      !state.isOnline ||
+      state.activeTrip ||
+      !orderSoundEnabled ||
+      livePendingOrdersCount === 0
+    ) {
+      stopOrderRingtone()
+      return
+    }
+    const ok = startOrderRingtone()
+    setDriverAudioBlocked(!ok)
+    return () => stopOrderRingtone()
+  }, [state.screen, state.isOnline, state.activeTrip, orderSoundEnabled, livePendingOrdersCount])
+
+  useEffect(() => {
+    const unlock = () => {
+      const ok = unlockOrderAudio()
+      if (ok) {
+        setDriverAudioBlocked(false)
+        if (state.isOnline && !state.activeTrip && orderSoundEnabled && livePendingOrdersCount > 0) {
+          startOrderRingtone()
+        }
+      }
+    }
+    window.addEventListener('pointerdown', unlock)
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [state.isOnline, state.activeTrip, orderSoundEnabled, livePendingOrdersCount])
 
   useEffect(() => {
     try {
@@ -264,6 +391,7 @@ export function App() {
   }
 
   const handleAcceptInquiry = (inquiry) => {
+    stopOrderRingtone()
     if (state.activeTrip) {
       showToast('Complete your current active trip first', 'error')
       return
@@ -279,10 +407,24 @@ export function App() {
       activeTab: 'navigation',
       sirenActive: true,
     }))
-    showToast('Inquiry accepted! Verify customer OTP & Start Odometer.', 'success')
+    updateBookingDispatchState(inquiry.id, {
+      status: 'Driver Assigned',
+      stage: 'on_way',
+      driver_id: state.driver?.driverId || 'DRV2026',
+      driver_name: state.driver?.name || 'Rakesh Kumar',
+      driver_phone: maskToVirtualPhone(state.driver?.mobile || '9876543210'),
+      vehicle_number: state.vehicle?.number || 'UP32AB1234',
+    })
+    showToast('Inquiry accepted! Customer notified with Virtual Bridge.', 'success')
   }
 
   const handleVerifyStartTrip = (startOdometer) => {
+    if (state.activeTrip?.id) {
+      updateBookingDispatchState(state.activeTrip.id, {
+        status: 'On Trip',
+        stage: 'in_trip',
+      })
+    }
     setState((prev) => ({
       ...prev,
       vehicle: {
@@ -297,6 +439,8 @@ export function App() {
   }
 
   const handleRejectInquiry = (inquiryId) => {
+    stopOrderRingtone()
+    rejectedOrderIdsRef.current.add(inquiryId)
     setState((prev) => ({
       ...prev,
       availableInquiries: prev.availableInquiries.filter((i) => i.id !== inquiryId),
@@ -367,6 +511,13 @@ export function App() {
     }))
     syncDriverTrip(state.driver?.driverId || 'DRV2026', completed)
     syncWalletTransaction('driver', state.driver?.driverId || 'DRV2026', txn)
+    if (trip.id) {
+      updateBookingDispatchState(trip.id, {
+        status: 'Completed',
+        stage: 'completed',
+        fare: trip.fare,
+      })
+    }
     showToast(`Trip completed! ${drivenKm} km recorded & ₹${trip.fare} credited.`, 'success')
   }
 
@@ -644,6 +795,25 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => {
+                const next = !orderSoundEnabled
+                setOrderSoundEnabled(next)
+                if (next) unlockOrderAudio()
+                else stopOrderRingtone()
+              }}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                orderSoundEnabled
+                  ? 'bg-emerald-50 border-emerald-200 text-green-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+              title="Toggle New Order Ringtone"
+            >
+              {orderSoundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{orderSoundEnabled ? 'Sound' : 'Muted'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() =>
                 setState((p) => ({
                   ...p,
@@ -681,6 +851,24 @@ export function App() {
         </header>
 
         <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
+          {driverAudioBlocked && livePendingOrdersCount > 0 && orderSoundEnabled && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-bold text-amber-900">
+                New Customer Order Waiting! Tap to activate order alarm sound on phone.
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockOrderAudio()
+                  startOrderRingtone()
+                  setDriverAudioBlocked(false)
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-xs font-extrabold cursor-pointer"
+              >
+                Enable Ringtone
+              </button>
+            </div>
+          )}
           {String(state.driver?.status || '').toLowerCase() === 'blocked' && (
             <div className="mb-4 p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-900 space-y-1">
               <div className="text-sm font-extrabold flex items-center gap-2">
@@ -1126,19 +1314,36 @@ export function App() {
             </div>
             <div>
               <div className="text-xs font-semibold text-lime-300 uppercase tracking-wider">
-                Connecting Call
+                {String(activeCall.number || '').includes('XX')
+                  ? 'Virtual Number Bridge'
+                  : 'Connecting Call'}
               </div>
               <div className="font-display text-xl font-bold mt-1">{activeCall.name}</div>
-              <div className="text-sm text-slate-300 mt-0.5">{activeCall.number}</div>
+              <div className="text-sm font-mono font-bold text-slate-200 mt-0.5">{activeCall.number}</div>
+              {String(activeCall.number || '').includes('XX') && (
+                <div className="text-[10px] text-slate-300 mt-1">
+                  Personal phone hidden • Connecting via Helpline Bridge
+                </div>
+              )}
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveCall(null)}
-              className="w-full py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <PhoneOff className="w-4 h-4" />
-              End Call
-            </button>
+            <div className="flex gap-2">
+              <a
+                href={`tel:${
+                  String(activeCall.number || '').includes('XX') ? '8658941501' : activeCall.number
+                }`}
+                className="flex-1 py-3 rounded-2xl bg-green-600 hover:bg-green-700 text-white font-bold text-sm flex items-center justify-center gap-1.5"
+              >
+                Dial Bridge
+              </a>
+              <button
+                type="button"
+                onClick={() => setActiveCall(null)}
+                className="flex-1 py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <PhoneOff className="w-4 h-4" />
+                End
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -117,6 +117,16 @@ export const AMBULANCE_CATALOG = {
       price: 1800,
       desc: 'Special Van for Dead Body • Ceremonial Antim Yatra',
     },
+    {
+      id: 'db_big_ambulance',
+      name: 'Big Dead Body Ambulance (Force Traveller / AC Coach)',
+      shortName: 'Big Dead Body',
+      category: 'Dead Body',
+      etaMin: 9,
+      distanceKm: 2.8,
+      price: 2500,
+      desc: 'Big Freezer Box + Spacious Family Seating (6–8 attendants) • Highway Ready',
+    },
   ],
   Outstation: [
     {
@@ -423,6 +433,14 @@ export const POPULAR_AMBULANCES = [
   },
   {
     id: 'pa-4',
+    cat: 'Dead Body',
+    vehicleId: 'db_big_ambulance',
+    name: 'Big Dead Body Ambulance',
+    subtitle: 'Freezer Box + 6–8 Family Seats',
+    tag: 'Big Van',
+  },
+  {
+    id: 'pa-5',
     cat: 'Outstation',
     vehicleId: 'out_bls_force_traveller',
     name: 'BLS Force Traveller',
@@ -454,6 +472,14 @@ export const INITIAL_CUSTOMER_STATE = {
     mobile: '+91 98765 43210',
     email: 'sandeep.customer@gmail.com',
     emergencyContact: '+91 98260 11223',
+    bloodGroup: 'O+',
+    rating: 4.9,
+    referralCode: 'SAISEVA50',
+    savedPlaces: [
+      { id: 'home', label: 'Home', address: 'Vijay Nagar, Indore' },
+      { id: 'hosp', label: 'Preferred Hospital', address: 'Bombay Hospital, Indore' },
+      { id: 'work', label: 'Work / Family', address: 'Palasia Square, Indore' },
+    ],
   },
   walletBalance: 2500,
   transactions: [

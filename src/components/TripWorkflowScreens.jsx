@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   Check,
+  Download,
   ExternalLink,
   Gauge,
   KeyRound,
@@ -10,6 +11,7 @@ import {
   Phone,
   PhoneCall,
   Route,
+  Share2,
   ShieldAlert,
   Siren,
   Star,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
 import { CityMap } from './CityMap'
+import { buildInvoiceText, downloadTripInvoice, shareTripInvoice } from '../lib/invoiceUtils'
 
 function buildGoogleMapsUrl(pickup, drop) {
   const origin = encodeURIComponent(pickup || '')
@@ -610,7 +613,8 @@ export function ActiveNavigationScreen({
 }
 
 export function TripCompletedScreen({ trip, onRateCustomer, onViewHistory, onBackHome }) {
-  const [showReceipt, setShowReceipt] = useState(false)
+  const [showReceipt, setShowReceipt] = useState(true)
+  const [billNotice, setBillNotice] = useState('')
   const [stars, setStars] = useState(5)
   const [selectedTags, setSelectedTags] = useState(['Polite & Cooperative'])
   const [note, setNote] = useState('')
@@ -776,6 +780,56 @@ export function TripCompletedScreen({ trip, onRateCustomer, onViewHistory, onBac
         </div>
 
         <div className="space-y-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                await downloadTripInvoice({
+                  ...trip,
+                  drop: trip.drop || trip.routeShort,
+                  vehicleName: trip.serviceType,
+                  customerName: trip.patientName,
+                })
+                setBillNotice(`Bill downloaded for ${trip.id}`)
+                setTimeout(() => setBillNotice(''), 3000)
+              }}
+              className="py-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4 text-lime-300" />
+              Download Bill
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const payload = {
+                  ...trip,
+                  drop: trip.drop || trip.routeShort,
+                  vehicleName: trip.serviceType,
+                  customerName: trip.patientName,
+                }
+                const res = await shareTripInvoice(payload)
+                if (res === 'copied') {
+                  setBillNotice('Bill copied to clipboard!')
+                  setTimeout(() => setBillNotice(''), 3000)
+                } else if (res === 'whatsapp') {
+                  window.open(
+                    `https://wa.me/?text=${encodeURIComponent(buildInvoiceText(payload))}`,
+                    '_blank',
+                    'noopener,noreferrer'
+                  )
+                }
+              }}
+              className="py-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-green-800 border border-emerald-300 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+              Share Bill
+            </button>
+          </div>
+          {billNotice && (
+            <div className="text-xs font-bold text-green-700 bg-emerald-50 border border-emerald-200 py-2 rounded-xl">
+              {billNotice}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setShowReceipt((v) => !v)}

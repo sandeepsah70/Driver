@@ -6,16 +6,28 @@ import {
   BedDouble,
   ChevronRight,
   Crown,
+  Download,
+  Edit3,
+  FileText,
+  Gift,
   Headphones,
+  Heart,
+  HelpCircle,
+  Home,
+  ListChecks,
   LogOut,
+  MapPin,
   PhoneCall,
   Plus,
+  Share2,
   ShieldCheck,
   Star,
+  User,
   Wallet,
   X,
 } from 'lucide-react'
 import { DriverAvatar } from '../components/BrandAssets'
+import { buildInvoiceText, downloadTripInvoice, shareTripInvoice } from '../lib/invoiceUtils'
 import { HELPLINE_NUMBER, SOS_NUMBER } from './customerData'
 
 export function CustomerBookingsScreen({
@@ -26,6 +38,27 @@ export function CustomerBookingsScreen({
   onCallVirtual,
 }) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
+  const [billStatus, setBillStatus] = useState('')
+
+  const handleBillAction = async (booking, action) => {
+    if (action === 'download') {
+      await downloadTripInvoice(booking)
+      setBillStatus(`Bill downloaded for ${booking.id}`)
+      setTimeout(() => setBillStatus(''), 3000)
+      return
+    }
+    const res = await shareTripInvoice(booking)
+    if (res === 'copied') {
+      setBillStatus(`Bill summary copied for ${booking.id}`)
+      setTimeout(() => setBillStatus(''), 3000)
+    } else if (res === 'whatsapp') {
+      window.open(
+        `https://wa.me/?text=${encodeURIComponent(buildInvoiceText(booking))}`,
+        '_blank',
+        'noopener,noreferrer'
+      )
+    }
+  }
 
   const list = state.bookings.filter((b) =>
     filter === 'All' ? true : b.status === filter
@@ -43,6 +76,13 @@ export function CustomerBookingsScreen({
           + Book New
         </button>
       </div>
+
+      {billStatus && (
+        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
+          <FileText className="w-4 h-4 text-green-700 shrink-0" />
+          <span>{billStatus}</span>
+        </div>
+      )}
 
       {/* Ola Screen 8 Tabs: All | Completed | Cancelled */}
       <div className="flex gap-2">
@@ -155,6 +195,31 @@ export function CustomerBookingsScreen({
                       <PhoneCall className="w-3 h-3" /> {liveReq.hospitalVirtualNumber}
                     </button>
                   )}
+                </div>
+              )}
+
+              {b.status === 'Completed' && (
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
+                    <FileText className="w-3.5 h-3.5 text-green-700" />
+                    Bill Ready • INV-{b.id}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleBillAction(b, 'download')}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> Download Bill
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleBillAction(b, 'share')}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-green-800 border border-emerald-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Share2 className="w-3 h-3" /> Share
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -310,30 +375,161 @@ export function CustomerWalletScreen({ state, onAddMoney }) {
 export function CustomerAccountScreen({
   state,
   onUpdateEmergencyContact,
+  onUpdateProfile,
+  onSelectSavedPlace,
   onNavigate,
   onCallSupport,
   onLogout,
 }) {
   const [sosContact, setSosContact] = useState(state.user.emergencyContact)
   const [editingSos, setEditingSos] = useState(false)
+  const [editModal, setEditModal] = useState(false)
+  const [profileForm, setProfileForm] = useState({
+    name: state.user.name || '',
+    email: state.user.email || '',
+    bloodGroup: state.user.bloodGroup || 'O+',
+    emergencyContact: state.user.emergencyContact || '',
+  })
+  const [shareNote, setShareNote] = useState('')
+
+  const completedRidesCount = state.bookings.filter((b) => b.status === 'Completed').length
+  const userRating = state.user.rating || 4.9
+  const savedPlaces = state.user.savedPlaces || [
+    { id: 'home', label: 'Home', address: 'Vijay Nagar, Indore' },
+    { id: 'hosp', label: 'Preferred Hospital', address: 'Bombay Hospital, Indore' },
+    { id: 'work', label: 'Work / Family', address: 'Palasia Square, Indore' },
+  ]
+
+  const handleShareReferral = async () => {
+    const code = state.user.referralCode || 'SAISEVA50'
+    const text = `Book 24x7 Ambulance & Hospital Beds with Sai Seva Ambulance Service. Use my referral code ${code} to get ₹50 bonus!`
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Sai Seva Referral', text })
+        return
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        setShareNote('Referral code copied!')
+        setTimeout(() => setShareNote(''), 2500)
+        return
+      }
+    } catch {
+      // ignore
+    }
+    setShareNote(`Referral code: ${code}`)
+    setTimeout(() => setShareNote(''), 2500)
+  }
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs flex items-center gap-4">
-        <DriverAvatar name={state.user.name} size="md" />
-        <div>
-          <h2 className="font-display font-extrabold text-lg text-slate-900">
-            {state.user.name}
-          </h2>
-          <div className="text-xs font-semibold text-slate-500">{state.user.mobile}</div>
-          <div className="text-xs text-green-700 font-bold mt-0.5 flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" /> Verified Patient / Family Account
+      {/* Ola / Uber Style Hero Profile Header Card */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white rounded-3xl p-5 shadow-md space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="ring-2 ring-lime-300 rounded-full shrink-0">
+              <DriverAvatar name={state.user.name} size="md" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display font-extrabold text-xl text-white truncate">
+                {state.user.name}
+              </h2>
+              <div className="text-xs font-medium text-slate-300 truncate">
+                {state.user.mobile}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-amber-300 text-[11px] font-extrabold">
+                  <Star className="w-3 h-3 fill-amber-300 text-amber-300" /> {userRating}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200 text-[11px] font-bold">
+                  <Heart className="w-3 h-3" /> Blood: {state.user.bloodGroup || 'O+'}
+                </span>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-lime-300 text-[11px] font-bold">
+                  <ShieldCheck className="w-3 h-3" /> Verified
+                </span>
+              </div>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setProfileForm({
+                name: state.user.name || '',
+                email: state.user.email || '',
+                bloodGroup: state.user.bloodGroup || 'O+',
+                emergencyContact: state.user.emergencyContact || '',
+              })
+              setEditModal(true)
+            }}
+            className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <Edit3 className="w-3.5 h-3.5" /> Edit
+          </button>
+        </div>
+
+        {/* Ola / Uber Style 3 Quick Action Tiles */}
+        <div className="grid grid-cols-3 gap-2 pt-1">
+          <button
+            type="button"
+            onClick={onCallSupport}
+            className="p-3 rounded-2xl bg-white/10 hover:bg-white/20 text-center space-y-1 transition cursor-pointer"
+          >
+            <HelpCircle className="w-5 h-5 text-lime-300 mx-auto" />
+            <div className="text-xs font-bold text-white">Help &amp; SOS</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('wallet')}
+            className="p-3 rounded-2xl bg-white/10 hover:bg-white/20 text-center space-y-1 transition cursor-pointer"
+          >
+            <Wallet className="w-5 h-5 text-lime-300 mx-auto" />
+            <div className="text-xs font-bold text-white">
+              ₹{state.walletBalance.toLocaleString('en-IN')}
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('bookings')}
+            className="p-3 rounded-2xl bg-white/10 hover:bg-white/20 text-center space-y-1 transition cursor-pointer"
+          >
+            <ListChecks className="w-5 h-5 text-lime-300 mx-auto" />
+            <div className="text-xs font-bold text-white">{completedRidesCount} Rides</div>
+          </button>
         </div>
       </div>
 
-      {/* Family Emergency Contact */}
+      {/* Ola/Uber Saved Places Quick Pick */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="text-xs font-bold text-slate-500 uppercase">Saved Places (1-Tap Drop)</div>
+          <span className="text-[11px] font-semibold text-green-700">Tap to set Drop</span>
+        </div>
+        <div className="divide-y divide-slate-100">
+          {savedPlaces.map((place) => (
+            <button
+              key={place.id}
+              type="button"
+              onClick={() => onSelectSavedPlace && onSelectSavedPlace(place.address)}
+              className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50 rounded-xl px-1 transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center shrink-0">
+                  {place.id === 'home' ? <Home className="w-4 h-4" /> : <MapPin className="w-4 h-4" />}
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">{place.label}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{place.address}</div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Family Emergency Contact & Virtual Number Privacy */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
         <div className="flex items-center justify-between">
           <div className="text-xs font-bold text-slate-500 uppercase">Emergency Family Contact</div>
           <button
@@ -358,15 +554,46 @@ export function CustomerAccountScreen({
         ) : (
           <div className="text-sm font-bold text-slate-900">{state.user.emergencyContact}</div>
         )}
+        <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-[11px] font-semibold text-emerald-900 flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-green-700 shrink-0" />
+          <span>
+            Privacy Active: Your personal mobile number is hidden from Drivers &amp; Hospitals via Virtual Bridge.
+          </span>
+        </div>
       </div>
 
+      {/* Ola / Uber Style Refer & Earn Card */}
+      <div className="bg-gradient-to-r from-lime-100 via-emerald-50 to-white rounded-2xl border border-emerald-200 p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#16A34A] text-white flex items-center justify-center shrink-0">
+            <Gift className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm text-slate-900">
+              Refer &amp; Earn ₹50
+            </div>
+            <div className="text-[11px] text-slate-600 truncate">
+              Code: <strong>{state.user.referralCode || 'SAISEVA50'}</strong> • {shareNote || 'Invite family & friends'}
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleShareReferral}
+          className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shrink-0 cursor-pointer"
+        >
+          Invite
+        </button>
+      </div>
+
+      {/* Menu Links */}
       <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
         <button
           type="button"
           onClick={() => onNavigate('bookings')}
           className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 text-left cursor-pointer"
         >
-          <span className="text-sm font-semibold text-slate-800">My Rides &amp; Bed Bookings</span>
+          <span className="text-sm font-semibold text-slate-800">My Rides, Beds &amp; Invoices</span>
           <ChevronRight className="w-4 h-4 text-slate-400" />
         </button>
         <button
@@ -375,7 +602,7 @@ export function CustomerAccountScreen({
           className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 text-left cursor-pointer"
         >
           <span className="text-sm font-semibold text-slate-800">
-            Wallet (₹{state.walletBalance.toLocaleString('en-IN')})
+            Payments &amp; Wallet (₹{state.walletBalance.toLocaleString('en-IN')})
           </span>
           <ChevronRight className="w-4 h-4 text-slate-400" />
         </button>
@@ -384,7 +611,7 @@ export function CustomerAccountScreen({
           onClick={() => onNavigate('beds')}
           className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 text-left cursor-pointer"
         >
-          <span className="text-sm font-semibold text-slate-800">Nearby Hospitals &amp; Beds</span>
+          <span className="text-sm font-semibold text-slate-800">Nearby Hospitals &amp; Rehab</span>
           <ChevronRight className="w-4 h-4 text-slate-400" />
         </button>
         <button
@@ -405,11 +632,91 @@ export function CustomerAccountScreen({
         >
           <span className="text-sm font-semibold text-red-600 flex items-center gap-2">
             <LogOut className="w-4 h-4" />
-            Logout
+            Sign Out
           </span>
           <ChevronRight className="w-4 h-4 text-red-400" />
         </button>
       </div>
+
+      {/* Edit Profile Modal */}
+      {editModal && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (onUpdateProfile) {
+                onUpdateProfile(profileForm)
+              } else {
+                onUpdateEmergencyContact(profileForm.emergencyContact)
+              }
+              setEditModal(false)
+            }}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3.5"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-lg text-slate-900 inline-flex items-center gap-2">
+                <User className="w-5 h-5 text-green-700" /> Edit Profile
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditModal(false)}
+                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Full Name</label>
+              <input
+                value={profileForm.name}
+                onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">Email</label>
+              <input
+                type="email"
+                value={profileForm.email}
+                onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">Blood Group</label>
+                <select
+                  value={profileForm.bloodGroup}
+                  onChange={(e) => setProfileForm((p) => ({ ...p, bloodGroup: e.target.value }))}
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+                >
+                  {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((bg) => (
+                    <option key={bg} value={bg}>
+                      {bg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-slate-600 block mb-1">SOS Contact</label>
+                <input
+                  value={profileForm.emergencyContact}
+                  onChange={(e) =>
+                    setProfileForm((p) => ({ ...p, emergencyContact: e.target.value }))
+                  }
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
+            >
+              Save Profile
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   )
 }

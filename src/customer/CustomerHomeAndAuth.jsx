@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
+import { GoogleMapRouteMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
   HELPLINE_NUMBER,
@@ -327,18 +328,21 @@ export function CustomerHomeScreen({
         </div>
       </div>
 
-      {/* Editable Drop Location ("Where to?") */}
-      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2">
+      {/* Editable Drop Location ("Where to?") + Direct Google Maps Route */}
+      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <Search className="w-4 h-4 text-red-600 shrink-0" />
             {!editingDrop ? (
               <div
-                onClick={() => onSelectCategoryAndBook('BLS')}
+                onClick={() => {
+                  setDropDraft(state.dropAddress)
+                  setEditingDrop(true)
+                }}
                 className="min-w-0 flex-1 cursor-pointer"
               >
                 <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                  Drop Location (Where to?)
+                  Drop Location (Tap to Edit Where To)
                 </span>
                 <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
                   {state.dropAddress}
@@ -387,6 +391,13 @@ export function CustomerHomeScreen({
             Book
           </button>
         </div>
+
+        <GoogleMapRouteMap
+          pickup={state.pickupAddress}
+          drop={state.dropAddress}
+          heightClass="h-44 sm:h-52"
+          title="Pickup → Drop Live Route (Google Maps)"
+        />
       </div>
 
       {/* Active Tracking Shortcut */}
@@ -411,31 +422,33 @@ export function CustomerHomeScreen({
       )}
 
       {/* 5 Category Tiles: BLS | ICU | Dead Body | Outstation | Rental */}
-      <div className="grid grid-cols-5 gap-2">
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
         {categories.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => onSelectCategoryAndBook(cat.id)}
-            className="bg-white rounded-2xl py-3 px-1 border border-slate-200 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center text-center gap-1 shadow-2xs cursor-pointer"
+            className="bg-white rounded-xl sm:rounded-2xl py-2.5 sm:py-3 px-0.5 sm:px-1 border border-slate-200 hover:border-green-500 hover:bg-emerald-50/30 transition flex flex-col items-center text-center gap-1 shadow-2xs cursor-pointer min-w-0"
           >
-            <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 flex items-center justify-center">
               {cat.id === 'Rental' ? (
                 <Clock className="w-4 h-4 text-green-700" />
               ) : (
                 <HeartPulse className="w-4 h-4 text-green-700" />
               )}
             </div>
-            <div className="text-[11px] font-extrabold text-slate-900 leading-tight">
+            <div className="text-[10px] sm:text-[11px] font-extrabold text-slate-900 leading-tight truncate w-full">
               {cat.label}
             </div>
-            <div className="text-[9px] font-medium text-slate-400 leading-none">{cat.sub}</div>
+            <div className="text-[8px] sm:text-[9px] font-medium text-slate-400 leading-none truncate w-full">
+              {cat.sub}
+            </div>
           </button>
         ))}
       </div>
 
       {/* Animated Bed Booking Button + Outstation/Rental Card */}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={onOpenBedBooking}
