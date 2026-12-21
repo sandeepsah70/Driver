@@ -659,41 +659,19 @@ export default function CustomerApp() {
           {state.activeTab === 'home' && (
             <CustomerHomeScreen
               state={state}
-              onSelectCategoryAndBook={(cat) => {
+              onBookSelection={(cat, vehicleId) => {
                 const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
-                setShowBookRouteMap(false)
-                setState((p) => ({
-                  ...p,
-                  selectedCategory: cat,
-                  selectedVehicleId: list[0].id,
-                  activeTab: 'book',
-                }))
-              }}
-              onBookRouteFromTo={() => {
                 setShowBookRouteMap(true)
                 setState((p) => ({
                   ...p,
+                  selectedCategory: cat,
+                  selectedVehicleId: vehicleId || list[0].id,
                   activeTab: 'book',
                 }))
                 window.history.pushState({ saiseva: true, screen: 'app', tab: 'book' }, '')
                 window.scrollTo({ top: 0, behavior: 'smooth' })
               }}
               onOpenBedBooking={() => navigate('beds')}
-              onSelectPopularAmbulance={(cat, vehicleId) => {
-                setShowBookRouteMap(false)
-                setState((p) => ({
-                  ...p,
-                  selectedCategory: cat,
-                  selectedVehicleId: vehicleId,
-                  activeTab: 'book',
-                }))
-              }}
-              onCallEmergency={() =>
-                setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })
-              }
-              onCallHelpline={() =>
-                setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
-              }
               onDetectGps={detectGps}
               onUpdateLocations={(patch) => {
                 setState((p) => ({ ...p, ...patch }))

@@ -116,7 +116,9 @@ export function GoogleLiveAmbulanceMap({
   animateLoop = true,
   progress = 0.45,
   heightClass = 'h-56 sm:h-64',
+  homeMode = false,
 }) {
+  const hasDrop = Boolean(String(drop || '').trim())
   const [fromCoords, setFromCoords] = useState(() =>
     fromCoordsOverride
       ? { ...fromCoordsOverride, exact: true }
@@ -197,23 +199,28 @@ export function GoogleLiveAmbulanceMap({
     const W = 400
     const H = 240
     const pad = 44
-    let chosenZoom = 12
-    for (let z = 14; z >= 4; z--) {
-      const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, z)
-      const wt = latLngToWorld(toCoords.lat, toCoords.lng, z)
-      if (Math.abs(wf.x - wt.x) <= W - pad * 2 && Math.abs(wf.y - wt.y) <= H - pad * 2) {
-        chosenZoom = z
-        break
+    const singlePointFocus = homeMode && !hasDrop
+    let chosenZoom = singlePointFocus ? 14 : 12
+    if (!singlePointFocus) {
+      for (let z = 14; z >= 4; z--) {
+        const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, z)
+        const wt = latLngToWorld(toCoords.lat, toCoords.lng, z)
+        if (Math.abs(wf.x - wt.x) <= W - pad * 2 && Math.abs(wf.y - wt.y) <= H - pad * 2) {
+          chosenZoom = z
+          break
+        }
       }
     }
 
     const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, chosenZoom)
     const wt = latLngToWorld(toCoords.lat, toCoords.lng, chosenZoom)
-    const cx = (wf.x + wt.x) / 2
-    const cy = (wf.y + wt.y) / 2
+    const cx = singlePointFocus ? wf.x : (wf.x + wt.x) / 2
+    const cy = singlePointFocus ? wf.y : (wf.y + wt.y) / 2
 
     const fromPx = { x: wf.x - cx + W / 2, y: wf.y - cy + H / 2 }
-    const toPx = { x: wt.x - cx + W / 2, y: wt.y - cy + H / 2 }
+    const toPx = singlePointFocus
+      ? fromPx
+      : { x: wt.x - cx + W / 2, y: wt.y - cy + H / 2 }
 
     // Control point for gentle curved road path
     const midX = (fromPx.x + toPx.x) / 2
@@ -247,7 +254,7 @@ export function GoogleLiveAmbulanceMap({
     }
 
     return { W, H, fromPx, toPx, ctrl, tiles }
-  }, [fromCoords, toCoords])
+  }, [fromCoords, toCoords, homeMode, hasDrop])
 
   const roadKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
   const etaMin = useMemo(() => Math.max(4, Math.round((roadKm / 40) * 60)), [roadKm])
@@ -275,23 +282,29 @@ export function GoogleLiveAmbulanceMap({
   const facingLeft = mapBox.toPx.x < mapBox.fromPx.x
 
   return (
-    <div className="w-full max-w-full min-w-0 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-      <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className="w-2.5 h-2.5 rounded-full bg-lime-300 animate-pulse shrink-0" />
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-bold text-lime-300 uppercase tracking-wider truncate">
-              Google Map Route • Ambulance Live Dispatch
-            </div>
-            <div className="text-[11px] font-semibold truncate text-slate-100">
-              {pickup || 'Pickup'} → {drop || 'Destination'}
+    <div
+      className={`w-full max-w-full min-w-0 bg-white overflow-hidden ${
+        homeMode ? 'rounded-2xl border border-slate-200 shadow-xs' : 'rounded-2xl border border-slate-200 shadow-sm'
+      }`}
+    >
+      {!homeMode && (
+        <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-lime-300 animate-pulse shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-bold text-lime-300 uppercase tracking-wider truncate">
+                Google Map Route • Ambulance Live Dispatch
+              </div>
+              <div className="text-[11px] font-semibold truncate text-slate-100">
+                {pickup || 'Pickup'} → {drop || 'Destination'}
+              </div>
             </div>
           </div>
+          <span className="px-2 py-1 rounded-lg bg-white/15 text-lime-300 text-[11px] font-extrabold shrink-0 whitespace-nowrap">
+            {roadKm} km • {etaMin} min
+          </span>
         </div>
-        <span className="px-2 py-1 rounded-lg bg-white/15 text-lime-300 text-[11px] font-extrabold shrink-0 whitespace-nowrap">
-          {roadKm} km • {etaMin} min
-        </span>
-      </div>
+      )}
 
       <div className={`relative w-full ${heightClass} bg-[#E5E7EB] overflow-hidden pointer-events-none select-none`}>
         {/* Real Google Map Road Tiles with OpenStreetMap fallback */}
@@ -319,26 +332,43 @@ export function GoogleLiveAmbulanceMap({
           ))}
         </div>
 
-        {/* Route Path + A/B Markers */}
+        {/* Route Path + A/B Markers + Hospital Badges */}
         <svg viewBox={`0 0 ${mapBox.W} ${mapBox.H}`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full">
+          {/* Nearby Hospital H Badges around pickup area */}
+          <g transform={`translate(${Math.max(24, mapBox.fromPx.x - 95)}, ${Math.max(36, mapBox.fromPx.y - 30)})`}>
+            <circle r="10" fill="#F472B6" stroke="#FFFFFF" strokeWidth="1.8" />
+            <text y="3.5" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FFFFFF">
+              H
+            </text>
+          </g>
+          <g transform={`translate(${Math.min(mapBox.W - 24, mapBox.fromPx.x + 110)}, ${Math.max(40, mapBox.fromPx.y - 45)})`}>
+            <circle r="9" fill="#EF4444" stroke="#FFFFFF" strokeWidth="1.8" />
+            <text y="3" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+              H
+            </text>
+          </g>
 
-          {/* Route Halo + Blue Path */}
-          <path
-            d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
-            fill="none"
-            stroke="#1E40AF"
-            strokeWidth="8"
-            strokeLinecap="round"
-            strokeOpacity="0.28"
-          />
-          <path
-            d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
-            fill="none"
-            stroke="#2563EB"
-            strokeWidth="4.5"
-            strokeDasharray="8 6"
-            strokeLinecap="round"
-          />
+          {(!homeMode || hasDrop) && (
+            <>
+              {/* Route Halo + Blue Path */}
+              <path
+                d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+                fill="none"
+                stroke="#1E40AF"
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeOpacity="0.28"
+              />
+              <path
+                d={`M ${mapBox.fromPx.x.toFixed(1)} ${mapBox.fromPx.y.toFixed(1)} Q ${mapBox.ctrl.x.toFixed(1)} ${mapBox.ctrl.y.toFixed(1)} ${mapBox.toPx.x.toFixed(1)} ${mapBox.toPx.y.toFixed(1)}`}
+                fill="none"
+                stroke="#2563EB"
+                strokeWidth="4.5"
+                strokeDasharray="8 6"
+                strokeLinecap="round"
+              />
+            </>
+          )}
 
           {/* FROM Green Marker */}
           <g transform={`translate(${mapBox.fromPx.x}, ${mapBox.fromPx.y})`}>
@@ -349,18 +379,20 @@ export function GoogleLiveAmbulanceMap({
             </text>
           </g>
 
-          {/* TO Red Pin */}
-          <g transform={`translate(${mapBox.toPx.x}, ${mapBox.toPx.y})`}>
-            <path
-              d="M0 -22 C-8 -22 -13 -16 -13 -9 C-13 -2 0 9 0 9 C0 9 13 -2 13 -9 C13 -16 8 -22 0 -22 Z"
-              fill="#DC2626"
-              stroke="#FFFFFF"
-              strokeWidth="2"
-            />
-            <text y="-7" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
-              B
-            </text>
-          </g>
+          {/* TO Red Pin (only when destination is entered or in route view) */}
+          {(!homeMode || hasDrop) && (
+            <g transform={`translate(${mapBox.toPx.x}, ${mapBox.toPx.y})`}>
+              <path
+                d="M0 -22 C-8 -22 -13 -16 -13 -9 C-13 -2 0 9 0 9 C0 9 13 -2 13 -9 C13 -16 8 -22 0 -22 Z"
+                fill="#DC2626"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+              />
+              <text y="-7" textAnchor="middle" fontSize="9" fontWeight="900" fill="#FFFFFF">
+                B
+              </text>
+            </g>
+          )}
         </svg>
 
         {/* 7 Always-On Nearby Ambulances patrolling around Customer FROM Location */}
@@ -384,35 +416,62 @@ export function GoogleLiveAmbulanceMap({
         ))}
 
         {/* Top-Left Live Fleet Count Near FROM */}
-        <div className="absolute top-2 left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15">
+        <div
+          className={`absolute left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 ${
+            homeMode ? 'top-3' : 'top-2'
+          }`}
+        >
           <span className="w-2 h-2 rounded-full bg-lime-400 animate-pulse" />
           <span>7 Ambulances Near FROM</span>
         </div>
 
-        {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO */}
-        <div
-          className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-100"
-          style={{
-            left: `${(ambX / mapBox.W) * 100}%`,
-            top: `${(ambY / mapBox.H) * 100}%`,
-          }}
-        >
-          <div className="relative bg-white/95 rounded-xl px-1.5 py-0.5 shadow-lg border-2 border-emerald-600 flex items-center justify-center">
-            <div style={{ transform: facingLeft ? 'scaleX(-1)' : 'none' }}>
-              <AmbulanceIllustration className="w-11 h-7" sirenOn />
+        {/* Smoothly Animated Ambulance Photo Overlay gliding FROM -> TO (shown when route exists) */}
+        {(!homeMode || hasDrop) && (
+          <div
+            className="absolute -translate-x-1/2 -translate-y-1/2 transition-transform duration-100"
+            style={{
+              left: `${(ambX / mapBox.W) * 100}%`,
+              top: `${(ambY / mapBox.H) * 100}%`,
+            }}
+          >
+            <div className="relative bg-white/95 rounded-xl px-1.5 py-0.5 shadow-lg border-2 border-emerald-600 flex items-center justify-center">
+              <div style={{ transform: facingLeft ? 'scaleX(-1)' : 'none' }}>
+                <AmbulanceIllustration className="w-11 h-7" sirenOn />
+              </div>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Bottom Route Status Chip */}
-        <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
-          <span className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 shadow border border-slate-200 truncate max-w-[48%]">
-            A: {String(pickup || 'Pickup').slice(0, 22)}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-white/95 text-red-700 shadow border border-slate-200 truncate max-w-[48%]">
-            B: {String(drop || 'Hospital').slice(0, 22)}
-          </span>
-        </div>
+        {/* Home Mode: Floating WhatsApp Support Button + Optional Route Pill */}
+        {homeMode ? (
+          <>
+            {hasDrop && (
+              <div className="absolute bottom-3 left-2.5 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[10px] font-extrabold shadow border border-slate-200">
+                {roadKm} km • {etaMin} min
+              </div>
+            )}
+            <a
+              href="https://wa.me/918658941501?text=Hi%20Sai%20Seva%20Ambulance%2C%20I%20need%20urgent%20ambulance%20booking"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pointer-events-auto absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white shadow-lg flex items-center justify-center border-2 border-white transition"
+              title="WhatsApp 24x7 Ambulance Support"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
+                <path d="M12 2a9.9 9.9 0 0 0-8.5 15l-1.3 4.7 4.8-1.3A10 10 0 1 0 12 2Zm0 18a8 8 0 0 1-4.1-1.1l-.3-.2-2.8.8.8-2.7-.2-.3A8 8 0 1 1 12 20Zm4.4-5.9c-.2-.1-1.4-.7-1.6-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.6 6.6 0 0 1-3.2-2.8c-.2-.3.2-.3.6-1.1 0-.2 0-.4-.1-.5s-.6-1.4-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1 2.7s1.8 2.8 4.4 3.9c2.6 1.1 2.6.7 3 .7a2.6 2.6 0 0 0 1.8-1.3 2.1 2.1 0 0 0 .1-1.2c-.1-.1-.3-.2-.5-.3Z" />
+              </svg>
+            </a>
+          </>
+        ) : (
+          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
+            <span className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 shadow border border-slate-200 truncate max-w-[48%]">
+              A: {String(pickup || 'Pickup').slice(0, 22)}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-white/95 text-red-700 shadow border border-slate-200 truncate max-w-[48%]">
+              B: {String(drop || 'Hospital').slice(0, 22)}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   )
