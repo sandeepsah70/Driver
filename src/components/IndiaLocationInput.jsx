@@ -8,6 +8,7 @@ import {
   getGoogleMapsApiKey,
   resolveGooglePlaceCoords,
   searchGooglePlacesIndia,
+  syncGoogleMapsKeyFromSupabase,
 } from '../utils/googleMapsLoader'
 
 let nhpCache = null
@@ -263,6 +264,10 @@ export function IndiaLocationInput({
   const containerRef = useRef(null)
 
   useEffect(() => {
+    syncGoogleMapsKeyFromSupabase()
+  }, [])
+
+  useEffect(() => {
     if (!open || nhpList.length > 0) return
     let active = true
     loadNhpHospitals().then((list) => {
@@ -349,10 +354,10 @@ export function IndiaLocationInput({
           q
         )}&countryCode=IND&outFields=PlaceName,Place_addr,City,Region&maxLocations=8&f=json`
 
-        const gKey = getGoogleMapsApiKey()
+        const gKey = getGoogleMapsApiKey() || (await syncGoogleMapsKeyFromSupabase())
 
         const [googleRes, arcDirect, arcCity, osmRes, arcGeneral] = await Promise.all([
-          gKey ? searchGooglePlacesIndia(q, gKey).catch(() => []) : Promise.resolve([]),
+          gKey ? searchGooglePlacesIndia(q, gKey, controller.signal).catch(() => []) : Promise.resolve([]),
           fetch(hospDirectUrl, { signal: controller.signal })
             .then((r) => r.json())
             .catch(() => null),

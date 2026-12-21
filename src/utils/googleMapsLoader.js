@@ -1,9 +1,12 @@
+import { supabase } from '../lib/supabaseClient'
+
 const GOOGLE_MAPS_KEY_STORAGE = 'saiseva_google_maps_api_key'
 const ADMIN_CFG_STORAGE = 'sai_seva_admin_panel_config_v2'
 
 let sdkPromise = null
 let sdkLoadedKey = ''
 let sdkAuthFailed = false
+let supabaseKeySyncStarted = false
 
 function cleanPin(s) {
   return String(s || '')
@@ -34,8 +37,11 @@ export function getGoogleMapsApiKey() {
 
 export function saveGoogleMapsApiKey(key) {
   const cleaned = String(key || '').trim()
+  let changed = false
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
+      const prev = window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE) || ''
+      if (prev !== cleaned) changed = true
       if (cleaned) {
         window.localStorage.setItem(GOOGLE_MAPS_KEY_STORAGE, cleaned)
       } else {
@@ -49,6 +55,34 @@ export function saveGoogleMapsApiKey(key) {
     sdkPromise = null
     sdkAuthFailed = false
   }
+  if (changed && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
+  }
+}
+
+export async function syncGoogleMapsKeyFromSupabase() {
+  const existing = getGoogleMapsApiKey()
+  if (existing) return existing
+  if (supabaseKeySyncStarted) return ''
+  supabaseKeySyncStarted = true
+  try {
+    const { data } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'admin_panel_config')
+      .maybeSingle()
+    if (data?.value) {
+      const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
+      const k = parsed?.systemSettings?.mapFirebase?.googleMapsApiKey
+      if (k && String(k).trim()) {
+        saveGoogleMapsApiKey(k)
+        return String(k).trim()
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return ''
 }
 
 export function loadGoogleMapsSdk(explicitKey) {
@@ -56,7 +90,7 @@ export function loadGoogleMapsSdk(explicitKey) {
   if (!key || typeof window === 'undefined' || sdkAuthFailed) {
     return Promise.resolve(null)
   }
-  if (window.google?.maps?.places && sdkLoadedKey === key) {
+  if (window.google?.maps && sdkLoadedKey === key) {
     return Promise.resolve(window.google)
   }
   if (sdkPromise && sdkLoadedKey === key) {
@@ -69,6 +103,7 @@ export function loadGoogleMapsSdk(explicitKey) {
   window.gm_authFailure = () => {
     sdkAuthFailed = true
     sdkPromise = null
+    window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
   }
 
   sdkPromise = new Promise((resolve) => {
@@ -98,68 +133,85 @@ export function loadGoogleMapsSdk(explicitKey) {
   return sdkPromise
 }
 
-export async function searchGooglePlacesIndia(query, explicitKey) {
-  const g = await loadGoogleMapsSdk(explicitKey)
-  if (!g?.maps?.places || sdkAuthFailed) return []
-
+/**
+ * Search Google Places API (New) across India for Hospitals, Clinics, and Localities.
+ * Returns { name, area, city, state, isHospital, placeId, lat, lng } without PIN codes.
+ */
+export async function searchGooglePlacesIndia(query, explicitKey, signal) {
+  const key = String(explicitKey || getGoogleMapsApiKey() || '').trim()
   const q = String(query || '').trim()
-  if (q.length < 2) return []
+  if (!key || q.length < 2) return []
 
-  const dummyDiv = document.createElement('div')
-  const placesSvc = new g.maps.places.PlacesService(dummyDiv)
-  const autoSvc = new g.maps.places.AutocompleteService()
+  const alreadyHosp = /hospital|clinic|aiims|medical|health|nursing|phc|chc|care/i.test(q)
+  const textQueryHosp = alreadyHosp ? q : `${q} hospital`
 
-  const hospitalQuery = /hospital|clinic|aiims|medical|health|nursing/i.test(q)
-    ? `${q}, India`
-    : `${q} hospital, India`
-
-  const [textHospResults, autoResults] = await Promise.all([
-    new Promise((res) => {
-      placesSvc.textSearch({ query: hospitalQuery, region: 'in' }, (results, status) => {
-        if (status === g.maps.places.PlacesServiceStatus.OK && Array.isArray(results)) {
-          res(results)
-        } else {
-          res([])
-        }
-      })
-    }),
-    new Promise((res) => {
-      autoSvc.getPlacePredictions(
-        { input: q, componentRestrictions: { country: 'in' } },
-        (preds, status) => {
-          if (status === g.maps.places.PlacesServiceStatus.OK && Array.isArray(preds)) {
-            res(preds)
-          } else {
-            res([])
-          }
-        }
-      )
-    }),
+  const [textHospRes, autoRes] = await Promise.all([
+    fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.formattedAddress,places.location,places.types',
+      },
+      body: JSON.stringify({
+        textQuery: textQueryHosp,
+        regionCode: 'IN',
+        maxResultCount: 18,
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
+    fetch('https://places.googleapis.com/v1/places:autocomplete', {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key,
+      },
+      body: JSON.stringify({
+        input: q,
+        includedRegionCodes: ['in'],
+        regionCode: 'IN',
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
   ])
 
   const out = []
-  textHospResults.slice(0, 15).forEach((r) => {
-    const loc = r?.geometry?.location
-    const name = cleanPin(r?.name || '')
-    const addr = cleanPin(r?.formatted_address || '').replace(/,?\s*India$/i, '')
-    if (!name) return
+
+  ;(textHospRes?.places || []).forEach((p) => {
+    const rawName = cleanPin(p?.displayName?.text || '').split('|')[0].trim()
+    const addr = cleanPin(p?.formattedAddress || '').replace(/,?\s*India$/i, '')
+    const loc = p?.location
+    const types = Array.isArray(p?.types) ? p.types : []
+    const isHosp =
+      types.some((t) =>
+        ['hospital', 'medical_center', 'general_hospital', 'medical_clinic', 'doctor', 'health'].includes(t)
+      ) || /hospital|clinic|aiims|medical|health|nursing|care|dispensary/i.test(`${rawName} ${addr}`)
+    if (!rawName) return
     out.push({
-      name,
-      area: addr,
+      name: isHosp ? rawName : '',
+      area: isHosp ? addr : [rawName, addr].filter(Boolean).join(', '),
       city: '',
       state: '',
-      isHospital: true,
-      placeId: r.place_id,
-      lat: loc ? Number(loc.lat()) : undefined,
-      lng: loc ? Number(loc.lng()) : undefined,
+      isHospital: isHosp,
+      placeId: p.id,
+      lat: Number.isFinite(Number(loc?.latitude)) ? Number(loc.latitude) : undefined,
+      lng: Number.isFinite(Number(loc?.longitude)) ? Number(loc.longitude) : undefined,
     })
   })
 
-  autoResults.slice(0, 10).forEach((p) => {
-    const main = cleanPin(p?.structured_formatting?.main_text || p?.description || '')
-    const sec = cleanPin(p?.structured_formatting?.secondary_text || '').replace(/,?\s*India$/i, '')
+  ;(autoRes?.suggestions || []).forEach((s) => {
+    const pred = s?.placePrediction
+    if (!pred) return
+    const main = cleanPin(pred?.structuredFormat?.mainText?.text || pred?.text?.text || '')
+    const sec = cleanPin(pred?.structuredFormat?.secondaryText?.text || '').replace(/,?\s*India$/i, '')
+    const types = Array.isArray(pred?.types) ? pred.types : []
     const isHosp =
-      (Array.isArray(p.types) && (p.types.includes('hospital') || p.types.includes('doctor') || p.types.includes('health'))) ||
+      types.some((t) => ['hospital', 'medical_center', 'doctor', 'health'].includes(t)) ||
       /hospital|clinic|aiims|medical|health|nursing|care/i.test(`${main} ${sec}`)
     if (!main) return
     out.push({
@@ -168,7 +220,7 @@ export async function searchGooglePlacesIndia(query, explicitKey) {
       city: '',
       state: '',
       isHospital: isHosp,
-      placeId: p.place_id,
+      placeId: pred.placeId,
     })
   })
 
@@ -176,18 +228,89 @@ export async function searchGooglePlacesIndia(query, explicitKey) {
 }
 
 export async function resolveGooglePlaceCoords(placeId, explicitKey) {
-  if (!placeId) return null
-  const g = await loadGoogleMapsSdk(explicitKey)
-  if (!g?.maps?.places || sdkAuthFailed) return null
-  const svc = new g.maps.places.PlacesService(document.createElement('div'))
-  return new Promise((res) => {
-    svc.getDetails({ placeId, fields: ['geometry', 'name', 'formatted_address'] }, (place, status) => {
-      const loc = place?.geometry?.location
-      if (status === g.maps.places.PlacesServiceStatus.OK && loc) {
-        res({ lat: Number(loc.lat()), lng: Number(loc.lng()) })
-      } else {
-        res(null)
-      }
+  const key = String(explicitKey || getGoogleMapsApiKey() || '').trim()
+  if (!key || !placeId) return null
+  try {
+    const cleanId = String(placeId).replace(/^places\//, '')
+    const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(cleanId)}`, {
+      headers: {
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask': 'location,displayName,formattedAddress',
+      },
     })
-  })
+    if (!res.ok) return null
+    const d = await res.json()
+    const lat = Number(d?.location?.latitude)
+    const lng = Number(d?.location?.longitude)
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      return { lat, lng }
+    }
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+function decodeEncodedPolyline(encoded) {
+  const points = []
+  let index = 0
+  let lat = 0
+  let lng = 0
+  while (index < encoded.length) {
+    let b
+    let shift = 0
+    let result = 0
+    do {
+      b = encoded.charCodeAt(index++) - 63
+      result |= (b & 0x1f) << shift
+      shift += 5
+    } while (b >= 0x20)
+    const dlat = (result & 1) !== 0 ? ~(result >> 1) : result >> 1
+    lat += dlat
+
+    shift = 0
+    result = 0
+    do {
+      b = encoded.charCodeAt(index++) - 63
+      result |= (b & 0x1f) << shift
+      shift += 5
+    } while (b >= 0x20)
+    const dlng = (result & 1) !== 0 ? ~(result >> 1) : result >> 1
+    lng += dlng
+
+    points.push({ lat: lat / 1e5, lng: lng / 1e5 })
+  }
+  return points
+}
+
+export async function fetchGoogleRouteV2(origin, destination, explicitKey) {
+  const key = String(explicitKey || getGoogleMapsApiKey() || '').trim()
+  if (!key || !origin?.lat || !destination?.lat) return null
+  try {
+    const res = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': key,
+        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline',
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+        destination: { location: { latLng: { latitude: destination.lat, longitude: destination.lng } } },
+        travelMode: 'DRIVE',
+      }),
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    const route = data?.routes?.[0]
+    if (!route) return null
+    const km = Math.max(0.5, Math.round((Number(route.distanceMeters || 0) / 1000) * 10) / 10)
+    const secMatch = String(route.duration || '').match(/(\d+)/)
+    const min = Math.max(2, Math.round((secMatch ? Number(secMatch[1]) : km * 90) / 60))
+    const encoded = route?.polyline?.encodedPolyline
+    const path = encoded ? decodeEncodedPolyline(encoded) : []
+    return { km, min, path }
+  } catch {
+    return null
+  }
 }

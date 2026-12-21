@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, ExternalLink, MapPin, Minus, Navigation, Plus, Siren } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
-import { getGoogleMapsApiKey, loadGoogleMapsSdk } from '../utils/googleMapsLoader'
+import {
+  fetchGoogleRouteV2,
+  getGoogleMapsApiKey,
+  loadGoogleMapsSdk,
+  syncGoogleMapsKeyFromSupabase,
+} from '../utils/googleMapsLoader'
+
+const AMBULANCE_MARKER_SVG =
+  'data:image/svg+xml;charset=UTF-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="38" height="26" viewBox="0 0 38 26"><rect x="1" y="2" width="36" height="22" rx="6" fill="#ffffff" stroke="#16a34a" stroke-width="2"/><rect x="4" y="15" width="22" height="5" rx="1.5" fill="#d9f91b"/><rect x="14" y="5" width="3" height="9" rx="1" fill="#ef4444"/><rect x="11" y="8" width="9" height="3" rx="1" fill="#ef4444"/><circle cx="31" cy="7" r="2.5" fill="#22c55e"/></svg>'
+  )
 
 const KNOWN_PLACE_COORDS = [
   { match: 'bombay hospital', lat: 22.7533, lng: 75.8937 },
@@ -136,8 +147,20 @@ export function GoogleLiveAmbulanceMap({
   const dropShortName = String(drop || '').split(',')[0].trim()
   const [mapMode, setMapMode] = useState('route') // 'route' | 'gmap'
   const [sdkReady, setSdkReady] = useState(false)
+  const [googleRouteStats, setGoogleRouteStats] = useState(null)
   const gMapDivRef = useRef(null)
-  const apiKey = getGoogleMapsApiKey()
+  const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
+
+  useEffect(() => {
+    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    window.addEventListener('saiseva_gmap_key_updated', refresh)
+    if (!getGoogleMapsApiKey()) {
+      syncGoogleMapsKeyFromSupabase().then((k) => {
+        if (k) setApiKey(k)
+      })
+    }
+    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+  }, [])
 
   const [fromCoords, setFromCoords] = useState(() =>
     fromCoordsOverride
@@ -152,52 +175,109 @@ export function GoogleLiveAmbulanceMap({
   const [loopProgress, setLoopProgress] = useState(0.08)
   const [patrolTick, setPatrolTick] = useState(0)
 
-  // Activate official Google Maps JS SDK when a Google Maps API key is configured
+  // Activate official Google Maps JS SDK + Routes API v2 + 7 patrolling ambulances near FROM
   useEffect(() => {
     if (!apiKey) {
       setSdkReady(false)
+      setGoogleRouteStats(null)
       return
     }
     let active = true
+    let patrolTimer = null
     loadGoogleMapsSdk(apiKey).then((g) => {
-      if (!active || !g?.maps || !gMapDivRef.current) return
+      if (!active || !g?.maps || !gMapDivRef.current) {
+        if (active) setSdkReady(false)
+        return
+      }
       try {
         const map = new g.maps.Map(gMapDivRef.current, {
           center: { lat: fromCoords.lat, lng: fromCoords.lng },
-          zoom: 13,
+          zoom: hasDrop ? 13 : 15,
           disableDefaultUI: false,
+          mapTypeControl: false,
+          streetViewControl: false,
           gestureHandling: 'cooperative',
         })
+
+        // Marker A (Customer FROM)
         new g.maps.Marker({
           position: { lat: fromCoords.lat, lng: fromCoords.lng },
           map,
-          label: 'A',
+          label: { text: 'A', color: '#ffffff', fontWeight: 'bold' },
           title: pickup || 'Pickup (FROM)',
         })
+
+        // 7 always-visible patrolling Ambulance markers near Customer FROM
+        const ambIcon = {
+          url: AMBULANCE_MARKER_SVG,
+          scaledSize: new g.maps.Size(34, 24),
+          anchor: new g.maps.Point(17, 12),
+        }
+        const nearbyMarkers = NEARBY_FROM_AMBULANCES.map((a, idx) => {
+          const baseDLat = a.dy * -0.00018
+          const baseDLng = a.dx * 0.00018
+          const marker = new g.maps.Marker({
+            position: { lat: fromCoords.lat + baseDLat, lng: fromCoords.lng + baseDLng },
+            map,
+            icon: ambIcon,
+            title: `Ambulance ${idx + 1} (Nearby FROM)`,
+          })
+          return { a, baseDLat, baseDLng, marker }
+        })
+
+        let step = 0
+        patrolTimer = window.setInterval(() => {
+          step = (step + 1) % 10000
+          nearbyMarkers.forEach(({ a, baseDLat, baseDLng, marker }) => {
+            marker.setPosition({
+              lat: fromCoords.lat + baseDLat + Math.cos(step * a.speed + a.phase) * 0.0009,
+              lng: fromCoords.lng + baseDLng + Math.sin(step * a.speed + a.phase) * 0.0009,
+            })
+          })
+        }, 550)
+
         if (hasDrop) {
           const dropMarker = new g.maps.Marker({
             position: { lat: toCoords.lat, lng: toCoords.lng },
             map,
-            label: 'B',
+            label: { text: 'B', color: '#ffffff', fontWeight: 'bold' },
             title: drop,
           })
           const info = new g.maps.InfoWindow({
-            content: `<div style="font-size:12px;font-weight:700;max-width:200px;">${String(drop).replace(/</g, '&lt;')}</div>`,
+            content: `<div style="font-size:12px;font-weight:700;color:#0f172a;max-width:210px;line-height:1.35;">${String(
+              drop
+            ).replace(/</g, '&lt;')}</div>`,
           })
           info.open(map, dropMarker)
-          const dirSvc = new g.maps.DirectionsService()
-          const dirRenderer = new g.maps.DirectionsRenderer({ map, suppressMarkers: true })
-          dirSvc.route(
-            {
-              origin: { lat: fromCoords.lat, lng: fromCoords.lng },
-              destination: { lat: toCoords.lat, lng: toCoords.lng },
-              travelMode: g.maps.TravelMode.DRIVING,
-            },
-            (res, status) => {
-              if (status === 'OK') dirRenderer.setDirections(res)
-            }
-          )
+
+          const bounds = new g.maps.LatLngBounds()
+          bounds.extend({ lat: fromCoords.lat, lng: fromCoords.lng })
+          bounds.extend({ lat: toCoords.lat, lng: toCoords.lng })
+          map.fitBounds(bounds, { top: 44, right: 24, bottom: 44, left: 24 })
+
+          fetchGoogleRouteV2(fromCoords, toCoords, apiKey).then((rt) => {
+            if (!active || !rt) return
+            setGoogleRouteStats({ km: rt.km, min: rt.min })
+            const polyPath =
+              rt.path.length >= 2
+                ? rt.path
+                : [
+                    { lat: fromCoords.lat, lng: fromCoords.lng },
+                    { lat: toCoords.lat, lng: toCoords.lng },
+                  ]
+            new g.maps.Polyline({
+              path: polyPath,
+              geodesic: true,
+              strokeColor: '#2563EB',
+              strokeOpacity: 0.9,
+              strokeWeight: 5,
+              map,
+            })
+          })
+        } else {
+          setGoogleRouteStats(null)
         }
+
         setSdkReady(true)
       } catch {
         setSdkReady(false)
@@ -205,6 +285,7 @@ export function GoogleLiveAmbulanceMap({
     })
     return () => {
       active = false
+      if (patrolTimer) window.clearInterval(patrolTimer)
     }
   }, [apiKey, fromCoords.lat, fromCoords.lng, toCoords.lat, toCoords.lng, pickup, drop, hasDrop])
 
@@ -340,8 +421,9 @@ export function GoogleLiveAmbulanceMap({
     return { W, H, fromPx, toPx, ctrl, tiles }
   }, [fromCoords, toCoords, homeMode, hasDrop])
 
-  const roadKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
-  const etaMin = useMemo(() => Math.max(4, Math.round((roadKm / 40) * 60)), [roadKm])
+  const calcKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
+  const roadKm = googleRouteStats?.km || calcKm
+  const etaMin = googleRouteStats?.min || Math.max(4, Math.round((roadKm / 40) * 60))
   const nearbyFromAmbulances = useMemo(
     () =>
       computeNearbyAmbulancePositions(
@@ -391,9 +473,14 @@ export function GoogleLiveAmbulanceMap({
       )}
 
       <div className={`relative w-full ${heightClass} bg-[#E5E7EB] overflow-hidden select-none`}>
-        {sdkReady ? (
-          <div ref={gMapDivRef} className="w-full h-full" />
-        ) : mapMode === 'gmap' ? (
+        {/* Always mounted with full dimensions so Google Maps JS SDK initializes cleanly */}
+        <div
+          ref={gMapDivRef}
+          className={`absolute inset-0 w-full h-full ${
+            sdkReady ? 'z-10 opacity-100' : 'opacity-0 pointer-events-none'
+          }`}
+        />
+        {!sdkReady && mapMode === 'gmap' ? (
           <iframe
             title="Live Google Map"
             src={
@@ -408,7 +495,7 @@ export function GoogleLiveAmbulanceMap({
             className="w-full h-full border-0 block"
             referrerPolicy="no-referrer-when-downgrade"
           />
-        ) : (
+        ) : !sdkReady ? (
           <div className="absolute inset-0 pointer-events-none">
             {/* Real Google Map Road Tiles with OpenStreetMap fallback */}
             <div className="absolute inset-0">
@@ -552,11 +639,11 @@ export function GoogleLiveAmbulanceMap({
               </div>
             )}
           </div>
-        )}
+        ) : null}
 
         {/* Top-Left Live Fleet Count Near FROM + Top-Right Google Map Live Toggle */}
         <div
-          className={`pointer-events-none absolute left-2 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 ${
+          className={`pointer-events-none absolute left-2 z-20 px-2.5 py-1 rounded-full bg-slate-900/85 text-white text-[10px] font-extrabold shadow flex items-center gap-1.5 border border-white/15 ${
             homeMode ? 'top-3' : 'top-2'
           }`}
         >
@@ -583,8 +670,8 @@ export function GoogleLiveAmbulanceMap({
         {/* Bottom Status Pills & WhatsApp Support */}
         {homeMode ? (
           <>
-            {hasDrop && mapMode === 'route' && (
-              <div className="pointer-events-none absolute bottom-3 left-2.5 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[10px] font-extrabold shadow border border-slate-200 max-w-[75%] truncate">
+            {(hasDrop && (sdkReady || mapMode === 'route')) && (
+              <div className="pointer-events-none absolute bottom-3 left-2.5 z-20 px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 text-[10px] font-extrabold shadow border border-slate-200 max-w-[75%] truncate">
                 {roadKm} km • {etaMin} min • {dropShortName}
               </div>
             )}
@@ -592,7 +679,7 @@ export function GoogleLiveAmbulanceMap({
               href="https://wa.me/918658941501?text=Hi%20Sai%20Seva%20Ambulance%2C%20I%20need%20urgent%20ambulance%20booking"
               target="_blank"
               rel="noopener noreferrer"
-              className="pointer-events-auto absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white shadow-lg flex items-center justify-center border-2 border-white transition"
+              className="pointer-events-auto absolute bottom-3 right-3 z-20 w-11 h-11 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white shadow-lg flex items-center justify-center border-2 border-white transition"
               title="WhatsApp 24x7 Ambulance Support"
             >
               <svg viewBox="0 0 24 24" fill="currentColor" className="w-6 h-6">
@@ -601,7 +688,7 @@ export function GoogleLiveAmbulanceMap({
             </a>
           </>
         ) : (
-          <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2 text-[10px] font-bold">
+          <div className="pointer-events-none absolute bottom-2 left-2 right-2 z-20 flex items-center justify-between gap-2 text-[10px] font-bold">
             <span className="px-2.5 py-1 rounded-lg bg-white/95 text-slate-900 shadow border border-slate-200 truncate max-w-[48%]">
               A: {String(pickup || 'Pickup').slice(0, 26)}
             </span>
