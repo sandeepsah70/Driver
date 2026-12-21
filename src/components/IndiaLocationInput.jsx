@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Building2, MapPin, Search, X } from 'lucide-react'
 import { INDIA_HOSPITALS_DIRECTORY } from '../data/indiaHospitals'
+import { BHUBANESWAR_HOSPITALS, BHUBANESWAR_PLACES } from '../data/bhubaneswarDirectory'
 
-// Curated fast-access All-India cities & localities (merged with Pan-India Hospital Directory)
+// Curated fast-access All-India cities & localities (merged with Pan-India + Bhubaneswar directories)
 const INDIA_QUICK_LOCATIONS = [
   ...INDIA_HOSPITALS_DIRECTORY.map((h) => ({ ...h, isHospital: true })),
+  ...BHUBANESWAR_HOSPITALS.map((h) => ({ ...h, isHospital: true })),
+  ...BHUBANESWAR_PLACES,
   { area: 'Connaught Place', city: 'New Delhi', state: 'Delhi' },
   { area: 'Uttam Nagar', city: 'New Delhi', state: 'Delhi' },
   { area: 'Dwarka Sector 10', city: 'New Delhi', state: 'Delhi' },
@@ -47,6 +50,12 @@ function stripPinCode(val) {
     .replace(/\s*[-–,]?\s*\b\d{6}\b/g, '')
     .replace(/,\s*,+/g, ',')
     .replace(/^[,\s]+|[,\s]+$/g, '')
+}
+
+function normalizeIndiaQuery(raw) {
+  return String(raw || '')
+    .replace(/\b(bhuvneshwar|bhubneshwar|bhuvaneshwar|bhubaneshwar|bbsr)\b/gi, 'Bhubaneswar')
+    .trim()
 }
 
 function formatLocationLabel(item) {
@@ -223,7 +232,8 @@ export function IndiaLocationInput({
 
   // Query Pan-India Hospitals (small & large private/gov) + general places when typing >= 2 chars
   useEffect(() => {
-    const q = (value || '').trim()
+    const rawQ = (value || '').trim()
+    const q = normalizeIndiaQuery(rawQ)
     if (!open || q.length < 2) return
 
     const controller = new AbortController()
@@ -337,7 +347,7 @@ export function IndiaLocationInput({
     }
   }, [value, open])
 
-  const qLower = (value || '').trim().toLowerCase()
+  const qLower = normalizeIndiaQuery(value || '').toLowerCase()
   const qWords = qLower.split(/\s+/).filter(Boolean)
   const localMatches = INDIA_QUICK_LOCATIONS.filter((item) => {
     if (!qLower) return true
@@ -393,7 +403,7 @@ export function IndiaLocationInput({
       </div>
 
       {open && (combined.length > 0 || loading) && (
-        <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl max-h-72 overflow-y-auto divide-y divide-slate-100">
+        <div className="absolute left-0 right-0 top-full mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl max-h-80 overflow-y-auto divide-y divide-slate-100">
           <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-bold text-slate-500 flex items-center justify-between">
             <span className="flex items-center gap-1">
               <Search className="w-3 h-3" /> All India Govt &amp; Private Hospitals &amp; Places
@@ -401,7 +411,7 @@ export function IndiaLocationInput({
             {loading && <span className="text-green-700">Searching...</span>}
           </div>
 
-          {combined.slice(0, 30).map((item, idx) => (
+          {combined.slice(0, 60).map((item, idx) => (
             <button
               key={`${item.name || item.area}-${item.city}-${idx}`}
               type="button"

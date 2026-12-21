@@ -31,6 +31,15 @@ const KNOWN_PLACE_COORDS = [
   { match: 'nagpur', lat: 21.1458, lng: 79.0882 },
   { match: 'surat', lat: 21.1702, lng: 72.8311 },
   { match: 'patna', lat: 25.5941, lng: 85.1376 },
+  { match: 'bhubaneswar', lat: 20.2961, lng: 85.8245 },
+  { match: 'bhuvneshwar', lat: 20.2961, lng: 85.8245 },
+  { match: 'bhubaneshwar', lat: 20.2961, lng: 85.8245 },
+  { match: 'patia', lat: 20.3605, lng: 85.8248 },
+  { match: 'khandagiri', lat: 20.2661, lng: 85.7832 },
+  { match: 'saheed nagar', lat: 20.2887, lng: 85.8488 },
+  { match: 'capital hospital', lat: 20.2601, lng: 85.8227 },
+  { match: 'kims', lat: 20.3533, lng: 85.8141 },
+  { match: 'sum hospital', lat: 20.2835, lng: 85.7697 },
 ]
 
 function parseOrLookupLocalCoords(label, fallback) {
