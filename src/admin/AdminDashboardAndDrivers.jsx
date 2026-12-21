@@ -815,6 +815,7 @@ export function AdminDriversSection({
   customerBookings = [],
   transactions,
   config,
+  portalAuthAccounts = { drivers: {}, customers: {} },
   onNavigate,
   onApproveDriver,
   onDisapproveDriver,
@@ -1849,6 +1850,9 @@ export function AdminDriversSection({
                   const appStatus = getDriverApprovalStatus(d)
                   const meta = getDriverMeta(d)
                   const menuOpen = openMenuId === d.id
+                  const phone10 = String(d.mobile || '').replace(/\D/g, '').slice(-10)
+                  const driverPassword =
+                    meta._auth?.password || portalAuthAccounts?.drivers?.[phone10]?.password || ''
                   return (
                     <tr key={d.id} className="hover:bg-slate-50/80">
                       <td className="py-3.5 px-3 font-semibold text-slate-600">{idx + 1}</td>
@@ -1871,7 +1875,14 @@ export function AdminDriversSection({
                         {meta.serviceLocation || 'India'}
                       </td>
                       <td className="py-3.5 px-3 text-slate-600">{d.email || '—'}</td>
-                      <td className="py-3.5 px-3 font-semibold text-slate-700">{d.mobile}</td>
+                      <td className="py-3.5 px-3 font-semibold text-slate-700">
+                        <div>{d.mobile}</div>
+                        {driverPassword && (
+                          <div className="text-[10px] text-indigo-700 font-bold mt-0.5">
+                            Pass: {driverPassword}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3.5 px-3 text-slate-600">
                         <div className="font-semibold text-slate-800">{d.vehicle_name || 'Ambulance'}</div>
                         <div className="text-[10px] text-slate-400">{d.vehicle_number || '—'}</div>

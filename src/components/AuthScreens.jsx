@@ -18,6 +18,8 @@ import {
   Users,
 } from 'lucide-react'
 import { AmbulanceIllustration, BrandLogo, DriverAvatar } from './BrandAssets'
+import { unlockOrderAudio } from '../hospital/hospitalStore'
+import { loginDriverWithPassword, registerDriverWithPassword } from '../lib/supabaseClient'
 
 function AuthShell({ children }) {
   return (
@@ -59,19 +61,28 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
 
         <div className="relative z-10 space-y-3">
           <button
-            onClick={onGetStarted}
+            onClick={() => {
+              unlockOrderAudio()
+              onGetStarted()
+            }}
             className="w-full py-3.5 rounded-xl bg-[#111827] hover:bg-black text-white font-semibold text-base shadow-md transition active:scale-[0.99] cursor-pointer"
           >
-            Get Started
+            Get Started (Sign Up)
           </button>
           <button
-            onClick={onLogin}
+            onClick={() => {
+              unlockOrderAudio()
+              onLogin()
+            }}
             className="w-full py-3.5 rounded-xl bg-white hover:bg-slate-50 text-slate-900 font-semibold text-base border border-slate-300 shadow-xs transition active:scale-[0.99] cursor-pointer"
           >
-            Login
+            Login (Phone &amp; Password)
           </button>
           <button
-            onClick={onDemo}
+            onClick={() => {
+              unlockOrderAudio()
+              onDemo()
+            }}
             className="w-full py-2 text-xs font-semibold text-green-700 hover:text-green-800 transition cursor-pointer"
           >
             Skip to Live Driver Dashboard (Demo) →
@@ -83,28 +94,48 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
 }
 
 export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
-  const [authMode, setAuthMode] = useState('otp') // 'otp' | 'password'
-  const [mobile, setMobile] = useState('98765 43210')
-  const [password, setPassword] = useState('driver@2026')
+  const [authMode, setAuthMode] = useState('password') // 'password' | 'otp'
+  const [mobile, setMobile] = useState('')
+  const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [otpSent, setOtpSent] = useState(false)
   const [otp, setOtp] = useState('4829')
   const [forgotOpen, setForgotOpen] = useState(false)
-  const [resetMobile, setResetMobile] = useState('98765 43210')
+  const [resetMobile, setResetMobile] = useState('')
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!mobile.trim()) {
-      showToast('Please enter a valid mobile number', 'error')
+    unlockOrderAudio()
+    const digits = mobile.replace(/\D/g, '')
+    if (digits.length < 10) {
+      showToast('Please enter a valid 10-digit phone number', 'error')
       return
     }
-    if (authMode === 'otp' && !otpSent) {
-      setOtpSent(true)
-      showToast('OTP sent to +91 ' + mobile + ' (Use 4829)', 'success')
+    if (authMode === 'otp') {
+      if (!otpSent) {
+        setOtpSent(true)
+        showToast('OTP sent to +91 ' + digits.slice(-10) + ' (Use 4829)', 'success')
+        return
+      }
+      if (otp !== '4829') {
+        showToast('Invalid OTP (Use 4829)', 'error')
+        return
+      }
+      showToast('Signed in via OTP!', 'success')
+      onSuccess({ driver: { mobile: `+91 ${digits.slice(-10)}` } })
       return
     }
-    showToast('Welcome back! Signed in as Rakesh Kumar', 'success')
-    onSuccess(`+91 ${mobile}`)
+
+    setSubmitting(true)
+    const res = await loginDriverWithPassword(mobile, password)
+    setSubmitting(false)
+    if (!res.ok) {
+      showToast(res.error || 'Login failed', 'error')
+      return
+    }
+    showToast(`Welcome back, ${res.driver.name}!`, 'success')
+    onSuccess(res)
   }
 
   return (
@@ -128,8 +159,17 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
           </p>
         </div>
 
-        {/* Toggle OTP vs Password (combining Ola + Ambulance App login) */}
+        {/* Toggle Password vs OTP */}
         <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-5">
+          <button
+            type="button"
+            onClick={() => setAuthMode('password')}
+            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              authMode === 'password' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+            }`}
+          >
+            Phone &amp; Password
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -140,16 +180,7 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
               authMode === 'otp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
             }`}
           >
-            OTP Login (Ola Style)
-          </button>
-          <button
-            type="button"
-            onClick={() => setAuthMode('password')}
-            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              authMode === 'password' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-            }`}
-          >
-            Password Login
+            OTP Login
           </button>
         </div>
 
@@ -214,9 +245,16 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition active:scale-[0.99] cursor-pointer"
+            disabled={submitting}
+            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition active:scale-[0.99] cursor-pointer disabled:opacity-60"
           >
-            {authMode === 'otp' ? (otpSent ? 'Verify & Login' : 'Continue') : 'Login'}
+            {submitting
+              ? 'Verifying...'
+              : authMode === 'otp'
+              ? otpSent
+                ? 'Verify & Login'
+                : 'Continue'
+              : 'Login with Phone & Password'}
           </button>
         </form>
 
@@ -303,25 +341,27 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
   )
 }
 
-export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, onBackToLogin, onComplete, showToast }) {
+export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, onComplete, showToast }) {
   const [step, setStep] = useState(1)
+  const [showRegPwd, setShowRegPwd] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [driver, setDriver] = useState({
-    name: initialDriver.name || 'Rakesh Kumar',
-    mobile: initialDriver.mobile || '+91 98765 43210',
-    email: initialDriver.email || 'rakesh.driver@ambulance.in',
-    dob: initialDriver.dob || '15-07-1995',
-    gender: initialDriver.gender || 'Male',
-    photoUrl: initialDriver.photoUrl || '',
+    name: '',
+    mobile: '',
+    email: '',
+    dob: '',
+    gender: 'Male',
+    photoUrl: '',
     password: '',
     confirmPassword: '',
   })
 
   const [vehicle, setVehicle] = useState({
-    name: initialVehicle.name || 'Maruti Suzuki Eeco',
-    type: initialVehicle.type || 'Maruti Suzuki Eeco',
-    brand: initialVehicle.brand || 'Maruti Suzuki',
-    model: initialVehicle.model || 'Eeco Ambulance',
-    number: initialVehicle.number || 'UP32 AB 1234',
+    name: initialVehicle?.name || 'Maruti Suzuki Eeco',
+    type: initialVehicle?.type || 'Maruti Suzuki Eeco',
+    brand: initialVehicle?.brand || 'Maruti Suzuki',
+    model: initialVehicle?.model || 'Eeco Ambulance',
+    number: '',
     photoUploaded: true,
   })
 
@@ -341,18 +381,52 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
   const toggleDoc = (key) => {
     setDocs((prev) => ({
       ...prev,
-      [key]: { ...prev[key], uploaded: !prev[key].uploaded, verified: !prev[key].uploaded },
+      [key]: { ...prev[key], uploaded: !prev[key].uploaded, verified: false },
     }))
   }
 
-  const handleSubmitAll = () => {
+  const handleNextStep1 = () => {
+    if (!driver.name.trim()) {
+      showToast('Please enter Full Name', 'error')
+      return
+    }
+    const digits = driver.mobile.replace(/\D/g, '')
+    if (digits.length < 10) {
+      showToast('Please enter a valid 10-digit Mobile Number', 'error')
+      return
+    }
+    if (!driver.password || driver.password.trim().length < 4) {
+      showToast('Please set a Password (minimum 4 characters)', 'error')
+      return
+    }
+    if (driver.password !== driver.confirmPassword) {
+      showToast('Password & Confirm Password do not match', 'error')
+      return
+    }
+    setStep(2)
+  }
+
+  const handleSubmitAll = async () => {
+    unlockOrderAudio()
     const allUploaded = Object.values(docs).every((d) => d.uploaded)
     if (!allUploaded) {
       showToast('Please upload all required documents to continue', 'error')
       return
     }
-    showToast('Application submitted & verified! Welcome aboard.', 'success')
-    onComplete({ driver, vehicle, docs })
+    setSubmitting(true)
+    const regInfo = await registerDriverWithPassword({ driver, vehicle, docs })
+    setSubmitting(false)
+    showToast('Driver Registered & Synced to Admin Panel!', 'success')
+    onComplete({
+      driver: {
+        ...driver,
+        driverId: regInfo.driverId,
+        mobile: regInfo.mobile,
+        status: 'Pending Approval',
+      },
+      vehicle,
+      docs,
+    })
   }
 
   const stepLabels = ['Personal', 'Vehicle', 'Documents']
@@ -451,8 +525,45 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
                 <div className="mt-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-green-600">
                   <Phone className="w-4 h-4 text-slate-500" />
                   <input
+                    type="tel"
                     value={driver.mobile}
                     onChange={(e) => setDriver({ ...driver, mobile: e.target.value })}
+                    placeholder="10-digit mobile number"
+                    className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 ml-1">Set Password *</label>
+                <div className="mt-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-green-600">
+                  <Lock className="w-4 h-4 text-slate-500" />
+                  <input
+                    type={showRegPwd ? 'text' : 'password'}
+                    value={driver.password}
+                    onChange={(e) => setDriver({ ...driver, password: e.target.value })}
+                    placeholder="Create password (min 4 chars)"
+                    className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowRegPwd((v) => !v)}
+                    className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showRegPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-500 ml-1">Confirm Password *</label>
+                <div className="mt-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus-within:bg-white focus-within:border-green-600">
+                  <Lock className="w-4 h-4 text-slate-500" />
+                  <input
+                    type={showRegPwd ? 'text' : 'password'}
+                    value={driver.confirmPassword}
+                    onChange={(e) => setDriver({ ...driver, confirmPassword: e.target.value })}
+                    placeholder="Re-enter password"
                     className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
                   />
                 </div>
@@ -507,7 +618,7 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
 
             <button
               type="button"
-              onClick={() => setStep(2)}
+              onClick={handleNextStep1}
               className="mt-6 w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition cursor-pointer"
             >
               Next
@@ -665,11 +776,12 @@ export function RegistrationFlow({ initialDriver, initialVehicle, initialDocs, o
 
             <button
               type="button"
+              disabled={submitting}
               onClick={handleSubmitAll}
-              className="mt-auto pt-4"
+              className="mt-auto pt-4 cursor-pointer disabled:opacity-60"
             >
               <span className="block w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition text-center">
-                Submit Application
+                {submitting ? 'Submitting to Admin...' : 'Submit Application'}
               </span>
             </button>
           </div>

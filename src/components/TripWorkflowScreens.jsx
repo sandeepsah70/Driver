@@ -90,6 +90,47 @@ export function InquiryDetailsScreen({
         )}
 
         <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-xl px-3.5 py-2.5">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-400">Customer / Patient</div>
+              <div className="text-sm font-extrabold text-slate-900">
+                {inquiry.patientName || 'Patient'}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {inquiry.category && (
+                <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold">
+                  {inquiry.category}
+                </span>
+              )}
+              {inquiry.paymentMode && (
+                <span className="px-2.5 py-1 rounded-lg bg-purple-50 text-purple-700 text-[11px] font-bold">
+                  {inquiry.paymentMode}
+                </span>
+              )}
+              {Number(inquiry.shiftingBoys || 0) > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 text-[11px] font-bold">
+                  +{inquiry.shiftingBoys} Shifting Boy(s)
+                </span>
+              )}
+              {inquiry.freezerBox && (
+                <span className="px-2.5 py-1 rounded-lg bg-cyan-50 text-cyan-800 text-[11px] font-bold">
+                  Freezer Box
+                </span>
+              )}
+              {Number(inquiry.rentalHours || 0) > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                  {inquiry.rentalHours}h Rental
+                </span>
+              )}
+              {inquiry.patientAge && (
+                <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-bold">
+                  Age {inquiry.patientAge} {inquiry.disease ? `• ${inquiry.disease}` : ''}
+                </span>
+              )}
+            </div>
+          </div>
+
           <div className="flex items-start gap-3">
             <MapPin className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
             <div>

@@ -85,6 +85,13 @@ export function App() {
   const rejectedOrderIdsRef = React.useRef(new Set())
   const seenLiveOrderIdsRef = React.useRef(new Set())
 
+  const showToast = React.useCallback((message, type = 'success') => {
+    setToast({ message, type, id: Date.now() })
+    setTimeout(() => {
+      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
+    }, 3000)
+  }, [])
+
   useEffect(() => {
     if (state.screen !== 'app') return
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
@@ -162,6 +169,9 @@ export function App() {
     }
     const pullCustomerOrders = async () => {
       const pending = await fetchPendingCustomerOrders()
+      const freshOrder = pending.find(
+        (o) => !rejectedOrderIdsRef.current.has(o.id) && !seenLiveOrderIdsRef.current.has(o.id)
+      )
       setState((prev) => {
         const filtered = pending.filter(
           (o) => !rejectedOrderIdsRef.current.has(o.id) && prev.activeTrip?.id !== o.id
@@ -202,6 +212,9 @@ export function App() {
             : prev.notifications,
         }
       })
+      if (freshOrder && freshOrder.pickup) {
+        showToast(`New Order: ${freshOrder.pickup} → ${freshOrder.drop}`, 'success')
+      }
     }
 
     pullCustomerOrders()
@@ -233,7 +246,7 @@ export function App() {
       supabase.removeChannel(channel)
       if (bc) bc.close()
     }
-  }, [state.screen, orderSoundEnabled])
+  }, [state.screen, orderSoundEnabled, showToast])
 
   // Keep Ringtone active while a live unaccepted customer order is waiting on On-Duty Driver phone
   const livePendingOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
@@ -263,8 +276,14 @@ export function App() {
         }
       }
     }
-    window.addEventListener('pointerdown', unlock)
-    return () => window.removeEventListener('pointerdown', unlock)
+    window.addEventListener('pointerdown', unlock, { passive: true })
+    window.addEventListener('touchstart', unlock, { passive: true })
+    window.addEventListener('keydown', unlock, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('touchstart', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
   }, [state.isOnline, state.activeTrip, orderSoundEnabled, livePendingOrdersCount])
 
   useEffect(() => {
@@ -277,13 +296,6 @@ export function App() {
       syncDriverState(state)
     }
   }, [state])
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type, id: Date.now() })
-    setTimeout(() => {
-      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
-    }, 3000)
-  }
 
   const t = TRANSLATIONS[state.language] || TRANSLATIONS.en
   const unreadCount = state.notifications.filter((n) => !n.read).length
@@ -560,9 +572,18 @@ export function App() {
     return (
       <>
         <SplashScreen
-          onGetStarted={() => setState((p) => ({ ...p, screen: 'register' }))}
-          onLogin={() => setState((p) => ({ ...p, screen: 'login' }))}
-          onDemo={() => setState((p) => ({ ...p, screen: 'app', activeTab: 'home' }))}
+          onGetStarted={() => {
+            unlockOrderAudio()
+            setState((p) => ({ ...p, screen: 'register' }))
+          }}
+          onLogin={() => {
+            unlockOrderAudio()
+            setState((p) => ({ ...p, screen: 'login' }))
+          }}
+          onDemo={() => {
+            unlockOrderAudio()
+            setState((p) => ({ ...p, screen: 'app', activeTab: 'home', isOnline: true, dutyMode: 'ON DUTY' }))
+          }}
         />
         <ToastBanner toast={toast} />
       </>
@@ -575,14 +596,19 @@ export function App() {
         <LoginScreen
           onBack={() => setState((p) => ({ ...p, screen: 'splash' }))}
           onRegister={() => setState((p) => ({ ...p, screen: 'register' }))}
-          onSuccess={(mobile) =>
+          onSuccess={(payload) => {
+            unlockOrderAudio()
             setState((p) => ({
               ...p,
               screen: 'app',
               activeTab: 'home',
-              driver: { ...p.driver, mobile },
+              isOnline: true,
+              dutyMode: 'ON DUTY',
+              driver: { ...p.driver, ...(payload?.driver || {}) },
+              vehicle: payload?.vehicle ? { ...p.vehicle, ...payload.vehicle } : p.vehicle,
+              documents: payload?.docs || p.documents,
             }))
-          }
+          }}
           showToast={showToast}
         />
         <ToastBanner toast={toast} />
@@ -598,16 +624,19 @@ export function App() {
           initialVehicle={state.vehicle}
           initialDocs={state.documents}
           onBackToLogin={() => setState((p) => ({ ...p, screen: 'login' }))}
-          onComplete={({ driver, vehicle, docs }) =>
+          onComplete={({ driver, vehicle, docs }) => {
+            unlockOrderAudio()
             setState((p) => ({
               ...p,
               screen: 'app',
               activeTab: 'home',
+              isOnline: true,
+              dutyMode: 'ON DUTY',
               driver: { ...p.driver, ...driver },
               vehicle: { ...p.vehicle, ...vehicle },
               documents: docs,
             }))
-          }
+          }}
           showToast={showToast}
         />
         <ToastBanner toast={toast} />

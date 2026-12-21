@@ -358,7 +358,7 @@ function playRingBurst() {
       osc2.frequency.setValueAtTime(freq2, now + startOffset)
 
       gain.gain.setValueAtTime(0.001, now + startOffset)
-      gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.28, now + startOffset + 0.03)
       gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur)
 
       osc1.connect(gain)
@@ -371,9 +371,13 @@ function playRingBurst() {
       osc2.stop(now + startOffset + dur + 0.02)
     }
 
-    // Classic double-ring burst
-    playTone(0, 0.35, 659.25, 880)
-    playTone(0.45, 0.4, 783.99, 1046.5)
+    // Loud crisp ambulance dispatch ringtone burst + vibrate on Android
+    playTone(0, 0.32, 659.25, 880)
+    playTone(0.38, 0.35, 783.99, 1046.5)
+    playTone(0.82, 0.38, 880, 1174.66)
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([300, 120, 300])
+    }
     return true
   } catch {
     return false

@@ -6,6 +6,316 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
 
 export const LIVE_ORDERS_LOCAL_KEY = 'sai_seva_live_customer_orders_v1'
+export const PORTAL_AUTH_LOCAL_KEY = 'sai_seva_portal_auth_accounts_v1'
+
+export function normalizePhone10(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  return digits.length >= 10 ? digits.slice(-10) : digits
+}
+
+export function formatPhoneIN(phone) {
+  const d = normalizePhone10(phone)
+  return d ? `+91 ${d.slice(0, 5)} ${d.slice(5)}` : String(phone || '').trim()
+}
+
+export function getDriverIdFromPhone(phone) {
+  const d = normalizePhone10(phone)
+  return d === '9876543210' ? 'DRV2026' : `DRV-${d || Date.now()}`
+}
+
+export async function fetchPortalAuthAccounts() {
+  let local = { drivers: {}, customers: {} }
+  try {
+    const raw = localStorage.getItem(PORTAL_AUTH_LOCAL_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') {
+        local = { drivers: parsed.drivers || {}, customers: parsed.customers || {} }
+      }
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const { data } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'portal_auth_accounts')
+      .maybeSingle()
+    if (data?.value) {
+      const remote = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
+      const merged = {
+        drivers: { ...(local.drivers || {}), ...(remote?.drivers || {}) },
+        customers: { ...(local.customers || {}), ...(remote?.customers || {}) },
+      }
+      localStorage.setItem(PORTAL_AUTH_LOCAL_KEY, JSON.stringify(merged))
+      return merged
+    }
+  } catch {
+    // fallback local
+  }
+  return local
+}
+
+export async function savePortalAuthAccounts(nextAccounts) {
+  try {
+    localStorage.setItem(PORTAL_AUTH_LOCAL_KEY, JSON.stringify(nextAccounts))
+  } catch {
+    // ignore
+  }
+  try {
+    await supabase.from('admin_settings').upsert({
+      key: 'portal_auth_accounts',
+      value: JSON.stringify(nextAccounts),
+      updated_at: new Date().toISOString(),
+    })
+  } catch {
+    // non-blocking
+  }
+}
+
+export async function registerDriverWithPassword({ driver, vehicle, docs }) {
+  const p10 = normalizePhone10(driver?.mobile)
+  const driverId = getDriverIdFromPhone(p10)
+  const formattedMobile = formatPhoneIN(p10)
+  const pwd = String(driver?.password || '').trim()
+  const nowIso = new Date().toISOString()
+
+  const accounts = await fetchPortalAuthAccounts()
+  accounts.drivers[p10] = {
+    id: driverId,
+    name: driver?.name || 'Driver Partner',
+    mobile: formattedMobile,
+    phone10: p10,
+    email: driver?.email || '',
+    dob: driver?.dob || '',
+    gender: driver?.gender || 'Male',
+    password: pwd,
+    vehicle: vehicle || {},
+    docs: docs || {},
+    createdAt: nowIso,
+  }
+  await savePortalAuthAccounts(accounts)
+
+  const docsWithAuth = {
+    ...(docs || {}),
+    _auth: { password: pwd, phone10: p10, registeredAt: nowIso },
+  }
+
+  try {
+    await supabase.from('drivers').upsert({
+      id: driverId,
+      name: driver?.name || 'Driver Partner',
+      mobile: formattedMobile,
+      email: driver?.email || '',
+      dob: driver?.dob || '',
+      gender: driver?.gender || 'Male',
+      rating: 4.8,
+      status: 'Pending Approval',
+      is_online: true,
+      duty_mode: 'ON DUTY',
+      vehicle_name: vehicle?.name || vehicle?.type || '',
+      vehicle_number: vehicle?.number || '',
+      vehicle_brand: vehicle?.brand || '',
+      vehicle_model: vehicle?.model || '',
+      documents: docsWithAuth,
+      updated_at: nowIso,
+    })
+  } catch {
+    // non-blocking
+  }
+
+  return {
+    driverId,
+    mobile: formattedMobile,
+    password: pwd,
+  }
+}
+
+export async function loginDriverWithPassword(mobile, password) {
+  const p10 = normalizePhone10(mobile)
+  if (!p10 || p10.length < 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit phone number' }
+  }
+  const pwd = String(password || '').trim()
+  if (!pwd) {
+    return { ok: false, error: 'Please enter your password' }
+  }
+
+  const accounts = await fetchPortalAuthAccounts()
+  let record = accounts.drivers?.[p10] || null
+
+  // Also check Supabase drivers table directly in case admin added the driver
+  let dbDriver = null
+  try {
+    const { data } = await supabase.from('drivers').select('*').limit(100)
+    if (Array.isArray(data)) {
+      dbDriver = data.find((d) => normalizePhone10(d.mobile) === p10) || null
+    }
+  } catch {
+    // ignore
+  }
+
+  const savedPwd = record?.password || dbDriver?.documents?._auth?.password || ''
+  const isDemoDefault = p10 === '9876543210' && (pwd === 'driver@2026' || pwd === savedPwd)
+
+  if (savedPwd && pwd !== savedPwd && !isDemoDefault) {
+    return { ok: false, error: 'Incorrect password for this phone number' }
+  }
+  if (!savedPwd && !dbDriver && !isDemoDefault) {
+    return { ok: false, error: 'Phone number not registered. Please Sign Up first.' }
+  }
+  if (dbDriver && !savedPwd && !isDemoDefault && pwd !== 'driver@2026') {
+    return { ok: false, error: 'Incorrect password (or use registered password)' }
+  }
+
+  const driverId = dbDriver?.id || record?.id || getDriverIdFromPhone(p10)
+  const formattedMobile = dbDriver?.mobile || record?.mobile || formatPhoneIN(p10)
+
+  if (!record) {
+    accounts.drivers[p10] = {
+      id: driverId,
+      name: dbDriver?.name || 'Driver Partner',
+      mobile: formattedMobile,
+      phone10: p10,
+      email: dbDriver?.email || '',
+      password: pwd,
+      createdAt: new Date().toISOString(),
+    }
+    await savePortalAuthAccounts(accounts)
+  }
+
+  return {
+    ok: true,
+    driver: {
+      driverId,
+      name: dbDriver?.name || record?.name || 'Rakesh Kumar',
+      mobile: formattedMobile,
+      email: dbDriver?.email || record?.email || '',
+      dob: dbDriver?.dob || record?.dob || '15-07-1995',
+      gender: dbDriver?.gender || record?.gender || 'Male',
+      status: dbDriver?.status || 'Verified',
+      password: pwd,
+    },
+    vehicle: dbDriver
+      ? {
+          name: dbDriver.vehicle_name || 'Maruti Suzuki Eeco',
+          type: dbDriver.vehicle_name || 'Maruti Suzuki Eeco',
+          brand: dbDriver.vehicle_brand || 'Maruti Suzuki',
+          model: dbDriver.vehicle_model || 'Eeco Ambulance',
+          number: dbDriver.vehicle_number || 'MP09 AB 1234',
+        }
+      : record?.vehicle || null,
+    docs: dbDriver?.documents || record?.docs || null,
+  }
+}
+
+export async function registerCustomerWithPassword({ name, mobile, password, email = '' }) {
+  const p10 = normalizePhone10(mobile)
+  const id = `CUST-${p10 || Date.now()}`
+  const formattedMobile = formatPhoneIN(p10)
+  const pwd = String(password || '').trim()
+  const nowIso = new Date().toISOString()
+
+  const accounts = await fetchPortalAuthAccounts()
+  accounts.customers[p10] = {
+    id,
+    name: name.trim(),
+    mobile: formattedMobile,
+    phone10: p10,
+    email: email.trim(),
+    password: pwd,
+    createdAt: nowIso,
+  }
+  await savePortalAuthAccounts(accounts)
+
+  try {
+    await supabase.from('customers').upsert({
+      id,
+      name: name.trim(),
+      mobile: formattedMobile,
+      email: email.trim(),
+      emergency_contact: formattedMobile,
+      wallet_balance: 0,
+      updated_at: nowIso,
+    })
+  } catch {
+    // non-blocking
+  }
+
+  return {
+    ok: true,
+    id,
+    customer: { id, name: name.trim(), mobile: formattedMobile, email: email.trim() },
+  }
+}
+
+export async function loginCustomerWithPassword(mobile, password) {
+  const p10 = normalizePhone10(mobile)
+  if (!p10 || p10.length < 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit phone number' }
+  }
+  const pwd = String(password || '').trim()
+  if (!pwd) {
+    return { ok: false, error: 'Please enter your password' }
+  }
+
+  const accounts = await fetchPortalAuthAccounts()
+  const record = accounts.customers?.[p10] || null
+
+  let dbCust = null
+  try {
+    const { data } = await supabase.from('customers').select('*').limit(100)
+    if (Array.isArray(data)) {
+      dbCust = data.find((c) => normalizePhone10(c.mobile) === p10) || null
+    }
+  } catch {
+    // ignore
+  }
+
+  if (!record && !dbCust) {
+    return { ok: false, error: 'Phone number not registered. Please Sign Up first.' }
+  }
+  if (record?.password && pwd !== record.password) {
+    return { ok: false, error: 'Incorrect password for this phone number' }
+  }
+
+  const id = dbCust?.id || record?.id || `CUST-${p10}`
+  const name = dbCust?.name || record?.name || 'Customer'
+  const formattedMobile = dbCust?.mobile || record?.mobile || formatPhoneIN(p10)
+  const email = dbCust?.email || record?.email || ''
+
+  if (!record) {
+    accounts.customers[p10] = {
+      id,
+      name,
+      mobile: formattedMobile,
+      phone10: p10,
+      email,
+      password: pwd,
+      createdAt: new Date().toISOString(),
+    }
+    await savePortalAuthAccounts(accounts)
+  }
+
+  try {
+    await supabase.from('customers').upsert({
+      id,
+      name,
+      mobile: formattedMobile,
+      email,
+      updated_at: new Date().toISOString(),
+    })
+  } catch {
+    // non-blocking
+  }
+
+  return {
+    ok: true,
+    user: { id, name, mobile: formattedMobile, email },
+    customer: { id, name, mobile: formattedMobile, email },
+  }
+}
 
 export function maskToVirtualPhone(phone) {
   const digits = String(phone || '9876543210').replace(/\D/g, '')
@@ -68,7 +378,16 @@ export async function syncDriverState(state) {
       subscription_valid_till: state.subscription?.validTill || '',
       outstation_automator: !!state.outstationAutomator,
       enabled_services: state.enabledServices || {},
-      documents: state.documents || {},
+      documents: state.driver?.password
+        ? {
+            ...(state.documents || {}),
+            _auth: {
+              ...(state.documents?._auth || {}),
+              password: state.driver.password,
+              phone10: normalizePhone10(state.driver?.mobile),
+            },
+          }
+        : state.documents || {},
       bank_details: state.bankDetails || {},
       updated_at: new Date().toISOString(),
     })
@@ -206,8 +525,17 @@ export async function fetchPendingCustomerOrders() {
     bookingId: r.id,
     isLiveCustomerOrder: true,
     bookingType: r.category === 'Outstation' ? 'Outstation' : r.category === 'Rental' ? 'Rental' : 'Local',
+    category: r.category || 'BLS',
     serviceType: r.vehicle_name || r.category || 'Ambulance',
     patientName: r.customer_name || r.patient_name || 'Customer',
+    patientAge: r.patient_age || null,
+    disease: r.disease || null,
+    shiftingBoys: Number(r.shifting_boys || 0),
+    freezerBox: !!r.freezer_box,
+    deadBodySupport: !!r.dead_body_support,
+    rentalHours: r.rental_hours ?? null,
+    rentalStartTime: r.rental_start_time ?? null,
+    paymentMode: r.payment_mode || r.payment_scheme || 'Cash / UPI',
     rating: 4.9,
     pickup: r.pickup || 'Pickup Location',
     drop: r.drop_location || 'Drop Location',

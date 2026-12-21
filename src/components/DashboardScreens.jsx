@@ -200,6 +200,21 @@ export function HomeScreen({
 
           <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
             <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-bold">
+                  Customer: {topInquiry.patientName || 'Patient'}
+                </span>
+                {topInquiry.category && (
+                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">
+                    {topInquiry.category}
+                  </span>
+                )}
+                {topInquiry.paymentMode && (
+                  <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[11px] font-bold">
+                    {topInquiry.paymentMode}
+                  </span>
+                )}
+              </div>
               <div className="flex items-start gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
                 <div>
@@ -214,7 +229,7 @@ export function HomeScreen({
                   <div className="text-sm font-bold text-slate-900">{topInquiry.drop}</div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 pt-1">
                 <span className="font-semibold">
                   {topInquiry.distanceKm} km | {topInquiry.etaMin} min
                 </span>
@@ -222,6 +237,26 @@ export function HomeScreen({
                   <Phone className="w-3.5 h-3.5 text-green-600" />
                   {topInquiry.virtualNumber}
                 </span>
+                {Number(topInquiry.shiftingBoys || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold">
+                    +{topInquiry.shiftingBoys} Shifting Boy(s)
+                  </span>
+                )}
+                {topInquiry.freezerBox && (
+                  <span className="px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 text-[10px] font-bold">
+                    Freezer Box
+                  </span>
+                )}
+                {topInquiry.patientAge && (
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                    Age: {topInquiry.patientAge} {topInquiry.disease ? `• ${topInquiry.disease}` : ''}
+                  </span>
+                )}
+                {Number(topInquiry.rentalHours || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                    Rental: {topInquiry.rentalHours}h
+                  </span>
+                )}
               </div>
             </div>
 

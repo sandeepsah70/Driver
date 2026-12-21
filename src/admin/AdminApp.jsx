@@ -35,7 +35,7 @@ import {
   X,
 } from 'lucide-react'
 import { SaiSevaLogo } from '../components/BrandAssets'
-import { supabase } from '../lib/supabaseClient'
+import { fetchPortalAuthAccounts, supabase } from '../lib/supabaseClient'
 import {
   ADMIN_CONFIG_LOCAL_KEY,
   DEFAULT_ADMIN_CONFIG,
@@ -95,6 +95,7 @@ export default function AdminApp() {
   const [transactions, setTransactions] = useState([])
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
   const [hospitalRequests, setHospitalRequests] = useState([])
+  const [portalAuthAccounts, setPortalAuthAccounts] = useState({ drivers: {}, customers: {} })
   const [loading, setLoading] = useState(false)
   const [toast, setToast] = useState(null)
 
@@ -123,12 +124,14 @@ export default function AdminApp() {
         if (tripRes.data) setDriverTrips(tripRes.data)
         if (txnRes.data) setTransactions(txnRes.data)
 
-        const [hospAccts, hospReqs] = await Promise.all([
+        const [hospAccts, hospReqs, authAccts] = await Promise.all([
           fetchHospitalAccounts(),
           fetchHospitalRequests(),
+          fetchPortalAuthAccounts(),
         ])
         setHospitals(hospAccts)
         setHospitalRequests(hospReqs)
+        setPortalAuthAccounts(authAccts || { drivers: {}, customers: {} })
 
         if (cfgRes.data && Array.isArray(cfgRes.data)) {
           const passRow = cfgRes.data.find((r) => r.key === 'admin_password')
@@ -1134,6 +1137,7 @@ export default function AdminApp() {
                 customerBookings={customerBookings}
                 transactions={transactions}
                 config={config}
+                portalAuthAccounts={portalAuthAccounts}
                 onNavigate={(viewId) => selectNavView(viewId, 'drivers')}
                 onApproveDriver={handleApproveDriver}
                 onDisapproveDriver={handleDisapproveDriver}
@@ -1177,6 +1181,7 @@ export default function AdminApp() {
                   customers={customers}
                   customerBookings={customerBookings}
                   transactions={transactions}
+                  portalAuthAccounts={portalAuthAccounts}
                   config={{
                     ...config,
                     __runtimeHospitals: {

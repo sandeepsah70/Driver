@@ -9,8 +9,11 @@ import {
   Check,
   Clock,
   Crosshair,
+  Eye,
+  EyeOff,
   FileUp,
   HeartPulse,
+  Lock,
   Navigation,
   Phone,
   Search,
@@ -23,6 +26,10 @@ import {
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
 import { GoogleLiveAmbulanceMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
+import {
+  loginCustomerWithPassword,
+  registerCustomerWithPassword,
+} from '../lib/supabaseClient'
 import {
   AMBULANCE_CATALOG,
   HELPLINE_NUMBER,
@@ -95,31 +102,79 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
 }
 
 export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showToast }) {
-  const [name, setName] = useState(initialUser.name || '')
+  const [authTab, setAuthTab] = useState('login') // 'login' | 'signup'
+  const [name, setName] = useState(initialUser?.name || '')
   const [mobile, setMobile] = useState(
-    (initialUser.mobile || '').replace('+91 ', '').trim() || ''
+    (initialUser?.mobile || '').replace('+91 ', '').trim() || ''
   )
+  const [email, setEmail] = useState(initialUser?.email || '')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPass, setShowPass] = useState(false)
+  const [busy, setBusy] = useState(false)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!name.trim()) {
-      showToast('Please enter your Name', 'error')
-      return
-    }
-    if (!mobile.trim() || mobile.replace(/\D/g, '').length < 10) {
+    const digits = mobile.replace(/\D/g, '').slice(-10)
+    if (digits.length < 10) {
       showToast('Please enter a valid 10-digit Phone Number', 'error')
       return
     }
-    showToast(`Welcome, ${name.trim()}!`, 'success')
+    if (!password || password.length < 4) {
+      showToast('Please enter a Password (minimum 4 characters)', 'error')
+      return
+    }
+
+    if (authTab === 'signup') {
+      if (!name.trim()) {
+        showToast('Please enter your Full Name', 'error')
+        return
+      }
+      if (password !== confirmPassword) {
+        showToast('Password and Confirm Password do not match', 'error')
+        return
+      }
+      setBusy(true)
+      const res = await registerCustomerWithPassword({
+        name: name.trim(),
+        mobile: digits,
+        password,
+        email: email.trim(),
+      })
+      setBusy(false)
+      if (!res.ok) {
+        showToast(res.error || 'Could not complete customer signup', 'error')
+        return
+      }
+      showToast(`Account created & synced to Admin Panel! Welcome, ${res.customer.name}`, 'success')
+      onLoginSuccess({
+        id: res.customer.id,
+        name: res.customer.name,
+        mobile: res.customer.mobile,
+        email: res.customer.email || '',
+      })
+      return
+    }
+
+    setBusy(true)
+    const res = await loginCustomerWithPassword(digits, password)
+    setBusy(false)
+    if (!res.ok) {
+      showToast(res.error || 'Invalid Phone Number or Password', 'error')
+      return
+    }
+    showToast(`Welcome back, ${res.customer.name}!`, 'success')
     onLoginSuccess({
-      name: name.trim(),
-      mobile: `+91 ${mobile.trim()}`,
+      id: res.customer.id,
+      name: res.customer.name,
+      mobile: res.customer.mobile,
+      email: res.customer.email || '',
     })
   }
 
   return (
     <CustomerAuthShell>
-      <div className="flex-1 flex flex-col px-6 pt-6 pb-8">
+      <div className="flex-1 flex flex-col px-6 pt-5 pb-8">
         <button
           type="button"
           onClick={onBack}
@@ -128,37 +183,62 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
           <ArrowLeft className="w-5 h-5" />
         </button>
 
-        <div className="flex flex-col items-center text-center mt-4 mb-8">
+        <div className="flex flex-col items-center text-center mt-2 mb-5">
           <SaiSevaLogo size="lg" />
-          <h2 className="mt-5 font-display text-xl font-extrabold text-slate-900">
-            Customer Login
+          <h2 className="mt-4 font-display text-xl font-extrabold text-slate-900">
+            {authTab === 'login' ? 'Customer Login' : 'Customer Sign Up'}
           </h2>
           <p className="text-xs font-medium text-slate-500 mt-1">
-            Enter your Name and Phone Number to continue
+            {authTab === 'login'
+              ? 'Login with your Phone Number & Password'
+              : 'Create account • Synced directly to Admin Panel'}
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
-              Customer Name *
-            </label>
-            <div className="flex items-center gap-2.5 px-3.5 py-3.5 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
-              <User className="w-4 h-4 text-slate-500 shrink-0" />
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Enter your full name"
-                className="w-full text-sm font-semibold text-slate-900 outline-none"
-              />
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 mb-4">
+          <button
+            type="button"
+            onClick={() => setAuthTab('login')}
+            className={`py-2.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+              authTab === 'login' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+            }`}
+          >
+            Login (Phone)
+          </button>
+          <button
+            type="button"
+            onClick={() => setAuthTab('signup')}
+            className={`py-2.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+              authTab === 'signup' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+            }`}
+          >
+            New Sign Up
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          {authTab === 'signup' && (
+            <div>
+              <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+                Customer Name *
+              </label>
+              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+                <User className="w-4 h-4 text-slate-500 shrink-0" />
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  className="w-full text-sm font-semibold text-slate-900 outline-none"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <div>
             <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
               Phone Number *
             </label>
-            <div className="flex items-center gap-2.5 px-3.5 py-3.5 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+            <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
               <Phone className="w-4 h-4 text-slate-500 shrink-0" />
               <span className="text-sm font-bold text-slate-700 border-r border-slate-200 pr-2">
                 +91
@@ -173,12 +253,86 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
             </div>
           </div>
 
+          {authTab === 'signup' && (
+            <div>
+              <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+                Email (Optional)
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="customer@email.com"
+                className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus:border-green-600 text-sm font-semibold text-slate-900 outline-none"
+              />
+            </div>
+          )}
+
+          <div>
+            <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+              Password *
+            </label>
+            <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+              <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+              <input
+                type={showPass ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={authTab === 'signup' ? 'Create password (min 4 chars)' : 'Enter password'}
+                className="w-full text-sm font-semibold text-slate-900 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {authTab === 'signup' && (
+            <div>
+              <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
+                Confirm Password *
+              </label>
+              <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
+                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full text-sm font-semibold text-slate-900 outline-none"
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base shadow-sm cursor-pointer mt-2"
+            disabled={busy}
+            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base shadow-sm cursor-pointer mt-2 disabled:opacity-60"
           >
-            Login &amp; Continue
+            {busy
+              ? 'Please wait...'
+              : authTab === 'login'
+              ? 'Login & Continue'
+              : 'Sign Up & Sync Account'}
           </button>
+
+          {authTab === 'login' && (
+            <p className="text-[11px] text-center text-slate-500">
+              New customer?{' '}
+              <button
+                type="button"
+                onClick={() => setAuthTab('signup')}
+                className="text-green-700 font-bold hover:underline cursor-pointer"
+              >
+                Create New Account
+              </button>
+            </p>
+          )}
         </form>
 
         <div className="mt-auto pt-6 text-center text-xs font-semibold text-slate-500">

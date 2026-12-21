@@ -1110,6 +1110,7 @@ export function AdminTripsAndUsersSection({
   customers,
   customerBookings,
   transactions,
+  portalAuthAccounts = { drivers: {}, customers: {} },
   config,
   onSaveConfig,
   onUpdateBookingStatus,
@@ -3788,29 +3789,40 @@ export function AdminTripsAndUsersSection({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredCustomers.map((c, idx) => (
-                <tr key={c.id} className="hover:bg-slate-50">
-                  <td className="py-3 px-3">{idx + 1}</td>
-                  <td className="py-3 px-3 font-bold text-slate-900">{c.name}</td>
-                  <td className="py-3 px-3 text-slate-600">{c.email || '—'}</td>
-                  <td className="py-3 px-3 font-semibold">{c.mobile}</td>
-                  <td className="py-3 px-3 font-bold text-emerald-700">
-                    {formatINR(c.wallet_balance)}
-                  </td>
-                  <td className="py-3 px-3">
-                    <StatusPill status="Active" />
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedUserForHistory(c)}
-                      className="px-3 py-1.5 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
-                    >
-                      User Payment History
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {filteredCustomers.map((c, idx) => {
+                const phone10 = String(c.mobile || '').replace(/\D/g, '').slice(-10)
+                const authEntry = portalAuthAccounts?.customers?.[phone10]
+                return (
+                  <tr key={c.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-3">{idx + 1}</td>
+                    <td className="py-3 px-3 font-bold text-slate-900">{c.name}</td>
+                    <td className="py-3 px-3 text-slate-600">{c.email || '—'}</td>
+                    <td className="py-3 px-3 font-semibold">
+                      <div>{c.mobile}</div>
+                      {authEntry?.password && (
+                        <div className="text-[10px] text-indigo-700 font-bold mt-0.5">
+                          Pass: {authEntry.password}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 font-bold text-emerald-700">
+                      {formatINR(c.wallet_balance)}
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusPill status="Active" />
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedUserForHistory(c)}
+                        className="px-3 py-1.5 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                      >
+                        User Payment History
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
