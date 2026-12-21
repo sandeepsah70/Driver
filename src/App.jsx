@@ -3,15 +3,18 @@ import {
   Ambulance,
   ArrowLeft,
   Bell,
+  Check,
   FileCheck2,
   Headphones,
   History,
   Home,
+  KeyRound,
   Landmark,
   LogOut,
   Map as MapIcon,
   MapPin,
   Menu,
+  Phone,
   PhoneCall,
   PhoneOff,
   Power,
@@ -82,6 +85,7 @@ export function App() {
   const [liveCoords, setLiveCoords] = useState(null)
   const [orderSoundEnabled, setOrderSoundEnabled] = useState(true)
   const [driverAudioBlocked, setDriverAudioBlocked] = useState(false)
+  const [dismissedPopupIds, setDismissedPopupIds] = useState([])
   const rejectedOrderIdsRef = React.useRef(new Set())
   const seenLiveOrderIdsRef = React.useRef(new Set())
 
@@ -402,9 +406,10 @@ export function App() {
     showToast(`New ${newInq.bookingType} inquiry received! OTP: ${freshOtp}`, 'success')
   }
 
-  const handleAcceptInquiry = (inquiry) => {
+  const handleAcceptInquiry = (inquiry, opts = {}) => {
     stopOrderRingtone()
-    if (state.activeTrip) {
+    setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
+    if (state.activeTrip && !opts.forceReplace) {
       showToast('Complete your current active trip first', 'error')
       return
     }
@@ -453,6 +458,7 @@ export function App() {
   const handleRejectInquiry = (inquiryId) => {
     stopOrderRingtone()
     rejectedOrderIdsRef.current.add(inquiryId)
+    setDismissedPopupIds((prev) => (prev.includes(inquiryId) ? prev : [...prev, inquiryId]))
     setState((prev) => ({
       ...prev,
       availableInquiries: prev.availableInquiries.filter((i) => i.id !== inquiryId),
@@ -683,6 +689,13 @@ export function App() {
     support: 'Help & Support',
     settings: 'Settings',
   }
+
+  const activeIncomingPopup =
+    state.screen === 'app' && state.isOnline
+      ? state.availableInquiries.find(
+          (i) => i.isLiveCustomerOrder && !dismissedPopupIds.includes(i.id)
+        )
+      : null
 
   return (
     <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F3F5F7] text-slate-900 flex">
@@ -1266,6 +1279,122 @@ export function App() {
                   </button>
                 )
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+  {/* Live Ola/Uber Incoming Customer Order Popup with Accept & Reject */}
+      {activeIncomingPopup && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-green-500 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-10 h-10 rounded-2xl bg-red-600 text-white flex items-center justify-center animate-pulse">
+                  <ShieldAlert className="w-5 h-5" />
+                </span>
+                <div>
+                  <div className="text-[11px] font-extrabold text-red-600 uppercase tracking-wider">
+                    New Live Ambulance Inquiry
+                  </div>
+                  <div className="font-display font-extrabold text-base text-slate-900">
+                    {activeIncomingPopup.serviceType} ({activeIncomingPopup.category || 'BLS'})
+                  </div>
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-xl font-extrabold text-green-700">₹{activeIncomingPopup.fare}</div>
+                <div className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                  <KeyRound className="w-3 h-3" /> OTP: {activeIncomingPopup.otp}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+                <span>Customer: {activeIncomingPopup.patientName || 'Patient'}</span>
+                <span className="inline-flex items-center gap-1 text-green-700">
+                  <Phone className="w-3.5 h-3.5" /> {activeIncomingPopup.virtualNumber}
+                </span>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">Pickup Location</div>
+                  <div className="text-sm font-bold text-slate-900">{activeIncomingPopup.pickup}</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[10px] font-bold text-slate-400 uppercase">Drop Location</div>
+                  <div className="text-sm font-bold text-slate-900">{activeIncomingPopup.drop}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 pt-1">
+                <span>{activeIncomingPopup.distanceKm} km • {activeIncomingPopup.etaMin} min</span>
+                {activeIncomingPopup.paymentMode && (
+                  <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                    {activeIncomingPopup.paymentMode}
+                  </span>
+                )}
+                {Number(activeIncomingPopup.shiftingBoys || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                    +{activeIncomingPopup.shiftingBoys} Shifting Boy(s)
+                  </span>
+                )}
+                {activeIncomingPopup.freezerBox && (
+                  <span className="px-2 py-0.5 rounded bg-cyan-100 text-cyan-800">Freezer Box</span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  handleAcceptInquiry(activeIncomingPopup, { forceReplace: !!state.activeTrip })
+                }
+                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Check className="w-5 h-5" />
+                Accept Ride
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+                Reject
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-xs font-bold pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  unlockOrderAudio()
+                  const next = !orderSoundEnabled
+                  setOrderSoundEnabled(next)
+                  if (next) startOrderRingtone()
+                  else stopOrderRingtone()
+                }}
+                className="text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
+              >
+                {orderSoundEnabled ? <Volume2 className="w-4 h-4 text-green-600" /> : <VolumeX className="w-4 h-4 text-red-600" />}
+                {orderSoundEnabled ? 'Mute Ringtone' : 'Unmute Ringtone'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedPopupIds((prev) => [...prev, activeIncomingPopup.id])
+                  navigateTab('home')
+                }}
+                className="text-green-700 hover:underline cursor-pointer"
+              >
+                View on Home Page →
+              </button>
             </div>
           </div>
         </div>

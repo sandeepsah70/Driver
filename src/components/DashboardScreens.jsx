@@ -63,10 +63,222 @@ export function HomeScreen({
     state.isOnline && state.availableInquiries.length > 0
       ? state.availableInquiries[0]
       : null
+  const extraLiveInquiries = state.isOnline
+    ? state.availableInquiries.slice(1).filter((i) => i.isLiveCustomerOrder).slice(0, 2)
+    : []
   const waitingLiveOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
 
   return (
     <div className="space-y-4">
+      {/* If Driver is OFF DUTY while live Customer Bookings are waiting */}
+      {!state.isOnline && waitingLiveOrdersCount > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
+          <div>
+            <div className="text-xs font-extrabold text-amber-900">
+              {waitingLiveOrdersCount} Live Customer Booking{waitingLiveOrdersCount > 1 ? 's' : ''} Waiting!
+            </div>
+            <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
+              You are currently OFF DUTY — Go Online to receive Pickup &amp; Drop details with sound
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleOnline}
+            className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Go ON DUTY
+          </button>
+        </div>
+      )}
+
+      {/* Priority Incoming New Inquiry Card right at top of Home Page */}
+      {topInquiry && (
+        <div className="bg-white rounded-2xl border-2 border-green-500 shadow-lg p-4 space-y-3 relative overflow-hidden">
+          {state.activeTrip && (
+            <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 flex items-center justify-between gap-2">
+              <span>Previous trip open — tap Accept to switch or Open Trip to finish</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('navigation')}
+                className="underline shrink-0 cursor-pointer"
+              >
+                Open Trip
+              </button>
+            </div>
+          )}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 animate-pulse">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                {t.newInquiry} ({state.availableInquiries.length})
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  topInquiry.bookingType === 'Outstation'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                {topInquiry.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} •{' '}
+                {topInquiry.serviceType}
+              </span>
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
+                <KeyRound className="w-3 h-3" />
+                OTP: {topInquiry.otp}
+              </span>
+            </div>
+            <span className="text-lg font-extrabold text-green-700">₹{topInquiry.fare}</span>
+          </div>
+
+          {topInquiry.scheduleLabel && (
+            <div className="px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] font-semibold text-indigo-800 flex items-center gap-1.5">
+              <Route className="w-3.5 h-3.5 shrink-0" />
+              {topInquiry.tripMode}: {topInquiry.scheduleLabel}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-bold">
+                  Customer: {topInquiry.patientName || 'Patient'}
+                </span>
+                {topInquiry.category && (
+                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">
+                    {topInquiry.category}
+                  </span>
+                )}
+                {topInquiry.paymentMode && (
+                  <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[11px] font-bold">
+                    {topInquiry.paymentMode}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-semibold">Pickup Location</div>
+                  <div className="text-sm font-bold text-slate-900">{topInquiry.pickup}</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
+                <div>
+                  <div className="text-[11px] text-slate-400 font-semibold">Drop Location</div>
+                  <div className="text-sm font-bold text-slate-900">{topInquiry.drop}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 pt-1">
+                <span className="font-semibold">
+                  {topInquiry.distanceKm} km | {topInquiry.etaMin} min
+                </span>
+                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
+                  <Phone className="w-3.5 h-3.5 text-green-600" />
+                  {topInquiry.virtualNumber}
+                </span>
+                {Number(topInquiry.shiftingBoys || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold">
+                    +{topInquiry.shiftingBoys} Shifting Boy(s)
+                  </span>
+                )}
+                {topInquiry.freezerBox && (
+                  <span className="px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 text-[10px] font-bold">
+                    Freezer Box
+                  </span>
+                )}
+                {topInquiry.patientAge && (
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
+                    Age: {topInquiry.patientAge} {topInquiry.disease ? `• ${topInquiry.disease}` : ''}
+                  </span>
+                )}
+                {Number(topInquiry.rentalHours || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                    Rental: {topInquiry.rentalHours}h
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="hidden sm:flex flex-col items-center">
+              <AmbulanceIllustration className="w-32 h-20" sirenOn />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => onAcceptInquiry(topInquiry, { forceReplace: !!state.activeTrip })}
+              className="col-span-1 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              {t.accept}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRejectInquiry(topInquiry.id)}
+              className="col-span-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+              {t.reject}
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInquiryDetails(topInquiry)}
+              className="col-span-1 py-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1 cursor-pointer"
+            >
+              Details
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          {extraLiveInquiries.length > 0 && (
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                <span>Other Live Bookings Waiting ({extraLiveInquiries.length}+)</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('trips')}
+                  className="text-green-700 hover:underline cursor-pointer"
+                >
+                  View All →
+                </button>
+              </div>
+              {extraLiveInquiries.map((inq) => (
+                <div
+                  key={inq.id}
+                  className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 truncate">
+                      {inq.patientName} • {inq.serviceType} • ₹{inq.fare}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {inq.pickup} → {inq.drop}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onAcceptInquiry(inq, { forceReplace: !!state.activeTrip })}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRejectInquiry(inq.id)}
+                      className="px-2 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Duty Mode Bar: OFF DUTY | ON DUTY | GO TO */}
       <div className="bg-white rounded-2xl p-1.5 border border-slate-200 shadow-2xs grid grid-cols-3 gap-1">
         {['OFF DUTY', 'ON DUTY', 'GO TO'].map((mode) => {
@@ -162,169 +374,6 @@ export function HomeScreen({
           >
             Open Map
           </button>
-        </div>
-      )}
-
-      {/* If Driver is OFF DUTY while live Customer Bookings are waiting */}
-      {!state.isOnline && waitingLiveOrdersCount > 0 && (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs font-extrabold text-amber-900">
-              {waitingLiveOrdersCount} Live Customer Booking{waitingLiveOrdersCount > 1 ? 's' : ''} Waiting!
-            </div>
-            <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
-              You are currently OFF DUTY — Go Online to receive Pickup &amp; Drop details with sound
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onToggleOnline}
-            className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
-          >
-            Go ON DUTY
-          </button>
-        </div>
-      )}
-
-      {/* Incoming New Inquiry Card with OTP + Outstation Badge */}
-      {topInquiry && (
-        <div className="bg-white rounded-2xl border-2 border-green-500 shadow-md p-4 space-y-3 relative overflow-hidden">
-          {state.activeTrip && (
-            <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 flex items-center justify-between gap-2">
-              <span>Active trip in progress — finish it on Navigation tab before accepting next order</span>
-              <button
-                type="button"
-                onClick={() => onNavigate('navigation')}
-                className="underline shrink-0 cursor-pointer"
-              >
-                Open Trip
-              </button>
-            </div>
-          )}
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full bg-red-50 text-red-600 border border-red-200 text-[11px] font-bold flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5" />
-                {t.newInquiry} ({state.availableInquiries.length})
-              </span>
-              <span
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                  topInquiry.bookingType === 'Outstation'
-                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                    : 'bg-emerald-50 text-emerald-700'
-                }`}
-              >
-                {topInquiry.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} •{' '}
-                {topInquiry.serviceType}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
-                <KeyRound className="w-3 h-3" />
-                OTP: {topInquiry.otp}
-              </span>
-            </div>
-            <span className="text-base font-extrabold text-slate-900">₹{topInquiry.fare}</span>
-          </div>
-
-          {topInquiry.scheduleLabel && (
-            <div className="px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-100 text-[11px] font-semibold text-indigo-800 flex items-center gap-1.5">
-              <Route className="w-3.5 h-3.5 shrink-0" />
-              {topInquiry.tripMode}: {topInquiry.scheduleLabel}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-xs font-bold">
-                  Customer: {topInquiry.patientName || 'Patient'}
-                </span>
-                {topInquiry.category && (
-                  <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[11px] font-bold">
-                    {topInquiry.category}
-                  </span>
-                )}
-                {topInquiry.paymentMode && (
-                  <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[11px] font-bold">
-                    {topInquiry.paymentMode}
-                  </span>
-                )}
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
-                <div>
-                  <div className="text-[11px] text-slate-400 font-semibold">Pickup Location</div>
-                  <div className="text-sm font-bold text-slate-900">{topInquiry.pickup}</div>
-                </div>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
-                <div>
-                  <div className="text-[11px] text-slate-400 font-semibold">Drop Location</div>
-                  <div className="text-sm font-bold text-slate-900">{topInquiry.drop}</div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 pt-1">
-                <span className="font-semibold">
-                  {topInquiry.distanceKm} km | {topInquiry.etaMin} min
-                </span>
-                <span className="inline-flex items-center gap-1 text-slate-700 font-medium">
-                  <Phone className="w-3.5 h-3.5 text-green-600" />
-                  {topInquiry.virtualNumber}
-                </span>
-                {Number(topInquiry.shiftingBoys || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold">
-                    +{topInquiry.shiftingBoys} Shifting Boy(s)
-                  </span>
-                )}
-                {topInquiry.freezerBox && (
-                  <span className="px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 text-[10px] font-bold">
-                    Freezer Box
-                  </span>
-                )}
-                {topInquiry.patientAge && (
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                    Age: {topInquiry.patientAge} {topInquiry.disease ? `• ${topInquiry.disease}` : ''}
-                  </span>
-                )}
-                {Number(topInquiry.rentalHours || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                    Rental: {topInquiry.rentalHours}h
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="hidden sm:flex flex-col items-center">
-              <AmbulanceIllustration className="w-32 h-20" sirenOn />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => onAcceptInquiry(topInquiry)}
-              className="col-span-1 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <Check className="w-4 h-4" />
-              {t.accept}
-            </button>
-            <button
-              type="button"
-              onClick={() => onRejectInquiry(topInquiry.id)}
-              className="col-span-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-              {t.reject}
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInquiryDetails(topInquiry)}
-              className="col-span-1 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1 cursor-pointer"
-            >
-              Details
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
         </div>
       )}
 
