@@ -148,12 +148,16 @@ export function GoogleLiveAmbulanceMap({
     setFromCoords(localFrom)
     if (localFrom.exact || !pickup) return
     let active = true
-    fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(pickup)}&limit=1`)
+    fetch(
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(
+        pickup
+      )}&countryCode=IND&maxLocations=1&f=json`
+    )
       .then((r) => r.json())
       .then((data) => {
-        const coords = data?.features?.[0]?.geometry?.coordinates
-        if (active && Array.isArray(coords) && coords.length >= 2) {
-          setFromCoords({ lat: Number(coords[1]), lng: Number(coords[0]), exact: true })
+        const loc = data?.candidates?.[0]?.location
+        if (active && Number.isFinite(Number(loc?.y)) && Number.isFinite(Number(loc?.x))) {
+          setFromCoords({ lat: Number(loc.y), lng: Number(loc.x), exact: true })
         }
       })
       .catch(() => {})
@@ -171,12 +175,16 @@ export function GoogleLiveAmbulanceMap({
     setToCoords(localTo)
     if (localTo.exact || !drop) return
     let active = true
-    fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(drop)}&limit=1`)
+    fetch(
+      `https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates?SingleLine=${encodeURIComponent(
+        drop
+      )}&countryCode=IND&maxLocations=1&f=json`
+    )
       .then((r) => r.json())
       .then((data) => {
-        const coords = data?.features?.[0]?.geometry?.coordinates
-        if (active && Array.isArray(coords) && coords.length >= 2) {
-          setToCoords({ lat: Number(coords[1]), lng: Number(coords[0]), exact: true })
+        const loc = data?.candidates?.[0]?.location
+        if (active && Number.isFinite(Number(loc?.y)) && Number.isFinite(Number(loc?.x))) {
+          setToCoords({ lat: Number(loc.y), lng: Number(loc.x), exact: true })
         }
       })
       .catch(() => {})

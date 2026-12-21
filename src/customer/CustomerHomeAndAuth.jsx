@@ -264,7 +264,7 @@ export function CustomerHomeScreen({
                   onUpdateLocations({ pickupCoords: { lat: item.lat, lng: item.lng } })
                 }
               }}
-              placeholder="Enter pickup area, hospital or pincode"
+              placeholder="Enter pickup area, hospital or city"
             />
           </div>
           {state.pickupAddress && (
@@ -301,7 +301,7 @@ export function CustomerHomeScreen({
                   onUpdateLocations({ dropCoords: { lat: item.lat, lng: item.lng } })
                 }
               }}
-              placeholder="Where to... (Search any hospital e.g. AIIMS or PIN)"
+              placeholder="Where to... (Search any Govt / Private Hospital)"
             />
           </div>
           <button
