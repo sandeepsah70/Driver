@@ -1,6 +1,7 @@
 // Complete Bhubaneswar (Bhuvneshwar / BBSR) Directory:
 // Small & Large Government Hospitals, PHCs/CHCs, Dispensaries, Private Multi-Specialty Hospitals,
-// Nursing Homes, Eye/Maternity/Diagnostic Clinics, and All Major Bhubaneswar Localities.
+// Nursing Homes, Eye/Maternity/Diagnostic Clinics, Infomint 166 Directory & All Major Localities.
+import { INFOMINT_BHUBANESWAR_HOSPITALS } from './infomintBhubaneswarHospitals'
 
 export const BHUBANESWAR_HOSPITALS = [
   // Major Government & Tertiary Hospitals
@@ -644,6 +645,7 @@ export const BHUBANESWAR_HOSPITALS = [
     lat: 20.2589,
     lng: 85.8301,
   },
+  ...INFOMINT_BHUBANESWAR_HOSPITALS,
 ]
 
 export const BHUBANESWAR_PLACES = [

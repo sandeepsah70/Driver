@@ -411,7 +411,7 @@ export function IndiaLocationInput({
             {loading && <span className="text-green-700">Searching...</span>}
           </div>
 
-          {combined.slice(0, 100).map((item, idx) => (
+          {combined.slice(0, 300).map((item, idx) => (
             <button
               key={`${item.name || item.area}-${item.city}-${idx}`}
               type="button"
