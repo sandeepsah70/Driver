@@ -248,12 +248,12 @@ export function GoogleLiveAmbulanceMap({
               drop
             ).replace(/</g, '&lt;')}</div>`,
           })
-          info.open(map, dropMarker)
+          dropMarker.addListener('click', () => info.open(map, dropMarker))
 
           const bounds = new g.maps.LatLngBounds()
           bounds.extend({ lat: fromCoords.lat, lng: fromCoords.lng })
           bounds.extend({ lat: toCoords.lat, lng: toCoords.lng })
-          map.fitBounds(bounds, { top: 44, right: 24, bottom: 44, left: 24 })
+          map.fitBounds(bounds, { top: 38, right: 28, bottom: 42, left: 28 })
 
           fetchGoogleRouteV2(fromCoords, toCoords, apiKey).then((rt) => {
             if (!active || !rt) return
