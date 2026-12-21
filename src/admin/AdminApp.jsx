@@ -966,29 +966,29 @@ export default function AdminApp() {
       {/* Top Royal Blue Header Bar (Video Style) */}
       <header
         style={{ backgroundColor: navBarBg }}
-        className="sticky top-0 z-40 h-14 text-white flex items-center justify-between px-3 sm:px-5 shadow-md"
+        className="sticky top-0 z-40 h-14 text-white flex items-center justify-between px-2.5 sm:px-5 gap-1.5 shadow-md"
       >
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2.5 pr-2">
-            <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center font-extrabold text-lime-300 text-xs">
-              SS
-            </div>
-            <span className="font-display font-bold text-sm sm:text-base tracking-tight truncate max-w-[180px] sm:max-w-xs">
-              {appTheme.appName}
-            </span>
-          </div>
-
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={() => {
               if (window.innerWidth < 1024) setMobileMenuOpen((v) => !v)
               else setSidebarCollapsed((v) => !v)
             }}
-            className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
             title="Toggle Navigation"
           >
             <Menu className="w-5 h-5" />
           </button>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white/15 flex items-center justify-center font-extrabold text-lime-300 text-xs shrink-0">
+              SS
+            </div>
+            <span className="font-display font-bold text-xs sm:text-base tracking-tight truncate max-w-[110px] sm:max-w-xs">
+              {appTheme.appName}
+            </span>
+          </div>
 
           <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-[10px] font-bold">
             <Database className="w-3 h-3 text-lime-300" />
@@ -996,14 +996,14 @@ export default function AdminApp() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => {
               setLoading(true)
               fetchAllSupabaseData(false)
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">{loading ? 'Syncing...' : 'Sync'}</span>
@@ -1017,7 +1017,7 @@ export default function AdminApp() {
             className="relative p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
             title="Pending Approvals & Notifications"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
             {pendingDriversCount > 0 && (
               <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center">
                 {pendingDriversCount}
@@ -1028,16 +1028,19 @@ export default function AdminApp() {
           <button
             type="button"
             onClick={() => selectNavView('emergency_sos')}
-            className="px-3 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow-xs cursor-pointer inline-flex items-center gap-1"
+            className="px-2 sm:px-3 py-1.5 rounded bg-red-600 hover:bg-red-700 text-white text-[11px] sm:text-xs font-extrabold shadow-xs cursor-pointer inline-flex items-center gap-1"
           >
             <ShieldAlert className="w-3.5 h-3.5" />
-            <span>SOS Request{activeSosCount > 0 ? ` (${activeSosCount})` : ''}</span>
+            <span>
+              SOS<span className="hidden sm:inline"> Request</span>
+              {activeSosCount > 0 ? ` (${activeSosCount})` : ''}
+            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setAdminLang((l) => (l === 'en' ? 'hi' : 'en'))}
-            className="px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+            className="hidden min-[380px]:inline-block px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
             title="Switch Language"
           >
             {adminLang.toUpperCase()}
@@ -1046,7 +1049,7 @@ export default function AdminApp() {
           <button
             type="button"
             onClick={() => selectNavView('admins_list')}
-            className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center cursor-pointer shrink-0"
             title="Admin Profile & Password"
           >
             <User className="w-4 h-4" />

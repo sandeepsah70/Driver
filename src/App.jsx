@@ -750,18 +750,18 @@ export function App() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-72 flex flex-col min-h-screen">
         {/* Sticky Top Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer"
+              className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer shrink-0"
               aria-label="Open menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div className="lg:hidden">
+            <div className="lg:hidden min-w-0">
               <BrandLogo size="sm" />
             </div>
 
@@ -781,16 +781,16 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Global SOS Emergency Call Button */}
             <button
               type="button"
               onClick={() => setSosModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="px-2 sm:px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1 shadow-sm cursor-pointer"
               title="Emergency SOS Call"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              SOS
+              <span>SOS</span>
             </button>
 
             <button
@@ -801,7 +801,7 @@ export function App() {
                 if (next) unlockOrderAudio()
                 else stopOrderRingtone()
               }}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+              className={`px-2 sm:px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 cursor-pointer ${
                 orderSoundEnabled
                   ? 'bg-emerald-50 border-emerald-200 text-green-800'
                   : 'bg-rose-50 border-rose-200 text-rose-700'
@@ -820,9 +820,12 @@ export function App() {
                   language: p.language === 'en' ? 'hi' : 'en',
                 }))
               }
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+              className="px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] sm:text-xs font-bold text-slate-700 cursor-pointer"
             >
-              {state.language === 'en' ? 'EN / हिं' : 'हिं / EN'}
+              <span className="sm:hidden">{state.language === 'en' ? 'HI' : 'EN'}</span>
+              <span className="hidden sm:inline">
+                {state.language === 'en' ? 'EN / हिं' : 'हिं / EN'}
+              </span>
             </button>
 
             <button
@@ -839,18 +842,18 @@ export function App() {
             <button
               type="button"
               onClick={() => navigateTab('notifications')}
-              className="relative w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer"
+              className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer"
               aria-label="Notifications"
             >
-              <Bell className="w-5 h-5" />
+              <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
               {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-red-600 border-2 border-white" />
+                <span className="absolute top-1 right-1 sm:top-1.5 sm:right-1.5 w-2.5 h-2.5 rounded-full bg-red-600 border-2 border-white" />
               )}
             </button>
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
+        <main className="flex-1 w-full max-w-2xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-10">
           {driverAudioBlocked && livePendingOrdersCount > 0 && orderSoundEnabled && (
             <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold text-amber-900">
@@ -1161,7 +1164,7 @@ export function App() {
         </main>
 
         {/* Sticky Mobile Bottom Navigation */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-5">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomNav.map((item) => {
             const Icon = item.icon
             const active = state.activeTab === item.id

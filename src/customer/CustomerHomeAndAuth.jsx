@@ -35,8 +35,8 @@ import {
 
 function CustomerAuthShell({ children }) {
   return (
-    <div className="min-h-screen bg-[#F3F5F7] flex flex-col items-center justify-center p-0 sm:p-6">
-      <div className="w-full sm:max-w-[430px] min-h-screen sm:min-h-[780px] bg-white sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-200/80 overflow-hidden flex flex-col">
+    <div className="min-h-[100dvh] bg-[#F3F5F7] flex flex-col items-center justify-center p-0 sm:p-6">
+      <div className="w-full sm:max-w-[430px] min-h-[100dvh] sm:min-h-[780px] bg-white sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-200/80 overflow-hidden flex flex-col">
         {children}
       </div>
     </div>
@@ -70,8 +70,8 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
           </p>
         </div>
 
-        <div className="relative z-10 flex items-center justify-center my-6">
-          <AmbulanceIllustration className="w-80 h-44 drop-shadow-md" sirenOn />
+        <div className="relative z-10 flex items-center justify-center my-4 sm:my-6">
+          <AmbulanceIllustration className="w-64 sm:w-80 max-w-full h-36 sm:h-44 drop-shadow-md" sirenOn />
         </div>
 
         <div className="relative z-10 space-y-3">
@@ -302,14 +302,14 @@ export function CustomerHomeScreen({
 
       {/* Hero Banner with SOS 112 & Helpline 8658941501 */}
       <div className="relative rounded-2xl bg-gradient-to-r from-[#D9F91B] via-[#BCE818] to-[#84CC16] p-4 sm:p-5 overflow-hidden shadow-sm border border-lime-400">
-        <div className="relative z-10 max-w-[66%] space-y-2">
+        <div className="relative z-10 max-w-[78%] sm:max-w-[66%] space-y-2">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
             <Siren className="w-3 h-3" /> 24×7 EMERGENCY
           </span>
-          <h3 className="font-display text-lg sm:text-xl font-extrabold text-slate-950 leading-tight">
+          <h3 className="font-display text-base sm:text-xl font-extrabold text-slate-950 leading-tight">
             Sai Seva Ambulance Service
           </h3>
-          <p className="text-xs font-semibold text-slate-800">
+          <p className="text-[11px] sm:text-xs font-semibold text-slate-800">
             Fast • Safe • Hospital &amp; Rehab Verified
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -331,8 +331,8 @@ export function CustomerHomeScreen({
             </button>
           </div>
         </div>
-        <div className="absolute -right-5 bottom-0 pointer-events-none">
-          <AmbulanceIllustration className="w-40 sm:w-44 h-24" sirenOn />
+        <div className="absolute -right-4 bottom-0 pointer-events-none opacity-85 sm:opacity-100">
+          <AmbulanceIllustration className="w-28 sm:w-44 h-18 sm:h-24" sirenOn />
         </div>
       </div>
 
@@ -504,7 +504,7 @@ export function CustomerHomeScreen({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2.5">
           {POPULAR_AMBULANCES.map((amb) => (
             <button
               key={amb.id}
@@ -525,7 +525,7 @@ export function CustomerHomeScreen({
       {/* Our Services Checklist */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2">
         <h3 className="font-display font-bold text-sm text-slate-900">Our Services</h3>
-        <div className="grid grid-cols-3 gap-2 text-xs font-semibold text-slate-700">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-3 gap-2 text-xs font-semibold text-slate-700">
           <div className="flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-green-600 shrink-0" />
             <span>Trusted Service</span>

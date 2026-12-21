@@ -626,7 +626,7 @@ export default function CustomerApp() {
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-5 pb-24 lg:pb-10">
+        <main className="flex-1 w-full max-w-2xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-10">
           {state.activeTab === 'home' && (
             <CustomerHomeScreen
               state={state}
@@ -848,7 +848,7 @@ export default function CustomerApp() {
         </main>
 
         {/* Bottom 4-Tab Nav */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-2 py-1.5 grid grid-cols-4">
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomTabs.map((tab) => {
             const Icon = tab.icon
             const active = state.activeTab === tab.id

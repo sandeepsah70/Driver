@@ -752,22 +752,22 @@ export default function HospitalApp() {
   return (
     <div className="min-h-screen bg-[#f4f6f9] text-slate-900 flex flex-col">
       {/* Hospital Top Header */}
-      <header className="sticky top-0 z-30 bg-[#0B4DD8] text-white h-16 px-4 sm:px-6 flex items-center justify-between gap-3 shadow-md">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-            <Building2 className="w-5 h-5 text-lime-300" />
+      <header className="sticky top-0 z-30 bg-[#0B4DD8] text-white h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-2 shadow-md">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+            <Building2 className="w-4 h-4 sm:w-5 sm:h-5 text-lime-300" />
           </div>
           <div className="min-w-0">
-            <div className="font-display font-bold text-sm sm:text-base truncate">
+            <div className="font-display font-bold text-xs sm:text-base truncate">
               {currentHospital.name}
             </div>
-            <div className="text-[11px] text-blue-100 truncate">
-              {currentHospital.kind} • Virtual Bridge: {currentHospital.virtualNumber}
+            <div className="text-[10px] sm:text-[11px] text-blue-100 truncate">
+              {currentHospital.kind} • {currentHospital.virtualNumber}
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -776,7 +776,7 @@ export default function HospitalApp() {
               if (nextVal) unlockHospitalAudio()
               else stopHospitalRingtone()
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
               soundEnabled ? 'bg-white/20 text-white' : 'bg-rose-600 text-white'
             }`}
           >
@@ -787,7 +787,7 @@ export default function HospitalApp() {
           <button
             type="button"
             onClick={syncAll}
-            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sync</span>
@@ -796,7 +796,7 @@ export default function HospitalApp() {
           <button
             type="button"
             onClick={handleLogout}
-            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Logout</span>
@@ -804,7 +804,7 @@ export default function HospitalApp() {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5">
         {/* Audio Blocked Warning Banner */}
         {audioBlocked && incomingForMe.length > 0 && (
           <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-3">
@@ -968,7 +968,7 @@ export default function HospitalApp() {
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap gap-2 border-b border-slate-200 pb-3">
           {[
             { id: 'incoming', label: `Incoming Queue (${incomingForMe.length})` },
             { id: 'accepted', label: `Accepted Patients (${acceptedByMe.length})` },
@@ -979,7 +979,7 @@ export default function HospitalApp() {
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-3.5 sm:px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
                 activeTab === t.id
                   ? 'bg-[#0B4DD8] text-white'
                   : 'bg-white border border-slate-200 text-slate-700'

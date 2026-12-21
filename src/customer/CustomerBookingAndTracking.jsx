@@ -221,13 +221,13 @@ export function BookAmbulanceScreen({
       </div>
 
       {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
-      <div className="grid grid-cols-5 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs gap-0.5">
+      <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs gap-1">
         {['BLS', 'ICU', 'Dead Body', 'Outstation', 'Rental'].map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => onSelectCategory(tab)}
-            className={`py-2.5 px-1 rounded-xl text-[10px] sm:text-xs font-bold transition cursor-pointer ${
+            className={`shrink-0 min-w-[74px] sm:min-w-0 py-2.5 px-2.5 sm:px-1 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
               cat === tab
                 ? 'bg-[#16A34A] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50'
@@ -834,25 +834,27 @@ export function LiveTrackingScreen({
         </button>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 flex items-center justify-between text-xs font-bold">
+      <div className="bg-white rounded-2xl border border-slate-200 px-2.5 sm:px-4 py-3 grid grid-cols-4 gap-1 text-center text-[10px] sm:text-xs font-bold">
         {[
           { key: 'searching', label: 'Booked' },
-          { key: 'on_way', label: 'On The Way' },
+          { key: 'on_way', label: 'On Way' },
           { key: 'arrived', label: 'Arrived' },
           { key: 'in_trip', label: 'On Trip' },
         ].map((step, idx) => {
           const order = ['searching', 'on_way', 'arrived', 'in_trip']
           const done = order.indexOf(stage) >= idx
           return (
-            <div key={step.key} className="flex items-center gap-1.5">
+            <div key={step.key} className="flex flex-col sm:flex-row items-center justify-center gap-1">
               <span
-                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
+                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${
                   done ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'
                 }`}
               >
                 {done ? '✓' : idx + 1}
               </span>
-              <span className={done ? 'text-slate-900' : 'text-slate-400'}>{step.label}</span>
+              <span className={`truncate max-w-full ${done ? 'text-slate-900' : 'text-slate-400'}`}>
+                {step.label}
+              </span>
             </div>
           )
         })}

@@ -277,7 +277,8 @@ export function AdminConfigurationsSection({
           </button>
         </div>
 
-        <table className="w-full text-xs text-left border-collapse">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left border-collapse min-w-[460px]">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
               <th className="py-2.5 px-3">Key</th>
@@ -313,6 +314,7 @@ export function AdminConfigurationsSection({
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     )
   }
@@ -1544,8 +1546,8 @@ export function AdminTripsAndUsersSection({
           />
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
-          <table className="w-full text-xs text-left border-collapse">
+        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-2xs overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse min-w-[540px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">S.No</th>
@@ -2015,7 +2017,8 @@ export function AdminTripsAndUsersSection({
             </button>
           </div>
 
-          <table className="w-full text-xs text-left border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse min-w-[480px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">Name</th>
@@ -2039,6 +2042,7 @@ export function AdminTripsAndUsersSection({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs max-w-md space-y-3">
@@ -2698,7 +2702,8 @@ export function AdminTripsAndUsersSection({
             </button>
           </div>
 
-          <table className="w-full text-xs text-left border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse min-w-[540px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">Zone / Area Name</th>
@@ -2780,6 +2785,7 @@ export function AdminTripsAndUsersSection({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Live Orders Inside vs Outside Zone Check */}
@@ -3664,9 +3670,9 @@ export function AdminTripsAndUsersSection({
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3 overflow-x-auto">
             <h3 className="font-bold text-sm text-slate-800">Wallet History ({userTxns.length})</h3>
-            <table className="w-full text-xs text-left border-collapse">
+            <table className="w-full text-xs text-left border-collapse min-w-[460px]">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
                   <th className="py-2 px-3">S.No</th>
@@ -3749,7 +3755,7 @@ export function AdminTripsAndUsersSection({
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse">
+          <table className="w-full text-xs text-left border-collapse min-w-[480px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">S.No</th>
@@ -3922,7 +3928,8 @@ export function AdminTripsAndUsersSection({
             </button>
           </div>
 
-          <table className="w-full text-xs text-left border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse min-w-[480px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">S.No</th>
@@ -3962,6 +3969,7 @@ export function AdminTripsAndUsersSection({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     )
@@ -4114,7 +4122,8 @@ export function AdminTripsAndUsersSection({
           </button>
         </div>
 
-        <table className="w-full text-xs text-left border-collapse">
+        <div className="overflow-x-auto">
+        <table className="w-full text-xs text-left border-collapse min-w-[480px]">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
               <th className="py-2.5 px-3">Code</th>
@@ -4156,6 +4165,7 @@ export function AdminTripsAndUsersSection({
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     )
   }
@@ -4264,7 +4274,8 @@ export function AdminTripsAndUsersSection({
             </div>
           </div>
 
-          <table className="w-full text-xs text-left border-collapse">
+          <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse min-w-[480px]">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">Role</th>
@@ -4286,6 +4297,7 @@ export function AdminTripsAndUsersSection({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )
     }
