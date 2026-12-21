@@ -5,7 +5,6 @@ import {
   Check,
   Clock,
   Download,
-  ExternalLink,
   FileText,
   KeyRound,
   MessageCircle,
@@ -738,10 +737,6 @@ export function LiveTrackingScreen({
       ? 'Driver has arrived'
       : 'En route to Hospital'
 
-  const googleMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
-    booking.pickup
-  )}&destination=${encodeURIComponent(booking.drop)}&travelmode=driving`
-
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -805,14 +800,7 @@ export function LiveTrackingScreen({
               ? 'Ambulance is waiting at pickup point'
               : `Dropping at ${booking.drop}`}
           </div>
-          <a
-            href={googleMapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-blue-600 hover:underline font-bold inline-flex items-center gap-1"
-          >
-            Google Maps <ExternalLink className="w-3 h-3" />
-          </a>
+          <span className="text-green-700 font-bold text-[11px]">Live GPS Active</span>
         </div>
 
         <div className="px-4 py-3 bg-amber-50/80 border-b border-amber-100 flex items-center justify-between">

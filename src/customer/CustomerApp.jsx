@@ -657,7 +657,6 @@ export default function CustomerApp() {
               onDetectGps={detectGps}
               onUpdateLocations={(patch) => {
                 setState((p) => ({ ...p, ...patch }))
-                showToast('Location updated!', 'success')
               }}
               onNavigate={navigate}
             />
