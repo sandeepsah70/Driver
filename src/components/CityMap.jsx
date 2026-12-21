@@ -40,6 +40,10 @@ const KNOWN_PLACE_COORDS = [
   { match: 'capital hospital', lat: 20.2601, lng: 85.8227 },
   { match: 'kims', lat: 20.3533, lng: 85.8141 },
   { match: 'sum hospital', lat: 20.2835, lng: 85.7697 },
+  { match: 'health village', lat: 20.2938, lng: 85.8145 },
+  { match: 'ankura', lat: 20.2584, lng: 85.8292 },
+  { match: 'manipal', lat: 20.2611, lng: 85.7815 },
+  { match: 'amri', lat: 20.2611, lng: 85.7815 },
 ]
 
 function parseOrLookupLocalCoords(label, fallback) {
