@@ -1057,7 +1057,7 @@ export default function AdminApp() {
         </div>
       </header>
 
-      <div className="flex flex-1 min-h-0">
+      <div className="flex flex-1">
         {/* Desktop Dark Sidebar */}
         <aside
           style={{ backgroundColor: sideBarBg }}
@@ -1095,7 +1095,7 @@ export default function AdminApp() {
         )}
 
         {/* Main Workspace Area */}
-        <main className="flex-1 p-4 sm:p-6 overflow-x-hidden">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 overflow-x-clip">
           <div className="max-w-7xl mx-auto space-y-5">
             {activeView === 'dashboard' && (
               <AdminDashboardView

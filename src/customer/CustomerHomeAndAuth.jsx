@@ -718,7 +718,7 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
 
       {/* Bed Reservation Modal (No ₹800 Deposit; Name, Disease, Document/No-Document, Cash/Ayushman/Insurance) */}
       {selectedPlace && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3.5 my-auto">
             <div className="flex items-center justify-between">
               <div>

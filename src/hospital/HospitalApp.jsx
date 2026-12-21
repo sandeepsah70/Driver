@@ -429,8 +429,8 @@ export default function HospitalApp() {
   // LOGIN / SIGNUP SCREEN
   if (!currentHospital) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-[#0B2E4E] to-slate-950 flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-5">
+      <div className="min-h-[100dvh] bg-gradient-to-br from-slate-900 via-[#0B2E4E] to-slate-950 flex items-start sm:items-center justify-center p-3 sm:p-4">
+        <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-8 my-auto shadow-2xl border border-slate-200 space-y-5">
           <div className="flex flex-col items-center text-center">
             <SaiSevaLogo size="md" />
             <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-800 text-xs font-bold">
