@@ -1,8 +1,42 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Building2, MapPin, Search, X } from 'lucide-react'
 import { INDIA_HOSPITALS_DIRECTORY } from '../data/indiaHospitals'
 import { BHUBANESWAR_HOSPITALS, BHUBANESWAR_PLACES } from '../data/bhubaneswarDirectory'
 import { GJAY_ODISHA_HOSPITALS } from '../data/gjayOdishaHospitals'
+import nhpHospitalsUrl from '../data/nhpHospitals.json?url'
+
+let nhpCache = null
+let nhpFetchPromise = null
+
+function loadNhpHospitals() {
+  if (nhpCache) return Promise.resolve(nhpCache)
+  if (!nhpFetchPromise) {
+    nhpFetchPromise = fetch(nhpHospitalsUrl)
+      .then((r) => r.json())
+      .then((arr) => {
+        if (Array.isArray(arr)) {
+          nhpCache = arr.map((t) => ({
+            name: t[0] || '',
+            area: t[1] || '',
+            city: t[2] || '',
+            state: t[3] || '',
+            lat: typeof t[4] === 'number' ? t[4] : undefined,
+            lng: typeof t[5] === 'number' ? t[5] : undefined,
+            isHospital: true,
+            _blob: `${t[0] || ''} ${t[1] || ''} ${t[2] || ''} ${t[3] || ''}`.toLowerCase(),
+          }))
+        } else {
+          nhpCache = []
+        }
+        return nhpCache
+      })
+      .catch(() => {
+        nhpFetchPromise = null
+        return []
+      })
+  }
+  return nhpFetchPromise
+}
 
 // Curated fast-access All-India cities & localities (merged with Pan-India + Bhubaneswar + GJAY Odisha directories)
 const INDIA_QUICK_LOCATIONS = [
@@ -219,8 +253,20 @@ export function IndiaLocationInput({
 }) {
   const [open, setOpen] = useState(false)
   const [remoteResults, setRemoteResults] = useState([])
+  const [nhpList, setNhpList] = useState(() => nhpCache || [])
   const [loading, setLoading] = useState(false)
   const containerRef = useRef(null)
+
+  useEffect(() => {
+    if (!open || nhpList.length > 0) return
+    let active = true
+    loadNhpHospitals().then((list) => {
+      if (active && list.length > 0) setNhpList(list)
+    })
+    return () => {
+      active = false
+    }
+  }, [open, nhpList.length])
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -350,15 +396,39 @@ export function IndiaLocationInput({
   }, [value, open])
 
   const qLower = normalizeIndiaQuery(value || '').toLowerCase()
-  const qWords = qLower.split(/\s+/).filter(Boolean)
-  const localMatches = INDIA_QUICK_LOCATIONS.filter((item) => {
-    if (!qLower) return true
-    const blob = `${item.name || ''} ${item.area || ''} ${item.city || ''} ${item.state || ''} ${item.pincode || ''}`.toLowerCase()
-    return qWords.every((w) => blob.includes(w))
-  })
+  const localMatches = useMemo(() => {
+    const words = qLower.split(/\s+/).filter(Boolean)
+    return INDIA_QUICK_LOCATIONS.filter((item) => {
+      if (!qLower) return true
+      const blob = `${item.name || ''} ${item.area || ''} ${item.city || ''} ${item.state || ''} ${item.pincode || ''}`.toLowerCase()
+      return words.every((w) => blob.includes(w))
+    })
+  }, [qLower])
 
-  // Prioritize Hospitals first (Curated Pan-India Hospitals + Live Govt/Private Hospitals), then Places
-  const merged = [...localMatches, ...remoteResults]
+  // Search full 29,600+ data.gov.in NHP All-India Hospital Directory once loaded (fast in-memory filter)
+  const nhpMatches = useMemo(() => {
+    if (!open || qLower.length < 2 || nhpList.length === 0) return []
+    const words = qLower.split(/\s+/).filter(Boolean)
+    const hits = []
+    for (let i = 0; i < nhpList.length; i++) {
+      const item = nhpList[i]
+      let ok = true
+      for (let w = 0; w < words.length; w++) {
+        if (!item._blob.includes(words[w])) {
+          ok = false
+          break
+        }
+      }
+      if (ok) {
+        hits.push(item)
+        if (hits.length >= 120) break
+      }
+    }
+    return hits
+  }, [open, qLower, nhpList])
+
+  // Prioritize Hospitals first (Curated Pan-India/Bhubaneswar/GJAY + NHP All-India + Live Govt/Private), then Places
+  const merged = [...localMatches, ...nhpMatches, ...remoteResults]
   const sorted = [
     ...merged.filter((item) => item.isHospital),
     ...merged.filter((item) => !item.isHospital),
