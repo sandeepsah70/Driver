@@ -23,7 +23,6 @@ import {
   X,
 } from 'lucide-react'
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
-import { GoogleMapRouteMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
   HELPLINE_NUMBER,
@@ -396,12 +395,21 @@ export function CustomerHomeScreen({
           </div>
         </div>
 
-        <GoogleMapRouteMap
-          pickup={state.pickupAddress}
-          drop={state.dropAddress}
-          heightClass="h-36 sm:h-48"
-          title="Pickup → Drop Live Route (Google Maps)"
-        />
+        <a
+          href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+            state.pickupAddress || ''
+          )}&destination=${encodeURIComponent(state.dropAddress || '')}&travelmode=driving`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-1 px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-200 flex items-center justify-between gap-2 text-xs text-slate-700"
+        >
+          <span className="truncate font-semibold">
+            {state.pickupAddress} → {state.dropAddress}
+          </span>
+          <span className="text-blue-600 font-bold shrink-0 whitespace-nowrap inline-flex items-center gap-1">
+            Google Maps <Navigation className="w-3 h-3" />
+          </span>
+        </a>
       </div>
 
       {/* Active Tracking Shortcut */}

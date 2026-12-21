@@ -216,14 +216,17 @@ export function BookAmbulanceScreen({
               {h.split(',')[0]}
             </button>
           ))}
+          <a
+            href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
+              state.pickupAddress || ''
+            )}&destination=${encodeURIComponent(state.dropAddress || '')}&travelmode=driving`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1"
+          >
+            Route on Google Maps <ExternalLink className="w-3 h-3" />
+          </a>
         </div>
-
-        <GoogleMapRouteMap
-          pickup={state.pickupAddress}
-          drop={state.dropAddress}
-          heightClass="h-40 sm:h-48"
-          title="Pickup → Drop Route on Google Maps"
-        />
       </div>
 
       {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
@@ -615,7 +618,7 @@ export function LiveTrackingScreen({
   onDoneToHome,
 }) {
   const [stars, setStars] = useState(5)
-  const [mapView, setMapView] = useState('google') // 'google' | 'live'
+  const [mapView, setMapView] = useState('live') // 'live' | 'google'
   const [billNotice, setBillNotice] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatMsg, setChatMsg] = useState('')
