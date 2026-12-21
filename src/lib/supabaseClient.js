@@ -3,7 +3,19 @@ import { createClient } from '@supabase/supabase-js'
 const SUPABASE_URL = 'https://bqnuiqqyprvrrwedrnts.supabase.co'
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV'
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+const fetchWithTimeout = (input, init = {}) => {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 6500)
+  if (init?.signal) {
+    if (init.signal.aborted) controller.abort()
+    else init.signal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer))
+}
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  global: { fetch: fetchWithTimeout },
+})
 
 export const LIVE_ORDERS_LOCAL_KEY = 'sai_seva_live_customer_orders_v1'
 export const PORTAL_AUTH_LOCAL_KEY = 'sai_seva_portal_auth_accounts_v1'
@@ -162,23 +174,15 @@ export async function loginDriverWithPassword(mobile, password) {
     return { ok: false, error: 'Please enter your password' }
   }
 
-  const accounts = await fetchPortalAuthAccounts()
+  // Run auth accounts lookup & drivers table lookup in parallel (max 3.5s)
+  const [accounts, driversRes] = await Promise.all([
+    fetchPortalAuthAccounts(),
+    withTimeout(supabase.from('drivers').select('*').limit(100), 3500, null),
+  ])
   let record = accounts.drivers?.[p10] || null
-
-  // Also check Supabase drivers table directly in case admin added the driver
   let dbDriver = null
-  try {
-    const res = await withTimeout(
-      supabase.from('drivers').select('*').limit(100),
-      3500,
-      null
-    )
-    const data = res?.data
-    if (Array.isArray(data)) {
-      dbDriver = data.find((d) => normalizePhone10(d.mobile) === p10) || null
-    }
-  } catch {
-    // ignore
+  if (Array.isArray(driversRes?.data)) {
+    dbDriver = driversRes.data.find((d) => normalizePhone10(d.mobile) === p10) || null
   }
 
   const savedPwd = record?.password || dbDriver?.documents?._auth?.password || ''
@@ -207,7 +211,7 @@ export async function loginDriverWithPassword(mobile, password) {
       password: pwd,
       createdAt: new Date().toISOString(),
     }
-    await savePortalAuthAccounts(accounts)
+    savePortalAuthAccounts(accounts)
   }
 
   return {
@@ -289,22 +293,14 @@ export async function loginCustomerWithPassword(mobile, password) {
     return { ok: false, error: 'Please enter your password' }
   }
 
-  const accounts = await fetchPortalAuthAccounts()
+  const [accounts, custsRes] = await Promise.all([
+    fetchPortalAuthAccounts(),
+    withTimeout(supabase.from('customers').select('*').limit(100), 3500, null),
+  ])
   const record = accounts.customers?.[p10] || null
-
   let dbCust = null
-  try {
-    const res = await withTimeout(
-      supabase.from('customers').select('*').limit(100),
-      3500,
-      null
-    )
-    const data = res?.data
-    if (Array.isArray(data)) {
-      dbCust = data.find((c) => normalizePhone10(c.mobile) === p10) || null
-    }
-  } catch {
-    // ignore
+  if (Array.isArray(custsRes?.data)) {
+    dbCust = custsRes.data.find((c) => normalizePhone10(c.mobile) === p10) || null
   }
 
   if (!record && !dbCust) {
@@ -329,7 +325,7 @@ export async function loginCustomerWithPassword(mobile, password) {
       password: pwd,
       createdAt: new Date().toISOString(),
     }
-    await savePortalAuthAccounts(accounts)
+    savePortalAuthAccounts(accounts)
   }
 
   try {
@@ -552,19 +548,6 @@ function isPendingAmbulanceOrderRow(r) {
 }
 
 export async function fetchPendingCustomerOrders() {
-  let remote = []
-  try {
-    const { data } = await supabase
-      .from('customer_bookings')
-      .select('*')
-      .order('updated_at', { ascending: false })
-      .limit(35)
-    if (Array.isArray(data)) {
-      remote = data.filter(isPendingAmbulanceOrderRow)
-    }
-  } catch {
-    // fallback local
-  }
   let local = []
   try {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
@@ -574,6 +557,24 @@ export async function fetchPendingCustomerOrders() {
     }
   } catch {
     // ignore
+  }
+  let remote = []
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('customer_bookings')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(35),
+      4000,
+      null
+    )
+    const data = res?.data
+    if (Array.isArray(data)) {
+      remote = data.filter(isPendingAmbulanceOrderRow)
+    }
+  } catch {
+    // fallback local
   }
   const byId = new Map()
   local.forEach((r) => byId.set(r.id, r))
