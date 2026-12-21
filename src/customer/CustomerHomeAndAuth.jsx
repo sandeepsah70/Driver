@@ -338,8 +338,8 @@ export function CustomerHomeScreen({
 
       {/* Bottom Sheet Category + Selectable Ambulance List + Blue Book Now CTA */}
       <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-        {/* Category Icon Cards (Ambulance | Outstation | Rental | Bed Booking) */}
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+        {/* Category Icon Cards (Ambulance | Outstation | Rental) */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -393,15 +393,6 @@ export function CustomerHomeScreen({
             />
             <span className="text-[11px] font-bold leading-tight truncate w-full">Rental</span>
           </button>
-
-          <button
-            type="button"
-            onClick={onOpenBedBooking}
-            className="rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border border-slate-200 bg-white text-slate-800 hover:border-blue-400 text-center transition cursor-pointer min-w-0"
-          >
-            <BedDouble className="w-5 h-5 text-indigo-600" />
-            <span className="text-[11px] font-bold leading-tight truncate w-full">Book Bed</span>
-          </button>
         </div>
 
         {/* Selectable Ambulance Rows (matching screenshot card list) */}
@@ -453,6 +444,42 @@ export function CustomerHomeScreen({
           className="w-full py-3.5 rounded-xl bg-[#1E73BE] hover:bg-[#175B96] text-white font-display font-extrabold text-base shadow-md transition cursor-pointer"
         >
           Book Now
+        </button>
+      </div>
+
+      {/* Animated Bed Booking Button + Time Rental Card Below */}
+      <div className="mt-3 grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:gap-3">
+        <button
+          type="button"
+          onClick={onOpenBedBooking}
+          className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 text-left shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 cursor-pointer space-y-2 animate-pulse-ring"
+        >
+          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-lime-300 text-slate-950 text-[9px] font-extrabold animate-bounce">
+            2 OPTIONS
+          </span>
+          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+            <BedDouble className="w-6 h-6 text-white" />
+          </div>
+          <div>
+            <div className="font-display font-extrabold text-sm">Bed Booking</div>
+            <div className="text-[11px] text-blue-100">Hospital &amp; Rehab Center</div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onBookSelection('Rental', AMBULANCE_CATALOG.Rental?.[0]?.id || 'rent_eeco')
+          }
+          className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
+        >
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-600 flex items-center justify-center">
+            <Navigation className="w-6 h-6" />
+          </div>
+          <div>
+            <div className="font-display font-bold text-sm text-slate-900">Time Rental</div>
+            <div className="text-[11px] text-slate-500">Book by Hours (2h–24h)</div>
+          </div>
         </button>
       </div>
     </div>
