@@ -8,6 +8,13 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
 export const LIVE_ORDERS_LOCAL_KEY = 'sai_seva_live_customer_orders_v1'
 export const PORTAL_AUTH_LOCAL_KEY = 'sai_seva_portal_auth_accounts_v1'
 
+function withTimeout(promise, ms = 3500, fallback = null) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => fallback),
+    new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ])
+}
+
 export function normalizePhone10(phone) {
   const digits = String(phone || '').replace(/\D/g, '')
   return digits.length >= 10 ? digits.slice(-10) : digits
@@ -37,11 +44,16 @@ export async function fetchPortalAuthAccounts() {
     // ignore
   }
   try {
-    const { data } = await supabase
-      .from('admin_settings')
-      .select('value')
-      .eq('key', 'portal_auth_accounts')
-      .maybeSingle()
+    const res = await withTimeout(
+      supabase
+        .from('admin_settings')
+        .select('value')
+        .eq('key', 'portal_auth_accounts')
+        .maybeSingle(),
+      3500,
+      null
+    )
+    const data = res?.data
     if (data?.value) {
       const remote = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
       const merged = {
@@ -64,11 +76,15 @@ export async function savePortalAuthAccounts(nextAccounts) {
     // ignore
   }
   try {
-    await supabase.from('admin_settings').upsert({
-      key: 'portal_auth_accounts',
-      value: JSON.stringify(nextAccounts),
-      updated_at: new Date().toISOString(),
-    })
+    await withTimeout(
+      supabase.from('admin_settings').upsert({
+        key: 'portal_auth_accounts',
+        value: JSON.stringify(nextAccounts),
+        updated_at: new Date().toISOString(),
+      }),
+      2500,
+      null
+    )
   } catch {
     // non-blocking
   }
@@ -103,24 +119,28 @@ export async function registerDriverWithPassword({ driver, vehicle, docs }) {
   }
 
   try {
-    await supabase.from('drivers').upsert({
-      id: driverId,
-      name: driver?.name || 'Driver Partner',
-      mobile: formattedMobile,
-      email: driver?.email || '',
-      dob: driver?.dob || '',
-      gender: driver?.gender || 'Male',
-      rating: 4.8,
-      status: 'Pending Approval',
-      is_online: true,
-      duty_mode: 'ON DUTY',
-      vehicle_name: vehicle?.name || vehicle?.type || '',
-      vehicle_number: vehicle?.number || '',
-      vehicle_brand: vehicle?.brand || '',
-      vehicle_model: vehicle?.model || '',
-      documents: docsWithAuth,
-      updated_at: nowIso,
-    })
+    await withTimeout(
+      supabase.from('drivers').upsert({
+        id: driverId,
+        name: driver?.name || 'Driver Partner',
+        mobile: formattedMobile,
+        email: driver?.email || '',
+        dob: driver?.dob || '',
+        gender: driver?.gender || 'Male',
+        rating: 4.8,
+        status: 'Pending Approval',
+        is_online: true,
+        duty_mode: 'ON DUTY',
+        vehicle_name: vehicle?.name || vehicle?.type || '',
+        vehicle_number: vehicle?.number || '',
+        vehicle_brand: vehicle?.brand || '',
+        vehicle_model: vehicle?.model || '',
+        documents: docsWithAuth,
+        updated_at: nowIso,
+      }),
+      2500,
+      null
+    )
   } catch {
     // non-blocking
   }
@@ -148,7 +168,12 @@ export async function loginDriverWithPassword(mobile, password) {
   // Also check Supabase drivers table directly in case admin added the driver
   let dbDriver = null
   try {
-    const { data } = await supabase.from('drivers').select('*').limit(100)
+    const res = await withTimeout(
+      supabase.from('drivers').select('*').limit(100),
+      3500,
+      null
+    )
+    const data = res?.data
     if (Array.isArray(data)) {
       dbDriver = data.find((d) => normalizePhone10(d.mobile) === p10) || null
     }
@@ -230,15 +255,19 @@ export async function registerCustomerWithPassword({ name, mobile, password, ema
   await savePortalAuthAccounts(accounts)
 
   try {
-    await supabase.from('customers').upsert({
-      id,
-      name: name.trim(),
-      mobile: formattedMobile,
-      email: email.trim(),
-      emergency_contact: formattedMobile,
-      wallet_balance: 0,
-      updated_at: nowIso,
-    })
+    await withTimeout(
+      supabase.from('customers').upsert({
+        id,
+        name: name.trim(),
+        mobile: formattedMobile,
+        email: email.trim(),
+        emergency_contact: formattedMobile,
+        wallet_balance: 0,
+        updated_at: nowIso,
+      }),
+      2500,
+      null
+    )
   } catch {
     // non-blocking
   }
@@ -265,7 +294,12 @@ export async function loginCustomerWithPassword(mobile, password) {
 
   let dbCust = null
   try {
-    const { data } = await supabase.from('customers').select('*').limit(100)
+    const res = await withTimeout(
+      supabase.from('customers').select('*').limit(100),
+      3500,
+      null
+    )
+    const data = res?.data
     if (Array.isArray(data)) {
       dbCust = data.find((c) => normalizePhone10(c.mobile) === p10) || null
     }
@@ -299,13 +333,17 @@ export async function loginCustomerWithPassword(mobile, password) {
   }
 
   try {
-    await supabase.from('customers').upsert({
-      id,
-      name,
-      mobile: formattedMobile,
-      email,
-      updated_at: new Date().toISOString(),
-    })
+    withTimeout(
+      supabase.from('customers').upsert({
+        id,
+        name,
+        mobile: formattedMobile,
+        email,
+        updated_at: new Date().toISOString(),
+      }),
+      2500,
+      null
+    )
   } catch {
     // non-blocking
   }
