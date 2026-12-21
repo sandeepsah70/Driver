@@ -227,9 +227,17 @@ export function CustomerHomeScreen({
                 Your Pickup Location
               </span>
               {!editingPickup ? (
-                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
-                  {state.pickupAddress}
-                </span>
+                <div
+                  onClick={() => {
+                    setPickupDraft(state.pickupAddress)
+                    setEditingPickup(true)
+                  }}
+                  className="cursor-pointer"
+                >
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
+                    {state.pickupAddress}
+                  </span>
+                </div>
               ) : (
                 <div className="flex items-center gap-1.5 mt-1">
                   <div className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 bg-white">

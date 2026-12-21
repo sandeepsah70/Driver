@@ -710,7 +710,20 @@ export default function CustomerApp() {
               onAdvanceStage={(nextStage) =>
                 setState((p) => ({
                   ...p,
-                  activeBooking: p.activeBooking ? { ...p.activeBooking, stage: nextStage } : null,
+                  activeBooking: p.activeBooking
+                    ? {
+                        ...p.activeBooking,
+                        stage: nextStage,
+                        driverName:
+                          p.activeBooking.driverName === 'Matching Nearest Ambulance...'
+                            ? 'Rohit Kumar'
+                            : p.activeBooking.driverName,
+                        vehicleNumber:
+                          p.activeBooking.vehicleNumber === 'Assigning...'
+                            ? 'MP09AB1234'
+                            : p.activeBooking.vehicleNumber,
+                      }
+                    : null,
                 }))
               }
               onCompleteRide={(booking) => {

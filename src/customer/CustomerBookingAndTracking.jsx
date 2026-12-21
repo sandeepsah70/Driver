@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -616,14 +616,6 @@ export function LiveTrackingScreen({
   const [chatLog, setChatLog] = useState([
     { from: 'driver', text: 'I am on the way to your pickup location with siren priority.' },
   ])
-
-  useEffect(() => {
-    if (booking?.stage !== 'searching') return
-    const timer = setTimeout(() => {
-      onAdvanceStage('on_way')
-    }, 2200)
-    return () => clearTimeout(timer)
-  }, [booking?.stage, onAdvanceStage])
 
   if (!booking && completedBooking) {
     const inv = buildTripInvoiceData(completedBooking)
