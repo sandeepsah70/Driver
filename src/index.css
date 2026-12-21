@@ -2,24 +2,24 @@
 
 @layer base {
   html, body {
-    touch-action: pan-x pan-y;
-    overscroll-behavior: none;
-    overflow-x: hidden;
+    overflow-x: clip;
     max-width: 100%;
-    min-height: 100dvh;
+    min-height: 100%;
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
   }
 
   #root {
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   body {
     font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #f3f5f7;
     color: #0f172a;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   input, select, textarea {

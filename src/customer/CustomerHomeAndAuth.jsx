@@ -36,7 +36,7 @@ import {
 function CustomerAuthShell({ children }) {
   return (
     <div className="min-h-[100dvh] bg-[#F3F5F7] flex flex-col items-center justify-center p-0 sm:p-6">
-      <div className="w-full sm:max-w-[430px] min-h-[100dvh] sm:min-h-[780px] bg-white sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-200/80 overflow-hidden flex flex-col">
+      <div className="w-full sm:max-w-[430px] min-h-[100dvh] sm:min-h-[780px] bg-white sm:rounded-[32px] sm:shadow-2xl sm:border sm:border-slate-200/80 sm:overflow-hidden flex flex-col">
         {children}
       </div>
     </div>

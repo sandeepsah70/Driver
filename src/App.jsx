@@ -656,7 +656,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-[100dvh] w-full max-w-full overflow-x-hidden bg-[#F3F5F7] text-slate-900 flex">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F3F5F7] text-slate-900 flex">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between">
@@ -748,7 +748,7 @@ export function App() {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 w-full max-w-full overflow-x-hidden lg:pl-72 flex flex-col min-h-[100dvh]">
+      <div className="flex-1 min-w-0 w-full max-w-full overflow-x-clip lg:pl-72 flex flex-col min-h-[100dvh]">
         {/* Sticky Top Header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">

@@ -10,6 +10,7 @@ export function GoogleMapRouteMap({
   heightClass = 'h-56 sm:h-64',
   title = 'Live Route on Google Maps',
 }) {
+  const [interactive, setInteractive] = useState(false)
   const cleanPickup = String(pickup || '').trim()
   const cleanDrop = String(drop || '').trim()
 
@@ -60,9 +61,22 @@ export function GoogleMapRouteMap({
           key={embedUrl}
           title={title}
           src={embedUrl}
-          className="w-full h-full border-0 block"
+          className={`w-full h-full border-0 block ${
+            interactive ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
           referrerPolicy="no-referrer-when-downgrade"
         />
+        <button
+          type="button"
+          onClick={() => setInteractive((v) => !v)}
+          className={`absolute bottom-2 left-2 z-10 px-2.5 py-1 rounded-lg text-[10px] font-extrabold shadow-md border cursor-pointer transition ${
+            interactive
+              ? 'bg-slate-900 text-lime-300 border-slate-700'
+              : 'bg-white/95 text-slate-800 border-slate-200 hover:bg-white'
+          }`}
+        >
+          {interactive ? 'Done Moving Map (Enable Page Scroll)' : 'Tap to Move Map'}
+        </button>
       </div>
     </div>
   )

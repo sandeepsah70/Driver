@@ -37,6 +37,7 @@ export function HomeScreen({
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
   const [gpsLoading, setGpsLoading] = useState(false)
+  const [mapInteractive, setMapInteractive] = useState(false)
 
   const coords = liveCoords
 
@@ -321,10 +322,22 @@ export function HomeScreen({
               <iframe
                 title="Driver Current Location Google Map"
                 src={mapEmbedUrl}
-                className="w-full h-full border-0"
-                loading="lazy"
+                className={`w-full h-full border-0 ${
+                  mapInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
                 referrerPolicy="no-referrer-when-downgrade"
               />
+              <button
+                type="button"
+                onClick={() => setMapInteractive((v) => !v)}
+                className={`absolute bottom-3 left-3 px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold shadow-md border cursor-pointer ${
+                  mapInteractive
+                    ? 'bg-slate-900 text-lime-300 border-slate-700'
+                    : 'bg-white/95 text-slate-800 border-slate-200'
+                }`}
+              >
+                {mapInteractive ? 'Enable Page Scroll' : 'Tap to Move Map'}
+              </button>
               <a
                 href={openMapsUrl}
                 target="_blank"
