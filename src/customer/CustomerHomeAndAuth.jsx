@@ -216,20 +216,25 @@ export function CustomerHomeScreen({
 
   return (
     <div className="space-y-3 w-full max-w-full min-w-0">
-      {/* Compact Welcome + Quick Emergency Hero */}
+      {/* Dedicated Welcome Card with Customer Name right after Login */}
+      <div className="w-full min-w-0 bg-white rounded-2xl px-4 py-3 border border-emerald-200 bg-gradient-to-r from-emerald-50/80 to-white shadow-2xs">
+        <div className="text-[10px] sm:text-[11px] font-bold text-green-700 uppercase tracking-wider">
+          Sai Seva Ambulance Service
+        </div>
+        <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+          Welcome, {state.user.name}!
+        </h2>
+      </div>
+
+      {/* Quick Emergency Hero */}
       <div className="relative w-full rounded-2xl bg-gradient-to-r from-[#D9F91B] via-[#BCE818] to-[#84CC16] p-3.5 sm:p-5 overflow-hidden shadow-sm border border-lime-400">
         <div className="relative z-10 max-w-[78%] sm:max-w-[70%] space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
-              <Siren className="w-3 h-3" /> 24×7 EMERGENCY
-            </span>
-            <span className="text-[11px] font-bold text-slate-900 truncate">
-              Hi, {state.user.name}
-            </span>
-          </div>
-          <h2 className="font-display text-base sm:text-xl font-extrabold text-slate-950 leading-tight">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
+            <Siren className="w-3 h-3" /> 24×7 EMERGENCY
+          </span>
+          <h3 className="font-display text-base sm:text-xl font-extrabold text-slate-950 leading-tight">
             Sai Seva Ambulance Service
-          </h2>
+          </h3>
           <p className="text-[11px] font-semibold text-slate-800">
             Fast • Safe • Hospital &amp; Rehab Verified
           </p>
