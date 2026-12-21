@@ -339,37 +339,43 @@ export function computeAutoForwardedRequests(requests, allHospitals) {
   return { next, changed, updatedBookingsToSync }
 }
 
-// Web Audio API Synthesized Incoming Call Ringtone (zero external audio files needed)
+// Web Audio API Synthesized Loud Ambulance Siren & Hospital Ringtone (zero external audio files needed)
 let ringtoneTimer = null
+let ambulanceSirenTimer = null
 let audioCtx = null
+
+function ensureAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return null
+  if (!audioCtx) audioCtx = new AudioCtx()
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {})
+  }
+  return audioCtx
+}
 
 function playRingBurst() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext
-    if (!AudioCtx) return false
-    if (!audioCtx) audioCtx = new AudioCtx()
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {})
-    }
-    if (audioCtx.state !== 'running') return false
+    const ctx = ensureAudioContext()
+    if (!ctx || ctx.state !== 'running') return false
 
-    const now = audioCtx.currentTime
+    const now = ctx.currentTime
     const playTone = (startOffset, dur, freq1, freq2) => {
-      const osc1 = audioCtx.createOscillator()
-      const osc2 = audioCtx.createOscillator()
-      const gain = audioCtx.createGain()
-      osc1.type = 'sine'
-      osc2.type = 'sine'
+      const osc1 = ctx.createOscillator()
+      const osc2 = ctx.createOscillator()
+      const gain = ctx.createGain()
+      osc1.type = 'sawtooth'
+      osc2.type = 'triangle'
       osc1.frequency.setValueAtTime(freq1, now + startOffset)
       osc2.frequency.setValueAtTime(freq2, now + startOffset)
 
       gain.gain.setValueAtTime(0.001, now + startOffset)
-      gain.gain.exponentialRampToValueAtTime(0.28, now + startOffset + 0.03)
+      gain.gain.exponentialRampToValueAtTime(0.55, now + startOffset + 0.03)
       gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur)
 
       osc1.connect(gain)
       osc2.connect(gain)
-      gain.connect(audioCtx.destination)
+      gain.connect(ctx.destination)
 
       osc1.start(now + startOffset)
       osc2.start(now + startOffset)
@@ -377,12 +383,71 @@ function playRingBurst() {
       osc2.stop(now + startOffset + dur + 0.02)
     }
 
-    // Loud crisp ambulance dispatch ringtone burst + vibrate on Android
-    playTone(0, 0.32, 659.25, 880)
-    playTone(0.38, 0.35, 783.99, 1046.5)
-    playTone(0.82, 0.38, 880, 1174.66)
+    // Loud crisp dispatch ringtone burst + vibrate on Android
+    playTone(0, 0.34, 659.25, 880)
+    playTone(0.38, 0.36, 783.99, 1046.5)
+    playTone(0.80, 0.40, 880, 1174.66)
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([300, 120, 300])
+      navigator.vibrate([350, 120, 350])
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+// High-volume authentic Emergency Ambulance Wail + Hi-Lo Siren ("Wee-Woo Wee-Woo")
+function playAmbulanceSirenBurst() {
+  try {
+    const ctx = ensureAudioContext()
+    if (!ctx || ctx.state !== 'running') return false
+
+    const now = ctx.currentTime
+    const filter = ctx.createBiquadFilter()
+    filter.type = 'lowpass'
+    filter.frequency.setValueAtTime(2400, now)
+
+    const master = ctx.createGain()
+    master.gain.setValueAtTime(0.001, now)
+    master.gain.exponentialRampToValueAtTime(0.85, now + 0.04)
+    master.gain.setValueAtTime(0.85, now + 1.15)
+    master.gain.exponentialRampToValueAtTime(0.001, now + 1.32)
+
+    filter.connect(master)
+    master.connect(ctx.destination)
+
+    const mainOsc = ctx.createOscillator()
+    const subOsc = ctx.createOscillator()
+    mainOsc.type = 'sawtooth'
+    subOsc.type = 'square'
+
+    // Emergency ambulance two-tone wail + yelp sweep: Wee (high) -> Woo (low) -> Wee -> Woo
+    mainOsc.frequency.setValueAtTime(620, now)
+    mainOsc.frequency.linearRampToValueAtTime(1180, now + 0.32)
+    mainOsc.frequency.linearRampToValueAtTime(640, now + 0.66)
+    mainOsc.frequency.linearRampToValueAtTime(1220, now + 0.98)
+    mainOsc.frequency.linearRampToValueAtTime(620, now + 1.30)
+
+    subOsc.frequency.setValueAtTime(310, now)
+    subOsc.frequency.linearRampToValueAtTime(590, now + 0.32)
+    subOsc.frequency.linearRampToValueAtTime(320, now + 0.66)
+    subOsc.frequency.linearRampToValueAtTime(610, now + 0.98)
+    subOsc.frequency.linearRampToValueAtTime(310, now + 1.30)
+
+    const subGain = ctx.createGain()
+    subGain.gain.setValueAtTime(0.35, now)
+
+    mainOsc.connect(filter)
+    subOsc.connect(subGain)
+    subGain.connect(filter)
+
+    mainOsc.start(now)
+    subOsc.start(now)
+    mainOsc.stop(now + 1.34)
+    subOsc.stop(now + 1.34)
+
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([450, 120, 450, 120, 450])
     }
     return true
   } catch {
@@ -392,13 +457,14 @@ function playRingBurst() {
 
 export function unlockHospitalAudio() {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext
-    if (!AudioCtx) return false
-    if (!audioCtx) audioCtx = new AudioCtx()
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume().catch(() => {})
-    }
-    return audioCtx.state === 'running'
+    const ctx = ensureAudioContext()
+    if (!ctx) return false
+    const buf = ctx.createBuffer(1, 1, 22050)
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.connect(ctx.destination)
+    src.start(0)
+    return ctx.state === 'running'
   } catch {
     return false
   }
@@ -409,7 +475,7 @@ export function startHospitalRingtone() {
   const played = playRingBurst()
   ringtoneTimer = window.setInterval(() => {
     playRingBurst()
-  }, 1600)
+  }, 1500)
   return played
 }
 
@@ -420,6 +486,20 @@ export function stopHospitalRingtone() {
   }
 }
 
-export const startOrderRingtone = startHospitalRingtone
-export const stopOrderRingtone = stopHospitalRingtone
+export function startOrderRingtone() {
+  if (ambulanceSirenTimer) return playAmbulanceSirenBurst()
+  const played = playAmbulanceSirenBurst()
+  ambulanceSirenTimer = window.setInterval(() => {
+    playAmbulanceSirenBurst()
+  }, 1400)
+  return played
+}
+
+export function stopOrderRingtone() {
+  if (ambulanceSirenTimer) {
+    window.clearInterval(ambulanceSirenTimer)
+    ambulanceSirenTimer = null
+  }
+}
+
 export const unlockOrderAudio = unlockHospitalAudio

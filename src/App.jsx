@@ -252,30 +252,33 @@ export function App() {
     }
   }, [state.screen, orderSoundEnabled, showToast])
 
-  // Keep Ringtone active while a live unaccepted customer order is waiting on On-Duty Driver phone
+  // Keep Loud Ambulance Siren active while any live unaccepted popup/inquiry is waiting on Driver phone
   const livePendingOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
+  const hasUndismissedLivePopup = state.availableInquiries.some(
+    (i) => i.isLiveCustomerOrder && !dismissedPopupIds.includes(i.id)
+  )
+  const shouldPlaySiren =
+    state.screen === 'app' &&
+    state.isOnline &&
+    orderSoundEnabled &&
+    (hasUndismissedLivePopup || (!state.activeTrip && livePendingOrdersCount > 0))
+
   useEffect(() => {
-    if (
-      state.screen !== 'app' ||
-      !state.isOnline ||
-      state.activeTrip ||
-      !orderSoundEnabled ||
-      livePendingOrdersCount === 0
-    ) {
+    if (!shouldPlaySiren) {
       stopOrderRingtone()
       return
     }
     const ok = startOrderRingtone()
     setDriverAudioBlocked(!ok)
     return () => stopOrderRingtone()
-  }, [state.screen, state.isOnline, state.activeTrip, orderSoundEnabled, livePendingOrdersCount])
+  }, [shouldPlaySiren])
 
   useEffect(() => {
     const unlock = () => {
       const ok = unlockOrderAudio()
       if (ok) {
         setDriverAudioBlocked(false)
-        if (state.isOnline && !state.activeTrip && orderSoundEnabled && livePendingOrdersCount > 0) {
+        if (shouldPlaySiren) {
           startOrderRingtone()
         }
       }
@@ -288,7 +291,7 @@ export function App() {
       window.removeEventListener('touchstart', unlock)
       window.removeEventListener('keydown', unlock)
     }
-  }, [state.isOnline, state.activeTrip, orderSoundEnabled, livePendingOrdersCount])
+  }, [shouldPlaySiren])
 
   useEffect(() => {
     try {
@@ -1375,15 +1378,31 @@ export function App() {
                 type="button"
                 onClick={() => {
                   unlockOrderAudio()
-                  const next = !orderSoundEnabled
-                  setOrderSoundEnabled(next)
-                  if (next) startOrderRingtone()
-                  else stopOrderRingtone()
+                  if (driverAudioBlocked || !orderSoundEnabled) {
+                    setOrderSoundEnabled(true)
+                    startOrderRingtone()
+                    setDriverAudioBlocked(false)
+                  } else {
+                    setOrderSoundEnabled(false)
+                    stopOrderRingtone()
+                  }
                 }}
-                className="text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer ${
+                  driverAudioBlocked || !orderSoundEnabled
+                    ? 'bg-amber-400 text-slate-950 font-extrabold animate-pulse'
+                    : 'bg-emerald-50 text-green-800 hover:bg-emerald-100'
+                }`}
               >
-                {orderSoundEnabled ? <Volume2 className="w-4 h-4 text-green-600" /> : <VolumeX className="w-4 h-4 text-red-600" />}
-                {orderSoundEnabled ? 'Mute Ringtone' : 'Unmute Ringtone'}
+                {orderSoundEnabled && !driverAudioBlocked ? (
+                  <Volume2 className="w-4 h-4 text-green-700" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-red-700" />
+                )}
+                {driverAudioBlocked
+                  ? 'TAP FOR LOUD AMBULANCE SIREN'
+                  : orderSoundEnabled
+                  ? 'Ambulance Siren ON (Tap to Mute)'
+                  : 'Siren Muted (Tap to Ring)'}
               </button>
               <button
                 type="button"
@@ -1393,7 +1412,7 @@ export function App() {
                 }}
                 className="text-green-700 hover:underline cursor-pointer"
               >
-                View on Home Page →
+                View on Home →
               </button>
             </div>
           </div>
