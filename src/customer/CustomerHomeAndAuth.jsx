@@ -216,15 +216,57 @@ export function CustomerHomeScreen({
   ]
 
   return (
-    <div className="space-y-4">
-      {/* Top Editable Pickup Location Bar */}
-      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2">
-        <div className="flex items-center justify-between gap-2">
+    <div className="space-y-3 w-full max-w-full min-w-0">
+      {/* Compact Welcome + Quick Emergency Hero */}
+      <div className="relative w-full rounded-2xl bg-gradient-to-r from-[#D9F91B] via-[#BCE818] to-[#84CC16] p-3.5 sm:p-5 overflow-hidden shadow-sm border border-lime-400">
+        <div className="relative z-10 max-w-[78%] sm:max-w-[70%] space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
+              <Siren className="w-3 h-3" /> 24×7 EMERGENCY
+            </span>
+            <span className="text-[11px] font-bold text-slate-900 truncate">
+              Hi, {state.user.name}
+            </span>
+          </div>
+          <h2 className="font-display text-base sm:text-xl font-extrabold text-slate-950 leading-tight">
+            Sai Seva Ambulance Service
+          </h2>
+          <p className="text-[11px] font-semibold text-slate-800">
+            Fast • Safe • Hospital &amp; Rehab Verified
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={onCallEmergency}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1 shadow-sm cursor-pointer"
+            >
+              <PhoneCall className="w-3.5 h-3.5" />
+              SOS {SOS_NUMBER}
+            </button>
+            <button
+              type="button"
+              onClick={onCallHelpline}
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-950 hover:bg-black text-white text-[11px] sm:text-xs font-extrabold flex items-center gap-1 shadow-sm cursor-pointer"
+            >
+              <Phone className="w-3.5 h-3.5 text-lime-300" />
+              Call {HELPLINE_NUMBER}
+            </button>
+          </div>
+        </div>
+        <div className="absolute right-0 bottom-0 pointer-events-none opacity-85 sm:opacity-100">
+          <AmbulanceIllustration className="w-24 sm:w-40 h-16 sm:h-24" sirenOn />
+        </div>
+      </div>
+
+      {/* Unified Pickup + Drop Location Card + Live Google Map Route */}
+      <div className="w-full min-w-0 bg-white rounded-2xl p-3.5 border border-slate-200 shadow-2xs space-y-2.5">
+        {/* Pickup Row */}
+        <div className="flex items-center justify-between gap-2 min-w-0 border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <MapPin className="w-4 h-4 text-green-600 shrink-0" />
             <div className="min-w-0 flex-1">
               <span className="text-[10px] font-bold text-slate-400 uppercase block">
-                Your Pickup Location
+                Pickup Location (Tap to Edit)
               </span>
               {!editingPickup ? (
                 <div
@@ -232,20 +274,20 @@ export function CustomerHomeScreen({
                     setPickupDraft(state.pickupAddress)
                     setEditingPickup(true)
                   }}
-                  className="cursor-pointer"
+                  className="cursor-pointer min-w-0"
                 >
                   <span className="text-xs sm:text-sm font-bold text-slate-900 truncate block">
                     {state.pickupAddress}
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-1.5 mt-1">
-                  <div className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 bg-white">
+                <div className="flex items-center gap-1.5 mt-1 min-w-0">
+                  <div className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-green-500 bg-white">
                     <IndiaLocationInput
                       autoFocus
                       value={pickupDraft}
                       onChange={setPickupDraft}
-                      placeholder="City, area or pincode (e.g. Delhi, 110001)"
+                      placeholder="City, area or pincode"
                     />
                   </div>
                   <button
@@ -266,14 +308,14 @@ export function CustomerHomeScreen({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => {
                 setPickupDraft(state.pickupAddress)
                 setEditingPickup((v) => !v)
               }}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
               title="Edit Pickup Location"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -281,65 +323,17 @@ export function CustomerHomeScreen({
             <button
               type="button"
               onClick={onDetectGps}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-green-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-emerald-200"
+              className="px-2 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-green-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer border border-emerald-200"
             >
               <Crosshair className="w-3.5 h-3.5 text-green-600" />
               GPS
             </button>
           </div>
         </div>
-      </div>
 
-      {/* Welcome Customer Card (8658941501 button removed beside Welcome name) */}
-      <div className="bg-white rounded-2xl px-4 py-3.5 border border-emerald-200 bg-gradient-to-r from-emerald-50/70 to-white shadow-2xs">
-        <div className="text-[11px] font-bold text-green-700 uppercase tracking-wider">
-          Sai Seva Ambulance Service
-        </div>
-        <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
-          Welcome, {state.user.name}!
-        </h2>
-      </div>
-
-      {/* Hero Banner with SOS 112 & Helpline 8658941501 */}
-      <div className="relative rounded-2xl bg-gradient-to-r from-[#D9F91B] via-[#BCE818] to-[#84CC16] p-4 sm:p-5 overflow-hidden shadow-sm border border-lime-400">
-        <div className="relative z-10 max-w-[78%] sm:max-w-[66%] space-y-2">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950 text-lime-300 text-[10px] font-extrabold">
-            <Siren className="w-3 h-3" /> 24×7 EMERGENCY
-          </span>
-          <h3 className="font-display text-base sm:text-xl font-extrabold text-slate-950 leading-tight">
-            Sai Seva Ambulance Service
-          </h3>
-          <p className="text-[11px] sm:text-xs font-semibold text-slate-800">
-            Fast • Safe • Hospital &amp; Rehab Verified
-          </p>
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={onCallEmergency}
-              className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <PhoneCall className="w-3.5 h-3.5" />
-              SOS {SOS_NUMBER}
-            </button>
-            <button
-              type="button"
-              onClick={onCallHelpline}
-              className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-black text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Phone className="w-3.5 h-3.5 text-lime-300" />
-              Call {HELPLINE_NUMBER}
-            </button>
-          </div>
-        </div>
-        <div className="absolute -right-4 bottom-0 pointer-events-none opacity-85 sm:opacity-100">
-          <AmbulanceIllustration className="w-28 sm:w-44 h-18 sm:h-24" sirenOn />
-        </div>
-      </div>
-
-      {/* Editable Drop Location ("Where to?") + Direct Google Maps Route */}
-      <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200 shadow-2xs space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        {/* Drop Row */}
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <Search className="w-4 h-4 text-red-600 shrink-0" />
             {!editingDrop ? (
               <div
@@ -357,13 +351,13 @@ export function CustomerHomeScreen({
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 flex-1">
-                <div className="flex-1 px-2.5 py-1.5 rounded-lg border border-green-500 bg-white">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                <div className="flex-1 min-w-0 px-2 py-1 rounded-lg border border-green-500 bg-white">
                   <IndiaLocationInput
                     autoFocus
                     value={dropDraft}
                     onChange={setDropDraft}
-                    placeholder="Search city, area or pincode (e.g. Delhi, 110001)"
+                    placeholder="Drop city, area or pincode"
                   />
                 </div>
                 <button
@@ -380,30 +374,32 @@ export function CustomerHomeScreen({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setDropDraft(state.dropAddress)
-              setEditingDrop((v) => !v)
-            }}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer shrink-0"
-            title="Edit Drop Location"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectCategoryAndBook('BLS')}
-            className="px-3 py-1.5 rounded-xl bg-[#16A34A] text-white text-xs font-bold cursor-pointer shrink-0"
-          >
-            Book
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setDropDraft(state.dropAddress)
+                setEditingDrop((v) => !v)
+              }}
+              className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+              title="Edit Drop Location"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectCategoryAndBook('BLS')}
+              className="px-3 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
+            >
+              Book
+            </button>
+          </div>
         </div>
 
         <GoogleMapRouteMap
           pickup={state.pickupAddress}
           drop={state.dropAddress}
-          heightClass="h-44 sm:h-52"
+          heightClass="h-36 sm:h-48"
           title="Pickup → Drop Live Route (Google Maps)"
         />
       </div>

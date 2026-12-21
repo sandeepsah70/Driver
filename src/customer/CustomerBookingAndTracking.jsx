@@ -132,54 +132,60 @@ export function BookAmbulanceScreen({
   ]
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+    <div className="space-y-3.5 w-full max-w-full min-w-0">
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-700 cursor-pointer"
+            className="p-2 rounded-xl hover:bg-slate-200/70 text-slate-700 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <h2 className="font-display font-bold text-lg text-slate-900">Book Ambulance</h2>
+          <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
+            Book Ambulance
+          </h2>
         </div>
         <a
           href={`tel:${HELPLINE_NUMBER}`}
-          className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1.5"
+          className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 shrink-0 whitespace-nowrap"
         >
-          <Phone className="w-3.5 h-3.5 text-lime-300" />
-          {HELPLINE_NUMBER}
+          <Phone className="w-3.5 h-3.5 text-lime-300 shrink-0" />
+          <span>{HELPLINE_NUMBER}</span>
         </a>
       </div>
 
       {/* Editable Pickup & Drop Location Card (All India Pincode & Area Search) */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
-        <div>
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs space-y-2.5">
+        <div className="min-w-0">
           <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
             Pickup Location (All India City / Area / Pincode)
           </label>
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-2 min-w-0">
             <span className="w-3 h-3 rounded-full bg-green-600 shrink-0" />
-            <IndiaLocationInput
-              value={state.pickupAddress}
-              onChange={(val) => onUpdateField('pickupAddress', val)}
-              placeholder="Search pickup city, area or pincode (e.g. Delhi, 110001)"
-            />
+            <div className="flex-1 min-w-0">
+              <IndiaLocationInput
+                value={state.pickupAddress}
+                onChange={(val) => onUpdateField('pickupAddress', val)}
+                placeholder="Search pickup city, area or pincode"
+              />
+            </div>
           </div>
         </div>
 
-        <div>
+        <div className="min-w-0">
           <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
             Drop Location (All India City / Area / Pincode)
           </label>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="w-3 h-3 rounded-full bg-red-600 shrink-0" />
-            <IndiaLocationInput
-              value={state.dropAddress}
-              onChange={(val) => onUpdateField('dropAddress', val)}
-              placeholder="Search drop city, area or pincode (e.g. Delhi, 110029)"
-            />
+            <div className="flex-1 min-w-0">
+              <IndiaLocationInput
+                value={state.dropAddress}
+                onChange={(val) => onUpdateField('dropAddress', val)}
+                placeholder="Search drop city, area or pincode"
+              />
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -215,22 +221,22 @@ export function BookAmbulanceScreen({
         <GoogleMapRouteMap
           pickup={state.pickupAddress}
           drop={state.dropAddress}
-          heightClass="h-44 sm:h-52"
+          heightClass="h-40 sm:h-48"
           title="Pickup → Drop Route on Google Maps"
         />
       </div>
 
       {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
-      <div className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-5 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs gap-1">
+      <div className="flex flex-wrap sm:grid sm:grid-cols-5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs gap-1">
         {['BLS', 'ICU', 'Dead Body', 'Outstation', 'Rental'].map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => onSelectCategory(tab)}
-            className={`shrink-0 min-w-[74px] sm:min-w-0 py-2.5 px-2.5 sm:px-1 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            className={`flex-1 min-w-[30%] sm:min-w-0 py-2 px-2 sm:px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
               cat === tab
                 ? 'bg-[#16A34A] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-50'
+                : 'text-slate-600 hover:bg-slate-50 bg-slate-50/70 sm:bg-transparent'
             }`}
           >
             {tab}
@@ -303,7 +309,7 @@ export function BookAmbulanceScreen({
       )}
 
       {/* Vehicle Options List */}
-      <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
         {vehicles.map((veh) => {
           const selected = chosenVehicle?.id === veh.id
           const price = getVehiclePrice(veh)
@@ -312,24 +318,24 @@ export function BookAmbulanceScreen({
               key={veh.id}
               type="button"
               onClick={() => onSelectVehicle(veh.id)}
-              className={`w-full p-3.5 flex items-center justify-between gap-3 text-left transition cursor-pointer ${
+              className={`w-full min-w-0 p-3 sm:p-3.5 flex items-center justify-between gap-2 sm:gap-3 text-left transition cursor-pointer ${
                 selected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-16 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
-                  <AmbulanceIllustration className="w-16 h-10" />
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-12 h-10 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+                  <AmbulanceIllustration className="w-12 h-8 sm:w-16 sm:h-10" />
                 </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-display font-bold text-sm text-slate-900">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-display font-bold text-xs sm:text-sm text-slate-900 truncate max-w-full">
                       {veh.name}
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[9px] sm:text-[10px] font-bold shrink-0">
                       {veh.category}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
+                  <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
                     {cat === 'Rental'
                       ? `${state.rentalHours} hrs (${state.rentalHours * 10} km) • ${veh.desc}`
                       : `${veh.etaMin} min • ${veh.distanceKm} km • ${veh.desc}`}
@@ -337,16 +343,16 @@ export function BookAmbulanceScreen({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
-                <span className="font-display font-extrabold text-base text-slate-900">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
                   ₹{price.toLocaleString('en-IN')}
                 </span>
                 <span
-                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                  className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                     selected ? 'border-green-600 bg-green-600' : 'border-slate-300'
                   }`}
                 >
-                  {selected && <span className="w-2 h-2 rounded-full bg-white" />}
+                  {selected && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white" />}
                 </span>
               </div>
             </button>
