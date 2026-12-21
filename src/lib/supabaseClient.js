@@ -494,16 +494,36 @@ export async function syncCustomerBooking(customerUser, booking) {
   }
 }
 
+function isPendingAmbulanceOrderRow(r) {
+  if (!r) return false
+  const st = String(r.status || '').trim()
+  const stage = String(r.stage || '').trim()
+  const drvId = String(r.driver_id || '').trim()
+  const payMode = String(r.payment_mode || '').toLowerCase()
+  if (payMode.includes('cancelled')) return false
+  if (['Completed', 'Cancelled', 'Driver Assigned', 'On Trip', 'Rejected'].includes(st)) {
+    return false
+  }
+  if (stage === 'completed' || stage === 'cancelled' || stage === 'on_way' || stage === 'arrived' || stage === 'in_trip') {
+    return false
+  }
+  if (drvId.startsWith('DRV')) return false
+  if (st === 'Booked' || st === 'Searching Driver') return true
+  // Fallback for ambulance orders whose status was touched by hospital alert while still waiting for driver
+  return r.kind === 'Ambulance' && (drvId === 'PENDING' || !drvId || stage === 'searching')
+}
+
 export async function fetchPendingCustomerOrders() {
   let remote = []
   try {
     const { data } = await supabase
       .from('customer_bookings')
       .select('*')
-      .in('status', ['Booked', 'Searching Driver'])
       .order('updated_at', { ascending: false })
-      .limit(25)
-    if (Array.isArray(data)) remote = data
+      .limit(35)
+    if (Array.isArray(data)) {
+      remote = data.filter(isPendingAmbulanceOrderRow)
+    }
   } catch {
     // fallback local
   }
@@ -512,7 +532,7 @@ export async function fetchPendingCustomerOrders() {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
     const parsed = raw ? JSON.parse(raw) : []
     if (Array.isArray(parsed)) {
-      local = parsed.filter((r) => r.status === 'Booked' || r.status === 'Searching Driver')
+      local = parsed.filter(isPendingAmbulanceOrderRow)
     }
   } catch {
     // ignore

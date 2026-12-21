@@ -246,20 +246,22 @@ export async function dispatchHospitalBedRequest({
     // ignore
   }
 
-  // Mirror live target hospital & virtual number into customer_bookings
-  try {
-    await supabase
-      .from('customer_bookings')
-      .update({
-        status: `Waiting: ${newRequest.targetHospitalName}`,
-        driver_id: newRequest.targetHospitalId,
-        driver_name: newRequest.targetHospitalName,
-        driver_phone: newRequest.hospitalVirtualNumber,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', booking.id)
-  } catch {
-    // ignore
+  // Mirror live target hospital & virtual number into customer_bookings ONLY for Bed/Rehab requests (never overwrite Ambulance dispatch status/driver_id!)
+  if (newRequest.kind !== 'Ambulance Order') {
+    try {
+      await supabase
+        .from('customer_bookings')
+        .update({
+          status: `Waiting: ${newRequest.targetHospitalName}`,
+          driver_id: newRequest.targetHospitalId,
+          driver_name: newRequest.targetHospitalName,
+          driver_phone: newRequest.hospitalVirtualNumber,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', booking.id)
+    } catch {
+      // ignore
+    }
   }
 
   return newRequest
@@ -304,13 +306,15 @@ export function computeAutoForwardedRequests(requests, allHospitals) {
         expiresAt: now + HOSPITAL_ACCEPT_TIMEOUT_SEC * 1000,
         updatedAt: now,
       }
-      updatedBookingsToSync.push({
-        id: req.bookingId || req.id,
-        status: `Forwarded to ${nextName}`,
-        driver_id: nextHospitalId,
-        driver_name: nextName,
-        driver_phone: nextVirt,
-      })
+      if (req.kind !== 'Ambulance Order') {
+        updatedBookingsToSync.push({
+          id: req.bookingId || req.id,
+          status: `Forwarded to ${nextName}`,
+          driver_id: nextHospitalId,
+          driver_name: nextName,
+          driver_phone: nextVirt,
+        })
+      }
       return forwardedReq
     }
 
@@ -320,13 +324,15 @@ export function computeAutoForwardedRequests(requests, allHospitals) {
       status: 'Escalated',
       updatedAt: now,
     }
-    updatedBookingsToSync.push({
-      id: req.bookingId || req.id,
-      status: 'Escalated to Helpline',
-      driver_id: 'HELPLINE',
-      driver_name: 'Sai Seva 24x7 Desk',
-      driver_phone: '8658941501',
-    })
+    if (req.kind !== 'Ambulance Order') {
+      updatedBookingsToSync.push({
+        id: req.bookingId || req.id,
+        status: 'Escalated to Helpline',
+        driver_id: 'HELPLINE',
+        driver_name: 'Sai Seva 24x7 Desk',
+        driver_phone: '8658941501',
+      })
+    }
     return escalatedReq
   })
 

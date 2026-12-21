@@ -784,6 +784,7 @@ export default function CustomerApp() {
                   dateLabel: 'Today, Just now',
                   paymentMode: 'Cancelled by user',
                   status: 'Cancelled',
+                  stage: 'cancelled',
                   ratingGiven: null,
                 }
                 setState((p) => ({
@@ -795,6 +796,14 @@ export default function CustomerApp() {
                 }))
                 updateBookingDispatchState(booking.id, { status: 'Cancelled', stage: 'cancelled' })
                 syncCustomerBooking(state.user, cancelled)
+                // Also cancel any matching Waiting hospital request so auto-forward stops
+                const nextReqs = hospitalRequests.map((r) =>
+                  r.id === booking.id || r.bookingId === booking.id
+                    ? { ...r, status: 'Cancelled', updatedAt: Date.now() }
+                    : r
+                )
+                setHospitalRequests(nextReqs)
+                saveHospitalRequests(nextReqs)
                 showToast('Booking cancelled', 'info')
               }}
               onCallDriver={(number, name) => setActiveCall({ number, name })}

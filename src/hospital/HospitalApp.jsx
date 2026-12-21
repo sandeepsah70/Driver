@@ -377,16 +377,18 @@ export default function HospitalApp() {
     setHospitals(updatedHospitals)
     await saveHospitalAccounts(updatedHospitals)
 
-    await supabase
-      .from('customer_bookings')
-      .update({
-        status: 'Hospital Accepted',
-        driver_id: currentHospital.id,
-        driver_name: currentHospital.name,
-        driver_phone: currentHospital.virtualNumber,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', req.bookingId || req.id)
+    if (req.kind !== 'Ambulance Order') {
+      await supabase
+        .from('customer_bookings')
+        .update({
+          status: 'Hospital Accepted',
+          driver_id: currentHospital.id,
+          driver_name: currentHospital.name,
+          driver_phone: currentHospital.virtualNumber,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', req.bookingId || req.id)
+    }
 
     showToast(`Request ${req.id} accepted! Ringtone stopped.`, 'success')
     setActiveTab('accepted')
