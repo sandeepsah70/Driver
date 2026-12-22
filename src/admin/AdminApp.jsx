@@ -1,34 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Ban,
   Bell,
   Building2,
-  Car,
-  ChevronDown,
-  ChevronRight,
-  CircleDot,
   Cog,
   Database,
-  FileText,
-  Gauge,
-  GitBranch,
-  Globe,
-  Headphones,
   KeyRound,
-  Landmark,
   LayoutDashboard,
   Lock,
   LogOut,
   Map,
-  MapPin,
   Menu,
-  MessageSquare,
-  PhoneCall,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Tag,
-  Truck,
   User,
   UserCheck,
   Users,
@@ -85,7 +69,6 @@ export default function AdminApp() {
   const [activeView, setActiveView] = useState('dashboard')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [expandedGroup, setExpandedGroup] = useState('drivers')
   const [adminLang, setAdminLang] = useState('en')
 
   const [drivers, setDrivers] = useState([])
@@ -695,105 +678,99 @@ export default function AdminApp() {
     const bedCount = customerBookings.filter((b) => b.kind && b.kind !== 'Ambulance').length
 
     return [
-      { id: 'dashboard', label: adminLang === 'hi' ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
       {
-        id: 'configurations',
-        label: 'Configurations',
-        icon: Cog,
-        children: [
-          { id: 'config_privileges', label: 'Privileges (Roles)' },
-          { id: 'config_settings', label: 'System Settings' },
-          { id: 'config_translations', label: 'Translations' },
-        ],
+        id: 'dashboard',
+        defaultView: 'dashboard',
+        label: adminLang === 'hi' ? 'डैशबोर्ड (Overview)' : '1. Dashboard',
+        icon: LayoutDashboard,
+        tabs: [],
       },
-      {
-        id: 'master_data',
-        label: 'Master Data',
-        icon: GitBranch,
-        children: [
-          { id: 'master_makes', label: 'Vehicle Make' },
-          { id: 'master_models', label: 'Vehicle Model' },
-          { id: 'master_countries', label: 'Country' },
-          { id: 'master_driver_docs', label: 'Driver Needed Documents' },
-          { id: 'master_owner_docs', label: 'Owner Needed Documents' },
-          { id: 'master_fleet_docs', label: 'Fleet Needed Documents' },
-          { id: 'master_rental_packages', label: 'Rental Package Type' },
-          { id: 'master_banners', label: 'Banner Image' },
-        ],
-      },
-      { id: 'service_locations', label: 'Service Locations', icon: MapPin },
-      { id: 'hospitals_manage', label: `Hospitals & Rehab (${hospitals.length})`, icon: Building2 },
-      {
-        id: 'owners',
-        label: 'Manage Owners',
-        icon: Building2,
-        children: [
-          { id: 'owners_approved', label: 'Approved Owners' },
-          { id: 'owners_pending', label: 'Pending / Disapproved' },
-        ],
-      },
-      { id: 'manage_fleet', label: 'Manage Fleet', icon: Truck },
-      { id: 'admins_list', label: 'Admins', icon: User },
-      {
-        id: 'trips',
-        label: `Trip Requests (${customerBookings.length})`,
-        icon: Map,
-        children: [
-          { id: 'trips_all', label: 'All / Ongoing Rides' },
-          { id: 'trips_completed', label: 'Completed Rides' },
-          { id: 'trips_scheduled', label: 'Scheduled Rides' },
-          { id: 'trips_cancelled', label: 'Cancellation Rides' },
-          { id: 'trips_beds', label: `Bed & Rehab (${bedCount})` },
-        ],
-      },
-      { id: 'live_locations', label: 'Live Locations (Map)', icon: MapPin },
-      { id: 'vehicle_types', label: 'Vehicle Types', icon: Car },
-      { id: 'geofencing', label: 'Area / Zone Orders', icon: Globe },
-      { id: 'fare_manager', label: 'Fare (All Vehicles)', icon: Landmark },
-      { id: 'set_price', label: 'Set Price Rules', icon: Landmark },
       {
         id: 'drivers',
-        label: `Drivers (${drivers.length})`,
+        defaultView: 'drivers_all',
+        label: `2. Drivers & Gadi (${drivers.length})`,
         icon: UserCheck,
         badge: pendingDriversCount > 0 ? pendingDriversCount : null,
-        children: [
-          { id: 'drivers_approved', label: 'Approved Drivers' },
-          {
-            id: 'drivers_pending',
-            label: `Approval Pending (${pendingDriversCount})`,
-          },
-          {
-            id: 'drivers_disapproved',
-            label: `Disapproved (${disapprovedDriversCount})`,
-          },
-          { id: 'drivers_blocked', label: 'Blocked / Recharge Due' },
-          { id: 'drivers_docs', label: 'Driver Documents Queue' },
-          { id: 'drivers_all', label: 'All Drivers List' },
-          { id: 'drivers_ratings', label: 'Driver Ratings' },
-          { id: 'drivers_withdrawals', label: 'Withdrawal Requests' },
-          { id: 'drivers_negative', label: 'Negative Balance Drivers' },
+        tabs: [
+          { id: 'drivers_all', label: `All Drivers (${drivers.length})` },
+          { id: 'drivers_pending', label: `Pending (${pendingDriversCount})` },
+          { id: 'drivers_approved', label: 'Approved' },
+          { id: 'drivers_disapproved', label: `Rejected (${disapprovedDriversCount})` },
+          { id: 'drivers_docs', label: 'Documents' },
+          { id: 'fleet_drivers', label: 'Assign Gadi / Fleet' },
+          { id: 'drivers_blocked', label: 'Blocked' },
+          { id: 'drivers_withdrawals', label: 'Withdrawals' },
+          { id: 'drivers_ratings', label: 'Ratings' },
         ],
       },
-      { id: 'fleet_drivers', label: 'Fleet Drivers', icon: Gauge },
+      {
+        id: 'trips',
+        defaultView: 'trips_all',
+        label: `3. Orders & Trips (${customerBookings.length})`,
+        icon: Map,
+        tabs: [
+          { id: 'trips_all', label: 'All Rides & Orders' },
+          { id: 'trips_scheduled', label: 'Scheduled' },
+          { id: 'trips_completed', label: 'Completed' },
+          { id: 'trips_cancelled', label: 'Cancelled' },
+          { id: 'trips_beds', label: `Bed Requests (${bedCount})` },
+          { id: 'live_locations', label: 'Live Map' },
+        ],
+      },
       {
         id: 'users',
-        label: `User (${customers.length})`,
+        defaultView: 'users_list',
+        label: `4. Customers & SOS (${customers.length})`,
         icon: Users,
-        children: [{ id: 'users_list', label: 'User Details' }],
+        tabs: [
+          { id: 'users_list', label: `All Customers (${customers.length})` },
+          { id: 'emergency_sos', label: 'SOS / Helpline' },
+          { id: 'custom_notifications', label: 'Send Notification' },
+          { id: 'promo_code', label: 'Promo Codes' },
+          { id: 'complaints', label: 'Complaints' },
+          { id: 'chat', label: 'Chat' },
+        ],
       },
-      { id: 'emergency_sos', label: 'Emergency Number', icon: PhoneCall },
-      { id: 'chat', label: 'Chat', icon: MessageSquare },
-      { id: 'promo_code', label: 'Promo Code', icon: Tag },
-      { id: 'custom_notifications', label: 'Custom Notification', icon: Bell },
-      { id: 'cancellation', label: 'Cancellation', icon: Ban },
-      { id: 'complaints', label: 'Complaints', icon: Headphones },
-      { id: 'reports', label: 'Report', icon: FileText },
+      {
+        id: 'hospitals',
+        defaultView: 'hospitals_manage',
+        label: `5. Hospitals & Locations`,
+        icon: Building2,
+        tabs: [
+          { id: 'hospitals_manage', label: `Hospitals & Rehab (${hospitals.length})` },
+          { id: 'service_locations', label: 'Service Locations (Area Lock)' },
+          { id: 'geofencing', label: 'Geofencing Zones' },
+        ],
+      },
+      {
+        id: 'pricing',
+        defaultView: 'fare_manager',
+        label: '6. Fare & Settings',
+        icon: Cog,
+        tabs: [
+          { id: 'fare_manager', label: 'Vehicle Fares' },
+          { id: 'set_price', label: 'Extra Charges (O2 / Shift / Rental)' },
+          { id: 'vehicle_types', label: 'Vehicle Types' },
+          { id: 'config_settings', label: 'System & Referral Settings' },
+          { id: 'master_rental_packages', label: 'Rental Packages' },
+          { id: 'master_driver_docs', label: 'Driver Docs Rules' },
+          { id: 'admins_list', label: 'Admin Password & Roles' },
+          { id: 'reports', label: 'Reports' },
+        ],
+      },
     ]
   }, [adminLang, customerBookings, customers.length, drivers, hospitals.length])
 
-  const selectNavView = (viewId, parentGroupId) => {
+  const activeGroup = useMemo(() => {
+    return (
+      navGroups.find(
+        (g) => g.defaultView === activeView || g.tabs?.some((t) => t.id === activeView)
+      ) || navGroups[0]
+    )
+  }, [navGroups, activeView])
+
+  const selectNavView = (viewId) => {
     setActiveView(viewId)
-    if (parentGroupId) setExpandedGroup(parentGroupId)
     setMobileMenuOpen(false)
   }
 
@@ -876,76 +853,34 @@ export default function AdminApp() {
 
   const renderSidebarContent = () => (
     <div className="flex flex-col h-full">
-      <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto">
+      <nav className="flex-1 py-4 px-2.5 space-y-1.5 overflow-y-auto">
         {navGroups.map((group) => {
           const Icon = group.icon
-          const hasChildren = Array.isArray(group.children) && group.children.length > 0
-          const isGroupActive =
-            activeView === group.id ||
-            (hasChildren && group.children.some((c) => c.id === activeView))
-          const isExpanded = expandedGroup === group.id
+          const isGroupActive = activeGroup?.id === group.id
 
           return (
-            <div key={group.id}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (hasChildren) {
-                    setExpandedGroup(isExpanded ? '' : group.id)
-                  } else {
-                    selectNavView(group.id)
-                  }
-                }}
-                style={{
-                  backgroundColor: isGroupActive && !hasChildren ? navBarBg : isExpanded ? navBarBg : 'transparent',
-                  color: isGroupActive || isExpanded ? '#FFFFFF' : sideBarText,
-                }}
-                className="w-full px-3 py-2.5 rounded-md flex items-center justify-between text-[13px] font-medium transition hover:text-white cursor-pointer"
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && <span className="truncate">{group.label}</span>}
+            <button
+              key={group.id}
+              type="button"
+              onClick={() => selectNavView(group.defaultView)}
+              style={{
+                backgroundColor: isGroupActive ? navBarBg : 'transparent',
+                color: isGroupActive ? '#FFFFFF' : sideBarText,
+              }}
+              className={`w-full px-3.5 py-3 rounded-xl flex items-center justify-between text-[13px] font-bold transition hover:text-white hover:bg-white/10 cursor-pointer ${
+                isGroupActive ? 'shadow-sm' : ''
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon className="w-4 h-4 shrink-0" />
+                {!sidebarCollapsed && <span className="truncate">{group.label}</span>}
+              </span>
+              {!sidebarCollapsed && group.badge && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold shrink-0">
+                  {group.badge}
                 </span>
-                {!sidebarCollapsed && (
-                  <span className="flex items-center gap-1.5">
-                    {group.badge && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
-                        {group.badge}
-                      </span>
-                    )}
-                    {hasChildren &&
-                      (isExpanded ? (
-                        <ChevronDown className="w-3.5 h-3.5 opacity-80" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 opacity-80" />
-                      ))}
-                  </span>
-                )}
-              </button>
-
-              {hasChildren && isExpanded && !sidebarCollapsed && (
-                <div className="bg-black/20 rounded-md my-1 py-1 space-y-0.5">
-                  {group.children.map((child) => {
-                    const childActive = activeView === child.id
-                    return (
-                      <button
-                        key={child.id}
-                        type="button"
-                        onClick={() => selectNavView(child.id, group.id)}
-                        className={`w-full pl-8 pr-3 py-2 text-left text-[12px] flex items-center gap-2 transition cursor-pointer ${
-                          childActive
-                            ? 'text-white font-bold bg-white/10'
-                            : 'text-slate-300/80 hover:text-white'
-                        }`}
-                      >
-                        <CircleDot className="w-2.5 h-2.5 shrink-0 opacity-75" />
-                        <span className="truncate">{child.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
               )}
-            </div>
+            </button>
           )
         })}
       </nav>
@@ -1098,7 +1033,30 @@ export default function AdminApp() {
 
         {/* Main Workspace Area */}
         <main className="flex-1 min-w-0 p-3 sm:p-6 overflow-x-clip">
-          <div className="max-w-7xl mx-auto space-y-5">
+          <div className="max-w-7xl mx-auto space-y-4">
+            {/* Clean Horizontal Section Tabs (only shown when active section has sub-views) */}
+            {activeGroup?.tabs && activeGroup.tabs.length > 0 && (
+              <div className="bg-white rounded-xl border border-slate-200 p-2 shadow-2xs flex flex-wrap gap-1.5">
+                {activeGroup.tabs.map((tab) => {
+                  const isTabActive = activeView === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => selectNavView(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        isTabActive
+                          ? 'bg-[#0B4DD8] text-white shadow-xs'
+                          : 'bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
             {activeView === 'dashboard' && (
               <AdminDashboardView
                 drivers={drivers}
@@ -1106,12 +1064,7 @@ export default function AdminApp() {
                 customerBookings={customerBookings}
                 driverTrips={driverTrips}
                 config={config}
-                onNavigate={(viewId) => {
-                  const group = navGroups.find((g) =>
-                    g.children?.some((c) => c.id === viewId)
-                  )
-                  selectNavView(viewId, group?.id)
-                }}
+                onNavigate={(viewId) => selectNavView(viewId)}
                 onResolveSos={(alertId) =>
                   saveAdminConfig(
                     {
