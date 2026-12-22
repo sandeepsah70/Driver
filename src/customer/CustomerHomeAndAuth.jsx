@@ -684,7 +684,11 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
       ? [
           HOSPITALS_LIST[0],
           ...dynamicHospitals.filter(
-            (h) => h.kind === 'Hospital' && h.approvalStatus === 'Approved' && h.isOnline !== false
+            (h) =>
+              h.kind === 'Hospital' &&
+              h.approvalStatus === 'Approved' &&
+              h.isOnline !== false &&
+              Number(h.walletBalance ?? 0) > 0
           ),
         ]
       : HOSPITALS_LIST
@@ -695,7 +699,8 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
           (h) =>
             h.kind === 'Rehab / Physiotherapy' &&
             h.approvalStatus === 'Approved' &&
-            h.isOnline !== false
+            h.isOnline !== false &&
+            Number(h.walletBalance ?? 0) > 0
         )
       : REHAB_CENTERS_LIST
 

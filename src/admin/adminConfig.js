@@ -219,6 +219,20 @@ export const DEFAULT_ADMIN_CONFIG = {
     outstationPerKm: 35,
   },
   vehicleFares: buildDefaultVehicleFares(),
+  vehicleNumberPricing: [
+    {
+      id: 'VNP-1',
+      vehicleNumber: '035r51',
+      category: 'BLS',
+      vehicleName: 'Eeco BLS Ambulance',
+      baseFare: 1200,
+      baseDistanceKm: 5,
+      perKm: 35,
+      commissionPct: 10,
+      fixedCommission: 0,
+      status: 'Active',
+    },
+  ],
   vehicleTypes: [
     { id: 'VT-1', name: 'Micro Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 1 Attendant', price: 250, commissionPct: 10, pricingMode: 'both', status: 'Active' },
     { id: 'VT-2', name: 'Mini / BLS Ambulance', iconType: 'Ambulance', capacity: '1 Patient + 2 Attendants', price: 1200, commissionPct: 10, pricingMode: 'both', status: 'Active' },
@@ -317,6 +331,10 @@ export function mergeAdminConfig(raw) {
       Array.isArray(raw.vehicleFares) && raw.vehicleFares.length > 0
         ? raw.vehicleFares
         : DEFAULT_ADMIN_CONFIG.vehicleFares,
+    vehicleNumberPricing:
+      Array.isArray(raw.vehicleNumberPricing)
+        ? raw.vehicleNumberPricing
+        : DEFAULT_ADMIN_CONFIG.vehicleNumberPricing,
     addonAndSpecialPricing: {
       ...DEFAULT_ADMIN_CONFIG.addonAndSpecialPricing,
       ...(raw.addonAndSpecialPricing || {}),

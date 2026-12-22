@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
+  Ambulance,
   BadgeCheck,
   BedDouble,
   Building2,
@@ -15,16 +16,18 @@ import {
   Phone,
   PhoneCall,
   PhoneOff,
+  Plus,
   RefreshCw,
   ShieldCheck,
   User,
   UserPlus,
   Volume2,
   VolumeX,
+  Wallet,
 } from 'lucide-react'
 import { SaiSevaLogo } from '../components/BrandAssets'
 import { maskPersonName } from '../lib/invoiceUtils'
-import { supabase } from '../lib/supabaseClient'
+import { supabase, syncCustomerBooking } from '../lib/supabaseClient'
 import {
   computeAutoForwardedRequests,
   DEFAULT_HOSPITALS,
@@ -86,13 +89,23 @@ export default function HospitalApp() {
     specialties: ['24x7 Emergency', 'Ayushman Bharat', 'ICU / Ventilator'],
   })
 
-  const [activeTab, setActiveTab] = useState('incoming') // 'incoming' | 'accepted' | 'missed' | 'profile'
+  const [activeTab, setActiveTab] = useState('incoming') // 'incoming' | 'accepted' | 'missed' | 'book_ambulance' | 'wallet' | 'profile'
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [audioBlocked, setAudioBlocked] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [virtualCallModal, setVirtualCallModal] = useState(null)
   const [toast, setToast] = useState(null)
   const [bedDraft, setBedDraft] = useState(null)
+  const [walletRechargeAmt, setWalletRechargeAmt] = useState('500')
+  const [hospAmbForm, setHospAmbForm] = useState({
+    patientName: '',
+    patientPhone: '',
+    dropLocation: '',
+    category: 'BLS',
+    vehicleName: 'Eeco BLS Ambulance',
+    fare: 1200,
+  })
+  const [hospSentOrders, setHospSentOrders] = useState([])
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -368,10 +381,28 @@ export default function HospitalApp() {
     setRequests(nextReqs)
     await saveHospitalRequests(nextReqs)
 
-    // Decrement general/icu bed count on hospital
+    // Decrement bed count & deduct commission/lead fee from Hospital Wallet (only for Bed bookings)
+    const feeDeduction = req.kind === 'Ambulance Order' ? 0 : Math.max(0, Number(currentHospital.commissionFixed ?? 50))
+    const nextBalance = Math.max(0, Number(currentHospital.walletBalance ?? 0) - feeDeduction)
     const updatedHospitals = hospitals.map((h) =>
       h.id === currentHospital.id
-        ? { ...h, generalBeds: Math.max(0, Number(h.generalBeds || 1) - 1) }
+        ? {
+            ...h,
+            generalBeds: Math.max(0, Number(h.generalBeds || 1) - 1),
+            walletBalance: nextBalance,
+            walletHistory:
+              feeDeduction > 0
+                ? [
+                    {
+                      id: `HW-${Date.now()}`,
+                      title: `Bed Order Accepted (${req.id})`,
+                      amount: -feeDeduction,
+                      date: new Date().toLocaleString('en-IN'),
+                    },
+                    ...(h.walletHistory || []),
+                  ]
+                : h.walletHistory || [],
+          }
         : h
     )
     setHospitals(updatedHospitals)
@@ -928,9 +959,9 @@ export default function HospitalApp() {
                 <button
                   type="button"
                   onClick={() => handleManualForward(req)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-300 hover:bg-rose-100 text-rose-700 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Forward className="w-4 h-4" /> Pass / Forward to Next Hospital
+                  <Forward className="w-4 h-4" /> Reject / Forward Next
                 </button>
                 <button
                   type="button"
@@ -943,6 +974,27 @@ export default function HospitalApp() {
             </div>
           )
         })}
+
+        {/* Hospital Wallet Stopped Alert */}
+        {Number(currentHospital.walletBalance ?? 0) <= 0 && (
+          <div className="bg-rose-50 border-2 border-rose-400 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-extrabold text-rose-800">
+                Hospital Wallet Balance Empty (₹0) — Bed Bookings Paused!
+              </div>
+              <div className="text-xs font-semibold text-rose-700 mt-0.5">
+                Jab tak Wallet me paise add nahi honge, customer ki bed booking is hospital ko nahi aayegi.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('wallet')}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
+            >
+              Add Money in Wallet →
+            </button>
+          </div>
+        )}
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -960,22 +1012,34 @@ export default function HospitalApp() {
             <div className="text-xs font-semibold text-slate-500">Missed / Forwarded (30s)</div>
             <div className="text-2xl font-extrabold text-amber-500 mt-1">{missedByMe.length}</div>
           </div>
-          <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs font-semibold text-slate-500">Beds Available</div>
-            <div className="text-xs font-bold text-slate-800 mt-1.5">
-              ICU: {currentHospital.icuBeds} • O₂: {currentHospital.oxygenBeds} • Gen:{' '}
-              {currentHospital.generalBeds}
+          <button
+            type="button"
+            onClick={() => setActiveTab('wallet')}
+            className="bg-white rounded-xl border border-slate-200 p-4 text-left hover:border-blue-400 cursor-pointer"
+          >
+            <div className="text-xs font-semibold text-slate-500 flex items-center justify-between">
+              <span>Hospital Wallet</span>
+              <Wallet className="w-4 h-4 text-emerald-600" />
             </div>
-          </div>
+            <div
+              className={`text-2xl font-extrabold mt-1 ${
+                Number(currentHospital.walletBalance ?? 0) > 0 ? 'text-emerald-700' : 'text-rose-600'
+              }`}
+            >
+              ₹{Number(currentHospital.walletBalance ?? 0).toLocaleString('en-IN')}
+            </div>
+          </button>
         </div>
 
         {/* Navigation Tabs */}
         <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap gap-2 border-b border-slate-200 pb-3">
           {[
             { id: 'incoming', label: `Incoming Queue (${incomingForMe.length})` },
-            { id: 'accepted', label: `Accepted Patients (${acceptedByMe.length})` },
-            { id: 'missed', label: `Auto-Forwarded Log (${missedByMe.length})` },
-            { id: 'profile', label: 'Hospital Registration & Beds' },
+            { id: 'book_ambulance', label: 'Dispatch Ambulance Order' },
+            { id: 'wallet', label: `Wallet (₹${Number(currentHospital.walletBalance ?? 0)})` },
+            { id: 'accepted', label: `Accepted (${acceptedByMe.length})` },
+            { id: 'missed', label: `Forwarded (${missedByMe.length})` },
+            { id: 'profile', label: 'Hospital Profile' },
           ].map((t) => (
             <button
               key={t.id}
@@ -1001,6 +1065,262 @@ export default function HospitalApp() {
             <p className="text-xs text-slate-500 max-w-md mx-auto">
               When any customer selects <strong>{currentHospital.name}</strong> (or if the previous hospital does not respond within 30 seconds), the incoming call ringtone and customer profile will appear automatically here.
             </p>
+          </div>
+        )}
+
+        {activeTab === 'book_ambulance' && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 max-w-2xl">
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <Ambulance className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Book / Dispatch Ambulance Order (Goes Live to Admin &amp; Driver)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Order placed here shows directly in Admin Panel &amp; rings Driver Portal with sound
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault()
+                if (!hospAmbForm.patientName.trim() || !hospAmbForm.dropLocation.trim()) {
+                  showToast('Please enter Patient Name & Drop Location', 'error')
+                  return
+                }
+                const orderId = `HAMB-${Math.floor(1000 + Math.random() * 9000)}`
+                const otp = String(Math.floor(1000 + Math.random() * 9000))
+                const bookingObj = {
+                  id: orderId,
+                  kind: 'Hospital Ambulance',
+                  category: hospAmbForm.category,
+                  vehicleName: hospAmbForm.vehicleName,
+                  pickup: `${currentHospital.name}, ${currentHospital.area}`,
+                  drop: hospAmbForm.dropLocation.trim(),
+                  customerName: `${hospAmbForm.patientName.trim()} (via ${currentHospital.name})`,
+                  customerPhone: hospAmbForm.patientPhone.trim() || currentHospital.mobile,
+                  patientName: hospAmbForm.patientName.trim(),
+                  distanceKm: 5.5,
+                  etaMin: 8,
+                  durationMin: 20,
+                  fare: Number(hospAmbForm.fare || 1200),
+                  paymentMode: 'Hospital Desk',
+                  otp,
+                  status: 'Booked',
+                  stage: 'searching',
+                  driverId: 'PENDING',
+                  dateLabel: 'Today, Just now',
+                }
+                await syncCustomerBooking(
+                  {
+                    id: `HOSP-${currentHospital.id}`,
+                    name: `${currentHospital.name}`,
+                    mobile: hospAmbForm.patientPhone.trim() || currentHospital.mobile,
+                  },
+                  bookingObj
+                )
+                setHospSentOrders((prev) => [bookingObj, ...prev])
+                setHospAmbForm((p) => ({ ...p, patientName: '', patientPhone: '', dropLocation: '' }))
+                showToast(`Ambulance Order ${orderId} sent to Admin & Drivers! OTP: ${otp}`, 'success')
+              }}
+              className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
+            >
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Patient Name *</label>
+                <input
+                  value={hospAmbForm.patientName}
+                  onChange={(e) => setHospAmbForm((p) => ({ ...p, patientName: e.target.value }))}
+                  placeholder="Enter patient name"
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Patient / Attendant Phone</label>
+                <input
+                  value={hospAmbForm.patientPhone}
+                  onChange={(e) => setHospAmbForm((p) => ({ ...p, patientPhone: e.target.value }))}
+                  placeholder="10-digit mobile"
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-bold text-slate-600 block mb-1">Pickup (Hospital Location)</label>
+                <input
+                  readOnly
+                  value={`${currentHospital.name}, ${currentHospital.area}`}
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-600"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-bold text-slate-600 block mb-1">Drop Location / Address *</label>
+                <input
+                  value={hospAmbForm.dropLocation}
+                  onChange={(e) => setHospAmbForm((p) => ({ ...p, dropLocation: e.target.value }))}
+                  placeholder="Destination hospital or patient home address"
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Ambulance Category</label>
+                <select
+                  value={hospAmbForm.category}
+                  onChange={(e) => {
+                    const cat = e.target.value
+                    const defaults = {
+                      BLS: { vehicleName: 'Eeco BLS Ambulance', fare: 1200 },
+                      ICU: { vehicleName: 'Winger ICU Ventilator', fare: 3500 },
+                      'Dead Body': { vehicleName: 'Swargarath Dead Body Van', fare: 1800 },
+                      Outstation: { vehicleName: 'BLS Force Traveller', fare: 2800 },
+                    }
+                    setHospAmbForm((p) => ({ ...p, category: cat, ...(defaults[cat] || {}) }))
+                  }}
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold"
+                >
+                  <option value="BLS">BLS (Normal Ambulance)</option>
+                  <option value="ICU">ICU Ventilator</option>
+                  <option value="Dead Body">Dead Body Van / Freezer</option>
+                  <option value="Outstation">Outstation Ambulance</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Estimated Fare (₹)</label>
+                <input
+                  type="number"
+                  value={hospAmbForm.fare}
+                  onChange={(e) => setHospAmbForm((p) => ({ ...p, fare: Number(e.target.value) }))}
+                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold"
+                />
+              </div>
+              <div className="sm:col-span-2 pt-1">
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm shadow-sm cursor-pointer"
+                >
+                  Send Ambulance Order to Admin &amp; Driver
+                </button>
+              </div>
+            </form>
+
+            {hospSentOrders.length > 0 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <div className="text-xs font-bold text-slate-600">Dispatched by {currentHospital.name}:</div>
+                {hospSentOrders.map((o) => (
+                  <div key={o.id} className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-slate-900">{o.id} • {o.patientName} ({o.category})</div>
+                      <div className="text-slate-600">{o.pickup} → {o.drop}</div>
+                    </div>
+                    <div className="text-right font-bold text-emerald-700">₹{o.fare} • OTP: {o.otp}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'wallet' && (
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 max-w-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Hospital Wallet &amp; Booking Credits
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Keep wallet balance above ₹0 to continue receiving Customer Bed Bookings
+                </p>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] font-bold text-slate-400">Available Balance</div>
+                <div
+                  className={`text-2xl font-extrabold ${
+                    Number(currentHospital.walletBalance ?? 0) > 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  ₹{Number(currentHospital.walletBalance ?? 0).toLocaleString('en-IN')}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {['500', '1000', '2000', '5000'].map((amt) => (
+                <button
+                  key={amt}
+                  type="button"
+                  onClick={() => setWalletRechargeAmt(amt)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
+                    walletRechargeAmt === amt
+                      ? 'bg-[#0B4DD8] text-white border-blue-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  + ₹{amt}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min={1}
+                value={walletRechargeAmt}
+                onChange={(e) => setWalletRechargeAmt(e.target.value)}
+                placeholder="Enter amount (₹)"
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold outline-none focus:border-blue-600"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const addAmt = Number(walletRechargeAmt || 0)
+                  if (addAmt <= 0) {
+                    showToast('Enter valid recharge amount', 'error')
+                    return
+                  }
+                  const updatedHospitals = hospitals.map((h) =>
+                    h.id === currentHospital.id
+                      ? {
+                          ...h,
+                          walletBalance: Number(h.walletBalance ?? 0) + addAmt,
+                          walletHistory: [
+                            {
+                              id: `HW-${Date.now()}`,
+                              title: 'Hospital Wallet Top-up (UPI / Online)',
+                              amount: addAmt,
+                              date: new Date().toLocaleString('en-IN'),
+                            },
+                            ...(h.walletHistory || []),
+                          ],
+                        }
+                      : h
+                  )
+                  setHospitals(updatedHospitals)
+                  await saveHospitalAccounts(updatedHospitals)
+                  showToast(`₹${addAmt} added! Incoming bed bookings active.`, 'success')
+                }}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Add Money
+              </button>
+            </div>
+
+            {Array.isArray(currentHospital.walletHistory) && currentHospital.walletHistory.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
+                <div className="font-bold text-slate-600">Wallet History</div>
+                {currentHospital.walletHistory.slice(0, 8).map((tx) => (
+                  <div key={tx.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50">
+                    <div>
+                      <div className="font-semibold text-slate-800">{tx.title}</div>
+                      <div className="text-[10px] text-slate-400">{tx.date}</div>
+                    </div>
+                    <span className={`font-extrabold ${tx.amount >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {tx.amount >= 0 ? `+₹${tx.amount}` : `-₹${Math.abs(tx.amount)}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -544,7 +544,10 @@ function isPendingAmbulanceOrderRow(r) {
   if (drvId.startsWith('DRV')) return false
   if (st === 'Booked' || st === 'Searching Driver') return true
   // Fallback for ambulance orders whose status was touched by hospital alert while still waiting for driver
-  return r.kind === 'Ambulance' && (drvId === 'PENDING' || !drvId || stage === 'searching')
+  return (
+    (r.kind === 'Ambulance' || r.kind === 'Hospital Ambulance') &&
+    (drvId === 'PENDING' || !drvId || stage === 'searching')
+  )
 }
 
 export async function fetchPendingCustomerOrders() {

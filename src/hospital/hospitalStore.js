@@ -28,8 +28,10 @@ function buildSeedHospitals() {
     isOnline: true,
     approvalStatus: 'Approved',
     commissionPct: 5,
-    commissionFixed: 0,
+    commissionFixed: 50,
     commissionMode: 'both',
+    walletBalance: 500,
+    walletHistory: [],
     createdAt: '2026-12-01T00:00:00.000Z',
   }))
 
@@ -52,8 +54,10 @@ function buildSeedHospitals() {
     isOnline: true,
     approvalStatus: 'Approved',
     commissionPct: 5,
-    commissionFixed: 0,
+    commissionFixed: 50,
     commissionMode: 'both',
+    walletBalance: 500,
+    walletHistory: [],
     createdAt: '2026-12-01T00:00:00.000Z',
   }))
 
@@ -169,9 +173,14 @@ export async function saveHospitalRequests(requests) {
 
 export function buildHospitalQueue(selectedHospital, allHospitals) {
   const approvedOnline = allHospitals.filter(
-    (h) => h.approvalStatus === 'Approved' && h.isOnline !== false
+    (h) =>
+      h.approvalStatus === 'Approved' &&
+      h.isOnline !== false &&
+      Number(h.walletBalance ?? 0) > 0
   )
-  const pool = approvedOnline.length > 0 ? approvedOnline : allHospitals
+  const pool = approvedOnline
+
+  if (pool.length === 0) return []
 
   if (!selectedHospital || selectedHospital.id === 'hosp-all') {
     const hospPool = pool.filter((h) => h.kind === 'Hospital')
@@ -185,8 +194,9 @@ export function buildHospitalQueue(selectedHospital, allHospitals) {
     (h) => h.id !== selectedHospital.id && h.kind !== (selectedHospital.kind || 'Hospital')
   )
 
+  const selectedFunded = pool.some((h) => h.id === selectedHospital.id)
   return [
-    selectedHospital.id,
+    ...(selectedFunded ? [selectedHospital.id] : []),
     ...sameKindOthers.map((h) => h.id),
     ...remainingOthers.map((h) => h.id),
   ]
@@ -199,7 +209,13 @@ export async function dispatchHospitalBedRequest({
   allHospitals,
 }) {
   const queueIds = buildHospitalQueue(selectedHospital, allHospitals)
-  const firstHospitalId = queueIds[0] || selectedHospital?.id || 'hosp-1'
+  if (queueIds.length === 0) {
+    return {
+      ok: false,
+      error: 'No funded hospitals available right now (Hospital Wallet recharge required).',
+    }
+  }
+  const firstHospitalId = queueIds[0]
   const firstHospital =
     allHospitals.find((h) => h.id === firstHospitalId) || selectedHospital || allHospitals[0]
   const now = Date.now()
@@ -512,6 +528,25 @@ function getCustomOrderAudio() {
 }
 
 export function startHospitalRingtone() {
+  const audio = getCustomOrderAudio()
+  if (audio) {
+    try {
+      audio.muted = false
+      audio.volume = 1.0
+      audio.loop = true
+      if (!customOrderAudioPlaying) audio.currentTime = 0
+      const p = audio.play()
+      customOrderAudioPlaying = true
+      if (p && typeof p.then === 'function') {
+        p.catch(() => {
+          customOrderAudioPlaying = false
+        })
+      }
+      return true
+    } catch {
+      customOrderAudioPlaying = false
+    }
+  }
   if (ringtoneTimer) return playRingBurst()
   const played = playRingBurst()
   ringtoneTimer = window.setInterval(() => {
@@ -521,6 +556,15 @@ export function startHospitalRingtone() {
 }
 
 export function stopHospitalRingtone() {
+  customOrderAudioPlaying = false
+  if (customOrderAudio) {
+    try {
+      customOrderAudio.pause()
+      customOrderAudio.currentTime = 0
+    } catch {
+      // ignore
+    }
+  }
   if (ringtoneTimer) {
     window.clearInterval(ringtoneTimer)
     ringtoneTimer = null

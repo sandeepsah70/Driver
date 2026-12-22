@@ -1165,6 +1165,16 @@ export function AdminTripsAndUsersSection({
   const [chatReply, setChatReply] = useState('')
   const [hospDeclineTarget, setHospDeclineTarget] = useState(null)
   const [hospDeclineReason, setHospDeclineReason] = useState('')
+  const [newGadiFare, setNewGadiFare] = useState({
+    vehicleNumber: '',
+    category: 'BLS',
+    vehicleName: 'Eeco BLS Ambulance',
+    baseFare: 1200,
+    baseDistanceKm: 5,
+    perKm: 35,
+    commissionPct: 10,
+    fixedCommission: 0,
+  })
 
   // Hospitals & Rehab Management + Live 30s Bed Call Queue
   if (subView === 'hospitals_manage') {
@@ -1185,7 +1195,7 @@ export function AdminTripsAndUsersSection({
                 Registered Hospitals &amp; Rehab Centers ({hospitals.length})
               </h2>
               <p className="text-xs text-slate-500">
-                Approve, disapprove, or edit hospital details, beds &amp; Hospital Commission (%)
+                Approve, disapprove, or edit hospital Wallet Balance (₹) &amp; Commission (% / Fixed ₹)
               </p>
             </div>
             <a
@@ -1206,14 +1216,16 @@ export function AdminTripsAndUsersSection({
                   <th className="py-2.5 px-3">Type &amp; Area</th>
                   <th className="py-2.5 px-3">Mobile / Email</th>
                   <th className="py-2.5 px-3">Virtual Number</th>
-                  <th className="py-2.5 px-3">Beds (ICU/O₂/Gen)</th>
+                  <th className="py-2.5 px-3">Hospital Wallet</th>
                   <th className="py-2.5 px-3">Commission (% / Fixed ₹)</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {hospitals.map((h) => (
+                {hospitals.map((h) => {
+                  const hWallet = Number(h.walletBalance ?? 0)
+                  return (
                   <tr key={h.id}>
                     <td className="py-3 px-3 font-bold text-slate-900">{h.name}</td>
                     <td className="py-3 px-3">
@@ -1227,8 +1239,50 @@ export function AdminTripsAndUsersSection({
                     <td className="py-3 px-3 font-mono font-bold text-blue-700">
                       {h.virtualNumber}
                     </td>
-                    <td className="py-3 px-3 font-semibold">
-                      {h.icuBeds} / {h.oxygenBeds} / {h.generalBeds}
+                    <td className="py-3 px-3">
+                      <div className={`font-extrabold ${hWallet > 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {formatINR(hWallet)}
+                      </div>
+                      <div className="flex gap-1 mt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateHospital &&
+                            onUpdateHospital({
+                              ...h,
+                              walletBalance: hWallet + 500,
+                              walletHistory: [
+                                {
+                                  id: `HW-${Date.now()}`,
+                                  title: 'Admin Wallet Credit',
+                                  amount: 500,
+                                  date: new Date().toLocaleString('en-IN'),
+                                },
+                                ...(h.walletHistory || []),
+                              ],
+                            })
+                          }
+                          className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold hover:bg-emerald-100 cursor-pointer"
+                        >
+                          +₹500
+                        </button>
+                        {hWallet > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateHospital &&
+                              onUpdateHospital({
+                                ...h,
+                                walletBalance: 0,
+                              })
+                            }
+                            className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 text-[10px] font-bold hover:bg-rose-100 cursor-pointer"
+                            title="Pause bed bookings for this hospital"
+                          >
+                            Set ₹0
+                          </button>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3 px-3 font-extrabold text-indigo-700">
                       {h.commissionMode === 'fixed' ? (
@@ -1259,6 +1313,7 @@ export function AdminTripsAndUsersSection({
                             commissionPct: h.commissionPct ?? 5,
                             commissionFixed: h.commissionFixed ?? 0,
                             commissionMode: h.commissionMode || 'both',
+                            walletBalance: Number(h.walletBalance ?? 0),
                           })
                         }
                         className="px-2.5 py-1 rounded bg-indigo-600 text-white font-bold cursor-pointer"
@@ -1288,7 +1343,8 @@ export function AdminTripsAndUsersSection({
                       )}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -1377,39 +1433,16 @@ export function AdminTripsAndUsersSection({
                   />
                 </div>
                 <div>
-                  <label className="font-bold text-slate-600 block mb-1">ICU Beds</label>
+                  <label className="font-bold text-slate-600 block mb-1">Hospital Wallet Balance (₹)</label>
                   <input
                     type="number"
-                    value={editingHospital.icuBeds}
+                    min={0}
+                    value={editingHospital.walletBalance ?? 0}
                     onChange={(e) =>
-                      setEditingHospital((p) => ({ ...p, icuBeds: Number(e.target.value) }))
+                      setEditingHospital((p) => ({ ...p, walletBalance: Number(e.target.value) }))
                     }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                    className="w-full px-3 py-2 rounded-lg border border-emerald-500 font-bold"
                   />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="font-bold text-slate-600 block mb-1">O₂ Beds</label>
-                    <input
-                      type="number"
-                      value={editingHospital.oxygenBeds}
-                      onChange={(e) =>
-                        setEditingHospital((p) => ({ ...p, oxygenBeds: Number(e.target.value) }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="font-bold text-slate-600 block mb-1">Gen Beds</label>
-                    <input
-                      type="number"
-                      value={editingHospital.generalBeds}
-                      onChange={(e) =>
-                        setEditingHospital((p) => ({ ...p, generalBeds: Number(e.target.value) }))
-                      }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300"
-                    />
-                  </div>
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -2905,6 +2938,421 @@ export function AdminTripsAndUsersSection({
                 </div>
               )
             })}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Option 7: Fair & Location Lock (Bookings ONLY inside added locations; outside = Service Not Available)
+  if (subView === 'location_fare_lock') {
+    const strictOn = !!config.strictAreaOrderFilter
+    const locs = (config.serviceLocations || []).filter(
+      (l) => !String(l.name || '').toLowerCase().includes('all regions')
+    )
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display font-bold text-base text-slate-800">
+                7. Service Area Lock &amp; Fair Locations
+              </h2>
+              <p className="text-xs text-slate-500">
+                Yahan location add karne par Customer sirf usi location se booking kar payega — bahar se karne par &ldquo;Service Not Available&rdquo; show hoga
+              </p>
+            </div>
+            <label
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-extrabold cursor-pointer ${
+                strictOn
+                  ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                  : 'bg-amber-50 border-amber-300 text-amber-800'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={strictOn}
+                onChange={(e) =>
+                  onSaveConfig(
+                    { ...config, strictAreaOrderFilter: e.target.checked },
+                    e.target.checked
+                      ? 'Location Lock ON: Bahar ki booking par Service Not Available dikhega'
+                      : 'Location Lock OFF: All India booking enabled'
+                  )
+                }
+              />
+              <span>
+                {strictOn
+                  ? 'LOCK ON: Outside Added Locations = Service Not Available'
+                  : 'LOCK OFF: Click to Restrict Customer Bookings'}
+              </span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+            <input
+              value={newLocName}
+              onChange={(e) => setNewLocName(e.target.value)}
+              placeholder="Location Name (e.g. Bhubaneswar, Patia)"
+              className="px-3 py-2.5 rounded-lg border border-slate-300 sm:col-span-2 font-semibold"
+            />
+            <input
+              value={newLocPincode}
+              onChange={(e) => setNewLocPincode(e.target.value)}
+              placeholder="Pincode (e.g. 751019)"
+              className="px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!newLocName.trim() && !newLocPincode.trim()) return
+                const areaName = newLocName.trim() || `PIN ${newLocPincode.trim()}`
+                const pin = newLocPincode.trim()
+                const newLoc = {
+                  id: `LOC-${Date.now().toString().slice(-4)}`,
+                  name: areaName,
+                  pincode: pin,
+                  radiusKm: Number(newLocRadius || 35),
+                  timezone: 'Asia/Kolkata',
+                  status: 'Active',
+                }
+                const syncedZone = {
+                  id: `ZN-${Date.now().toString().slice(-4)}`,
+                  name: `${areaName}${pin ? ` (${pin})` : ''}`,
+                  location: areaName,
+                  pincode: pin,
+                  keywords: [areaName.toLowerCase(), pin].filter(Boolean).join(', '),
+                  radiusKm: Number(newLocRadius || 35),
+                  unit: 'Km',
+                  status: 'Active',
+                }
+                onSaveConfig(
+                  {
+                    ...config,
+                    strictAreaOrderFilter: true,
+                    serviceLocations: [
+                      newLoc,
+                      ...(config.serviceLocations || []).filter(
+                        (x) => !String(x.name || '').toLowerCase().includes('all regions')
+                      ),
+                    ],
+                    geofencingZones: [syncedZone, ...(config.geofencingZones || [])],
+                  },
+                  `Location "${areaName}" added & Lock ON! Outside bookings will show Service Not Available.`
+                )
+                setNewLocName('')
+              }}
+              className="px-4 py-2.5 rounded-lg bg-[#0B4DD8] hover:bg-blue-800 text-white font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Add Location &amp; Lock
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse min-w-[600px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2 px-3">Allowed City / Area Location</th>
+                  <th className="py-2 px-3">Pincode</th>
+                  <th className="py-2 px-3">Status</th>
+                  <th className="py-2 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {locs.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-6 text-center text-slate-400">
+                      Add a Location above to restrict Customer bookings
+                    </td>
+                  </tr>
+                ) : (
+                  locs.map((loc) => (
+                    <tr key={loc.id}>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">{loc.name}</td>
+                      <td className="py-2.5 px-3 font-mono">{loc.pincode || '—'}</td>
+                      <td className="py-2.5 px-3">
+                        <StatusPill status={loc.status || 'Active'} />
+                      </td>
+                      <td className="py-2.5 px-3 text-right space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSaveConfig(
+                              {
+                                ...config,
+                                serviceLocations: (config.serviceLocations || []).map((x) =>
+                                  x.id === loc.id
+                                    ? { ...x, status: x.status === 'Active' ? 'Inactive' : 'Active' }
+                                    : x
+                                ),
+                              },
+                              'Location status updated'
+                            )
+                          }
+                          className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                        >
+                          Toggle
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSaveConfig(
+                              {
+                                ...config,
+                                serviceLocations: (config.serviceLocations || []).filter(
+                                  (x) => x.id !== loc.id
+                                ),
+                              },
+                              'Location deleted'
+                            )
+                          }
+                          className="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Gadi Number Price + Distance + Commission Manager
+  if (subView === 'gadi_number_fare') {
+    const gadiList = (config.vehicleNumberPricing || []).filter(
+      (g) =>
+        !keyword.trim() ||
+        `${g.vehicleNumber} ${g.category} ${g.vehicleName}`
+          .toLowerCase()
+          .includes(keyword.toLowerCase())
+    )
+    return (
+      <div className="space-y-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display font-bold text-base text-slate-800">
+                Gadi Number Price, Distance &amp; Commission Setup
+              </h2>
+              <p className="text-xs text-slate-500">
+                Gadi ke Number (e.g. 035r51) ke hisaab se Gadi Category, Base Price (₹), Distance (km), Per-Km aur Commission (% / Fixed ₹) set karein
+              </p>
+            </div>
+            <input
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              placeholder="Search Gadi Number (e.g. 035r51)"
+              className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+            />
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Gadi Number *</label>
+              <input
+                list="registered-gadi-numbers"
+                value={newGadiFare.vehicleNumber}
+                onChange={(e) =>
+                  setNewGadiFare((p) => ({ ...p, vehicleNumber: e.target.value }))
+                }
+                placeholder="e.g. 035r51"
+                className="w-full px-3 py-2 rounded-lg border border-blue-400 bg-white font-bold"
+              />
+              <datalist id="registered-gadi-numbers">
+                {drivers
+                  .filter((d) => d.vehicle_number)
+                  .map((d) => (
+                    <option key={d.id} value={d.vehicle_number}>
+                      {d.name} ({d.vehicle_name})
+                    </option>
+                  ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Gadi Category *</label>
+              <select
+                value={newGadiFare.category}
+                onChange={(e) => setNewGadiFare((p) => ({ ...p, category: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+              >
+                <option value="BLS">BLS (Normal)</option>
+                <option value="ICU">ICU Ventilator</option>
+                <option value="Dead Body">Dead Body Van / Swargarath</option>
+                <option value="Outstation">Outstation</option>
+                <option value="Rental">Rental</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Vehicle / Gadi Name</label>
+              <input
+                value={newGadiFare.vehicleName}
+                onChange={(e) => setNewGadiFare((p) => ({ ...p, vehicleName: e.target.value }))}
+                placeholder="e.g. Eeco BLS Ambulance"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Base Fare (₹)</label>
+              <input
+                type="number"
+                value={newGadiFare.baseFare}
+                onChange={(e) =>
+                  setNewGadiFare((p) => ({ ...p, baseFare: Number(e.target.value) }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Included Distance (km)</label>
+              <input
+                type="number"
+                value={newGadiFare.baseDistanceKm}
+                onChange={(e) =>
+                  setNewGadiFare((p) => ({ ...p, baseDistanceKm: Number(e.target.value) }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Extra Per-Km (₹)</label>
+              <input
+                type="number"
+                value={newGadiFare.perKm}
+                onChange={(e) =>
+                  setNewGadiFare((p) => ({ ...p, perKm: Number(e.target.value) }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold text-slate-600 block mb-1">Commission (%)</label>
+              <input
+                type="number"
+                value={newGadiFare.commissionPct}
+                onChange={(e) =>
+                  setNewGadiFare((p) => ({ ...p, commissionPct: Number(e.target.value) }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+              />
+            </div>
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <label className="font-bold text-slate-600 block mb-1">Fixed Comm (₹)</label>
+                <input
+                  type="number"
+                  value={newGadiFare.fixedCommission}
+                  onChange={(e) =>
+                    setNewGadiFare((p) => ({ ...p, fixedCommission: Number(e.target.value) }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newGadiFare.vehicleNumber.trim()) return
+                  const entry = {
+                    id: `VNP-${Date.now().toString().slice(-4)}`,
+                    ...newGadiFare,
+                    vehicleNumber: newGadiFare.vehicleNumber.trim(),
+                    status: 'Active',
+                  }
+                  onSaveConfig(
+                    {
+                      ...config,
+                      vehicleNumberPricing: [entry, ...(config.vehicleNumberPricing || [])],
+                    },
+                    `Gadi ${entry.vehicleNumber} fare, distance & commission saved!`
+                  )
+                  setNewGadiFare((p) => ({ ...p, vehicleNumber: '' }))
+                }}
+                className="px-4 py-2 rounded-lg bg-[#6366F1] hover:bg-indigo-700 text-white font-bold cursor-pointer"
+              >
+                + Save Gadi Fare
+              </button>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left border-collapse min-w-[780px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2.5 px-3">Gadi Number</th>
+                  <th className="py-2.5 px-3">Category &amp; Model</th>
+                  <th className="py-2.5 px-3">Base Fare / Distance</th>
+                  <th className="py-2.5 px-3">Extra Per-Km</th>
+                  <th className="py-2.5 px-3">Commission (% + ₹)</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {gadiList.map((g) => (
+                  <tr key={g.id}>
+                    <td className="py-3 px-3 font-mono font-extrabold text-blue-700">{g.vehicleNumber}</td>
+                    <td className="py-3 px-3">
+                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-bold text-[10px]">
+                        {g.category}
+                      </span>
+                      <div className="font-semibold text-slate-800 mt-0.5">{g.vehicleName}</div>
+                    </td>
+                    <td className="py-3 px-3 font-bold text-emerald-700">
+                      {formatINR(g.baseFare)} ({g.baseDistanceKm} km)
+                    </td>
+                    <td className="py-3 px-3 font-semibold">{formatINR(g.perKm)}/km</td>
+                    <td className="py-3 px-3 font-bold text-indigo-700">
+                      {g.commissionPct}%{Number(g.fixedCommission || 0) > 0 ? ` + ₹${g.fixedCommission}` : ''}
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusPill status={g.status || 'Active'} />
+                    </td>
+                    <td className="py-3 px-3 text-right space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveConfig(
+                            {
+                              ...config,
+                              vehicleNumberPricing: (config.vehicleNumberPricing || []).map((x) =>
+                                x.id === g.id
+                                  ? { ...x, status: x.status === 'Active' ? 'Inactive' : 'Active' }
+                                  : x
+                              ),
+                            },
+                            'Gadi fare toggled'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-[#0B4DD8] text-white font-bold cursor-pointer"
+                      >
+                        Toggle
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveConfig(
+                            {
+                              ...config,
+                              vehicleNumberPricing: (config.vehicleNumberPricing || []).filter(
+                                (x) => x.id !== g.id
+                              ),
+                            },
+                            'Gadi fare deleted'
+                          )
+                        }
+                        className="px-2.5 py-1 rounded bg-rose-50 text-rose-600 font-bold cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>

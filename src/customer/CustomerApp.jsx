@@ -461,7 +461,9 @@ export default function CustomerApp() {
           customerUser: { ...state.user, location: state.pickupAddress },
           allHospitals: hospitals,
         }).then((newReq) => {
-          setHospitalRequests((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)])
+          if (newReq?.id) {
+            setHospitalRequests((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)])
+          }
         })
       }
     })
@@ -516,15 +518,19 @@ export default function CustomerApp() {
         customerUser: { ...state.user, location: state.locationLabel },
         allHospitals: hospitals,
       }).then((newReq) => {
-        setHospitalRequests((prev) => [newReq, ...prev])
+        if (newReq?.id) {
+          setHospitalRequests((prev) => [newReq, ...prev])
+          showToast(
+            goToAmbulance
+              ? `Bed request sent to ${hospital.name} (${paymentScheme})! Select ambulance now.`
+              : `Bed request sent to ${hospital.name} (${paymentScheme})! Waiting for hospital acceptance.`,
+            'success'
+          )
+        } else if (newReq?.error) {
+          showToast(newReq.error, 'error')
+        }
       })
     })
-    showToast(
-      goToAmbulance
-        ? `Bed request sent to ${hospital.name} (${paymentScheme})! Select ambulance now.`
-        : `Bed request sent to ${hospital.name} (${paymentScheme})! Waiting for hospital acceptance.`,
-      'success'
-    )
   }
 
   const sidebarItems = [

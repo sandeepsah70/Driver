@@ -9,6 +9,7 @@ import {
   Lock,
   LogOut,
   Map,
+  MapPin,
   Menu,
   RefreshCw,
   ShieldAlert,
@@ -734,11 +735,10 @@ export default function AdminApp() {
       {
         id: 'hospitals',
         defaultView: 'hospitals_manage',
-        label: `5. Hospitals & Locations`,
+        label: `5. Hospitals & Rehab`,
         icon: Building2,
         tabs: [
-          { id: 'hospitals_manage', label: `Hospitals & Rehab (${hospitals.length})` },
-          { id: 'service_locations', label: 'Service Locations (Area Lock)' },
+          { id: 'hospitals_manage', label: `Hospitals & Wallet (${hospitals.length})` },
           { id: 'geofencing', label: 'Geofencing Zones' },
         ],
       },
@@ -749,6 +749,7 @@ export default function AdminApp() {
         icon: Cog,
         tabs: [
           { id: 'fare_manager', label: 'Vehicle Fares' },
+          { id: 'gadi_number_fare', label: 'Gadi Number Price + Dist/Comm' },
           { id: 'set_price', label: 'Extra Charges (O2 / Shift / Rental)' },
           { id: 'vehicle_types', label: 'Vehicle Types' },
           { id: 'config_settings', label: 'System & Referral Settings' },
@@ -756,6 +757,17 @@ export default function AdminApp() {
           { id: 'master_driver_docs', label: 'Driver Docs Rules' },
           { id: 'admins_list', label: 'Admin Password & Roles' },
           { id: 'reports', label: 'Reports' },
+        ],
+      },
+      {
+        id: 'fair_location',
+        defaultView: 'location_fare_lock',
+        label: '7. Fair & Location Lock',
+        icon: MapPin,
+        tabs: [
+          { id: 'location_fare_lock', label: 'Location & Service Unable Lock' },
+          { id: 'gadi_number_fare', label: 'Gadi Number Fare (035r51)' },
+          { id: 'service_locations', label: 'Service Locations Map' },
         ],
       },
     ]
