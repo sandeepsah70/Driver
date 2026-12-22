@@ -334,20 +334,39 @@ export function isDriverBlocked(driver) {
 export function checkAreaAllowed(pickup, drop, config) {
   if (!config?.strictAreaOrderFilter) return { allowed: true, matchedZone: null }
   const activeZones = (config.geofencingZones || []).filter((z) => z.status === 'Active')
-  if (activeZones.length === 0) return { allowed: true, matchedZone: null }
+  const activeLocs = (config.serviceLocations || []).filter((l) => l.status === 'Active')
+  if (activeZones.length === 0 && activeLocs.length === 0) {
+    return { allowed: true, matchedZone: null }
+  }
 
   const text = `${pickup || ''} ${drop || ''}`.toLowerCase()
-  if (text.includes('gps (')) return { allowed: true, matchedZone: activeZones[0] }
 
+  // Match against Geofencing Zones (keywords, location, name, pincode)
   for (const zone of activeZones) {
-    const tokens = String(zone.keywords || zone.location || zone.name || '')
+    const rawTokens = [zone.keywords, zone.location, zone.name, zone.pincode]
+      .filter(Boolean)
+      .join(',')
+    const tokens = rawTokens
       .split(',')
       .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length >= 2)
+      .filter((t) => t.length >= 2 && t !== 'india' && t !== 'india (all regions)')
     if (tokens.some((tok) => text.includes(tok))) {
       return { allowed: true, matchedZone: zone }
     }
   }
+
+  // Also match against Admin Service Locations (city/area name & pincode)
+  for (const loc of activeLocs) {
+    const rawTokens = [loc.name, loc.pincode].filter(Boolean).join(',')
+    const tokens = rawTokens
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2 && t !== 'india' && t !== 'india (all regions)')
+    if (tokens.some((tok) => text.includes(tok))) {
+      return { allowed: true, matchedZone: loc }
+    }
+  }
+
   return { allowed: false, matchedZone: null }
 }
 

@@ -1207,7 +1207,7 @@ export function AdminTripsAndUsersSection({
                   <th className="py-2.5 px-3">Mobile / Email</th>
                   <th className="py-2.5 px-3">Virtual Number</th>
                   <th className="py-2.5 px-3">Beds (ICU/O₂/Gen)</th>
-                  <th className="py-2.5 px-3">Commission %</th>
+                  <th className="py-2.5 px-3">Commission (% / Fixed ₹)</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
@@ -1231,7 +1231,18 @@ export function AdminTripsAndUsersSection({
                       {h.icuBeds} / {h.oxygenBeds} / {h.generalBeds}
                     </td>
                     <td className="py-3 px-3 font-extrabold text-indigo-700">
-                      {h.commissionPct ?? 5}%
+                      {h.commissionMode === 'fixed' ? (
+                        <span>₹{h.commissionFixed ?? 0} Fixed</span>
+                      ) : h.commissionMode === 'pct' ? (
+                        <span>{h.commissionPct ?? 5}%</span>
+                      ) : (
+                        <span>
+                          {h.commissionPct ?? 5}%
+                          {Number(h.commissionFixed || 0) > 0
+                            ? ` + ₹${Number(h.commissionFixed)}`
+                            : ''}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-3">
                       <StatusPill status={h.approvalStatus || 'Approved'} />
@@ -1246,11 +1257,13 @@ export function AdminTripsAndUsersSection({
                           setEditingHospital({
                             ...h,
                             commissionPct: h.commissionPct ?? 5,
+                            commissionFixed: h.commissionFixed ?? 0,
+                            commissionMode: h.commissionMode || 'both',
                           })
                         }
                         className="px-2.5 py-1 rounded bg-indigo-600 text-white font-bold cursor-pointer"
                       >
-                        Edit / Comm%
+                        Edit / Comm (% &amp; ₹)
                       </button>
                       {h.approvalStatus !== 'Approved' && (
                         <button
@@ -1309,14 +1322,42 @@ export function AdminTripsAndUsersSection({
                   </select>
                 </div>
                 <div>
+                  <label className="font-bold text-slate-600 block mb-1">Commission Type</label>
+                  <select
+                    value={editingHospital.commissionMode || 'both'}
+                    onChange={(e) =>
+                      setEditingHospital((p) => ({ ...p, commissionMode: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold"
+                  >
+                    <option value="both">Both (% + Fixed ₹)</option>
+                    <option value="pct">Percentage Only (%)</option>
+                    <option value="fixed">Fixed Amount Only (₹)</option>
+                  </select>
+                </div>
+                <div>
                   <label className="font-bold text-slate-600 block mb-1">Hospital Commission (%)</label>
                   <input
                     type="number"
-                    value={editingHospital.commissionPct}
+                    min={0}
+                    value={editingHospital.commissionPct ?? 0}
                     onChange={(e) =>
                       setEditingHospital((p) => ({ ...p, commissionPct: Number(e.target.value) }))
                     }
                     className="w-full px-3 py-2 rounded-lg border border-blue-500 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-600 block mb-1">Fixed Commission Amount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder="e.g. 200"
+                    value={editingHospital.commissionFixed ?? 0}
+                    onChange={(e) =>
+                      setEditingHospital((p) => ({ ...p, commissionFixed: Number(e.target.value) }))
+                    }
+                    className="w-full px-3 py-2 rounded-lg border border-emerald-500 font-bold"
                   />
                 </div>
                 <div>
@@ -1493,15 +1534,42 @@ export function AdminTripsAndUsersSection({
                 Service Locations &amp; Google Map Circle Maker
               </h2>
               <p className="text-xs text-slate-500">
-                Mark a service circle on Google Map by City/Area &amp; Pincode — automatically syncs with Geofencing Zones
+                Add Service Area / City &amp; Pincode — bookings outside added locations show &ldquo;Service Not Available&rdquo;
               </p>
             </div>
-            <input
-              value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Search area or pincode"
-              className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer ${
+                  config.strictAreaOrderFilter
+                    ? 'bg-emerald-50 border-emerald-400 text-emerald-800'
+                    : 'bg-slate-50 border-slate-300 text-slate-700'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={!!config.strictAreaOrderFilter}
+                  onChange={(e) =>
+                    onSaveConfig(
+                      { ...config, strictAreaOrderFilter: e.target.checked },
+                      e.target.checked
+                        ? 'Location Lock ON: Bookings outside added locations will show Service Not Available'
+                        : 'Location Lock OFF: All India orders enabled'
+                    )
+                  }
+                />
+                <span>
+                  {config.strictAreaOrderFilter
+                    ? 'Lock ON: Outside Locations = Service Not Available'
+                    : 'Enable Outside-Location Block'}
+                </span>
+              </label>
+              <input
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="Search area or pincode"
+                className="px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
@@ -1546,10 +1614,11 @@ export function AdminTripsAndUsersSection({
                 onSaveConfig(
                   {
                     ...config,
+                    strictAreaOrderFilter: true,
                     serviceLocations: [newLoc, ...(config.serviceLocations || [])],
                     geofencingZones: [syncedZone, ...(config.geofencingZones || [])],
                   },
-                  'Service Location & Geofence Circle saved!'
+                  `Location "${areaName}" added! Outside bookings will now show "Service Not Available".`
                 )
                 setNewLocName('')
               }}

@@ -394,7 +394,7 @@ export default function CustomerApp() {
     const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
     if (!areaCheck.allowed) {
       showToast(
-        'Orders are currently restricted to active Admin Service Areas / Zones only!',
+        'Service Not Available in this location! Bookings allowed only in Admin Service Areas.',
         'error'
       )
       return
@@ -664,7 +664,16 @@ export default function CustomerApp() {
           {state.activeTab === 'home' && (
             <CustomerHomeScreen
               state={state}
+              adminConfig={adminConfig}
               onBookSelection={(cat, vehicleId) => {
+                const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+                if (!areaCheck.allowed) {
+                  showToast(
+                    'Service Not Available in this location! Choose a Pickup or Drop inside active Service Area.',
+                    'error'
+                  )
+                  return
+                }
                 const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
                 setShowBookRouteMap(true)
                 setState((p) => ({

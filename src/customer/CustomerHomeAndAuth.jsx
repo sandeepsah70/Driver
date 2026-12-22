@@ -17,6 +17,7 @@ import {
   Navigation,
   Phone,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Siren,
   Star,
@@ -26,6 +27,7 @@ import {
 import { AmbulanceIllustration, SaiSevaLogo } from '../components/BrandAssets'
 import { GoogleLiveAmbulanceMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
+import { checkAreaAllowed } from '../admin/adminConfig'
 import {
   loginCustomerWithPassword,
   registerCustomerWithPassword,
@@ -345,12 +347,18 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
 
 export function CustomerHomeScreen({
   state,
+  adminConfig,
   onBookSelection,
   onOpenBedBooking,
   onDetectGps,
   onUpdateLocations,
 }) {
   const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'outstation' | 'rental'
+  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+  const activeLocNames = (adminConfig?.serviceLocations || [])
+    .filter((l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions'))
+    .map((l) => l.name)
+    .slice(0, 4)
 
   const QUICK_AMBULANCE_RIDES = [
     {
@@ -591,13 +599,33 @@ export function CustomerHomeScreen({
           })}
         </div>
 
+        {/* Out-of-Area Service Not Available Warning */}
+        {!areaCheck.allowed && (
+          <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2.5 text-xs text-red-900">
+            <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-extrabold text-red-700 text-sm">
+                Service Not Available in This Location
+              </div>
+              <div className="font-semibold mt-0.5">
+                Ambulance service is currently restricted to Admin Service Locations
+                {activeLocNames.length > 0 ? `: ${activeLocNames.join(', ')}` : '.'}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Big Blue Book Now CTA */}
         <button
           type="button"
           onClick={() => onBookSelection(activeRide.cat, activeRide.id)}
-          className="w-full py-3.5 rounded-xl bg-[#1E73BE] hover:bg-[#175B96] text-white font-display font-extrabold text-base shadow-md transition cursor-pointer"
+          className={`w-full py-3.5 rounded-xl font-display font-extrabold text-base shadow-md transition cursor-pointer ${
+            areaCheck.allowed
+              ? 'bg-[#1E73BE] hover:bg-[#175B96] text-white'
+              : 'bg-rose-600 hover:bg-rose-700 text-white'
+          }`}
         >
-          Book Now
+          {areaCheck.allowed ? 'Book Now' : 'Service Not Available'}
         </button>
       </div>
 

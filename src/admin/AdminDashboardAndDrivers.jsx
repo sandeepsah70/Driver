@@ -1785,8 +1785,8 @@ export function AdminDriversSection({
               <input
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
-                placeholder="Enter Keyword"
-                className="pl-8 pr-3 py-2 rounded-lg border border-slate-300 text-xs outline-none focus:border-blue-600 w-56"
+                placeholder="Search Name, Phone, Gadi No (e.g. 035r51)"
+                className="pl-8 pr-3 py-2 rounded-lg border border-slate-300 text-xs outline-none focus:border-blue-600 w-64"
               />
             </div>
             {subView === 'drivers_all' && (
@@ -1885,13 +1885,15 @@ export function AdminDriversSection({
                       </td>
                       <td className="py-3.5 px-3 text-slate-600">
                         <div className="font-semibold text-slate-800">{d.vehicle_name || 'Ambulance'}</div>
-                        <div className="text-[10px] text-slate-400">{d.vehicle_number || '—'}</div>
+                        <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+                          No: {d.vehicle_number || 'Not Set'}
+                        </div>
                         <button
                           type="button"
                           onClick={() => openVehicleModal(d)}
-                          className="mt-1 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold hover:bg-indigo-100 cursor-pointer"
+                          className="mt-1 block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold hover:bg-indigo-100 cursor-pointer"
                         >
-                          Assign Gadi
+                          Assign Gadi / Category
                         </button>
                       </td>
                       <td className="py-3.5 px-3">
@@ -1963,9 +1965,9 @@ export function AdminDriversSection({
                                 setDeclineReasonInput(meta.declinedReason || '')
                               }}
                               className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer"
-                              title="Disapprove with reason"
+                              title="Reject / Disapprove with reason"
                             >
-                              Disapprove
+                              Reject
                             </button>
                           )}
                           <button
@@ -2395,16 +2397,16 @@ export function AdminDriversSection({
                 </select>
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Vehicle Number</label>
+                <label className="font-bold text-slate-600 block mb-1">Gadi / Vehicle Number *</label>
                 <input
                   value={vehicleDraft.vehicleNumber}
                   onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleNumber: e.target.value }))}
-                  placeholder="MP09 AB 1234"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300"
+                  placeholder="e.g. 035r51 or OD02AB1234"
+                  className="w-full px-3 py-2 rounded-lg border border-blue-500 font-bold"
                 />
               </div>
               <div>
-                <label className="font-bold text-slate-600 block mb-1">Vehicle Brand</label>
+                <label className="font-bold text-slate-600 block mb-1">Gadi Brand</label>
                 <input
                   value={vehicleDraft.vehicleBrand}
                   onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleBrand: e.target.value }))}

@@ -4,7 +4,6 @@ import {
   Check,
   Download,
   ExternalLink,
-  Gauge,
   KeyRound,
   MapPin,
   Navigation,
@@ -16,7 +15,6 @@ import {
   Siren,
   Star,
   User,
-  X,
 } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
 import { CityMap } from './CityMap'
@@ -205,7 +203,7 @@ export function InquiryDetailsScreen({
 
 export function ActiveNavigationScreen({
   trip,
-  vehicleOdometer,
+  vehicleOdometer: _vehicleOdometer,
   sirenActive,
   onToggleSiren,
   onVerifyStartTrip,
@@ -218,9 +216,6 @@ export function ActiveNavigationScreen({
   const [viewMode, setViewMode] = useState('map') // 'map' | 'details'
   const [progress, setProgress] = useState(0.18)
   const [otpInput, setOtpInput] = useState('')
-  const [startOdoInput, setStartOdoInput] = useState(String(vehicleOdometer || 42142))
-  const [endOdoModal, setEndOdoModal] = useState(false)
-  const [endOdoInput, setEndOdoInput] = useState('')
 
   // Smooth simulated GPS movement along the route once OTP is verified
   useEffect(() => {
@@ -254,31 +249,7 @@ export function ActiveNavigationScreen({
       showToast(`Invalid OTP! Please enter patient OTP (${trip.otp})`, 'error')
       return
     }
-    const startOdo = parseInt(startOdoInput, 10)
-    if (!startOdo || startOdo <= 0) {
-      showToast('Please enter valid Start Odometer reading (km)', 'error')
-      return
-    }
-    onVerifyStartTrip(startOdo)
-  }
-
-  const openEndTripModal = () => {
-    const startOdo = trip.startOdometer || vehicleOdometer || 42142
-    const suggestedEnd = Math.max(startOdo + 1, Math.round(startOdo + Number(trip.distanceKm || 2)))
-    setEndOdoInput(String(suggestedEnd))
-    setEndOdoModal(true)
-  }
-
-  const confirmEndTrip = (e) => {
-    e.preventDefault()
-    const startOdo = trip.startOdometer || vehicleOdometer || 42142
-    const endOdo = parseInt(endOdoInput, 10)
-    if (!endOdo || endOdo < startOdo) {
-      showToast(`End odometer must be at least ${startOdo} km`, 'error')
-      return
-    }
-    setEndOdoModal(false)
-    onEndTrip(trip, endOdo)
+    onVerifyStartTrip()
   }
 
   return (
@@ -335,7 +306,7 @@ export function ActiveNavigationScreen({
               </div>
               <div>
                 <h3 className="font-display font-bold text-sm text-slate-900">
-                  Verify Start OTP & Odometer
+                  Verify Start OTP
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   Ask {trip.patientName} for the 4-digit pickup OTP to begin trip
@@ -351,34 +322,18 @@ export function ActiveNavigationScreen({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                4-Digit Start OTP *
-              </label>
-              <input
-                type="text"
-                maxLength={4}
-                value={otpInput}
-                onChange={(e) => setOtpInput(e.target.value)}
-                placeholder="Enter 4-digit OTP"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.4em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
-              />
-            </div>
-
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 flex items-center gap-1 mb-1">
-                <Gauge className="w-3.5 h-3.5 text-green-600" />
-                Start Odometer (km) *
-              </label>
-              <input
-                type="number"
-                value={startOdoInput}
-                onChange={(e) => setStartOdoInput(e.target.value)}
-                placeholder="e.g. 42142"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-bold text-base text-slate-900 outline-none focus:border-green-600"
-              />
-            </div>
+          <div>
+            <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+              4-Digit Start OTP *
+            </label>
+            <input
+              type="text"
+              maxLength={4}
+              value={otpInput}
+              onChange={(e) => setOtpInput(e.target.value)}
+              placeholder="Enter 4-digit OTP"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.4em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
+            />
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -386,7 +341,7 @@ export function ActiveNavigationScreen({
               type="submit"
               className="flex-1 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm shadow-xs cursor-pointer"
             >
-              Verify OTP & Start Trip
+              Verify OTP &amp; Start Trip
             </button>
             <a
               href={buildGoogleMapsUrl('Current Location', trip.pickup)}
@@ -484,17 +439,11 @@ export function ActiveNavigationScreen({
                 <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
                 <span>Drop: {trip.drop}</span>
               </div>
-              {trip.startOdometer && (
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 pt-1 border-t border-slate-200/70">
-                  <Gauge className="w-4 h-4" />
-                  <span>Start Odometer: {trip.startOdometer.toLocaleString('en-IN')} km</span>
-                </div>
-              )}
             </div>
 
             <button
               type="button"
-              onClick={openEndTripModal}
+              onClick={() => onEndTrip(trip)}
               disabled={!trip.otpVerified}
               className={`w-full py-3.5 rounded-xl font-bold text-base shadow-sm flex items-center justify-center gap-2 ${
                 trip.otpVerified
@@ -579,7 +528,7 @@ export function ActiveNavigationScreen({
 
           <button
             type="button"
-            onClick={openEndTripModal}
+            onClick={() => onEndTrip(trip)}
             disabled={!trip.otpVerified}
             className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-sm ${
               trip.otpVerified
@@ -587,66 +536,8 @@ export function ActiveNavigationScreen({
                 : 'bg-slate-200 text-slate-500 cursor-not-allowed'
             }`}
           >
-            {trip.otpVerified ? 'End Trip (Enter End Odometer)' : 'Verify Start OTP First'}
+            {trip.otpVerified ? 'End Trip & Generate Bill' : 'Verify Start OTP First'}
           </button>
-        </div>
-      )}
-
-      {/* End Odometer Modal */}
-      {endOdoModal && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <form
-            onSubmit={confirmEndTrip}
-            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Gauge className="w-5 h-5 text-green-600" />
-                <h3 className="font-display font-bold text-lg text-slate-900">
-                  End Odometer Reading
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEndOdoModal(false)}
-                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-5 h-5 text-slate-500" />
-              </button>
-            </div>
-
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex justify-between">
-              <span className="text-slate-500">Start Odometer:</span>
-              <span className="font-bold text-slate-900">
-                {(trip.startOdometer || vehicleOdometer || 42142).toLocaleString('en-IN')} km
-              </span>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-600 block mb-1">
-                Enter Final Odometer (km) *
-              </label>
-              <input
-                type="number"
-                value={endOdoInput}
-                onChange={(e) => setEndOdoInput(e.target.value)}
-                className="w-full px-3.5 py-3 rounded-xl border border-slate-300 text-lg font-extrabold text-slate-900 outline-none focus:border-green-600"
-              />
-              {endOdoInput && Number(endOdoInput) >= (trip.startOdometer || vehicleOdometer || 42142) && (
-                <div className="mt-1.5 text-xs font-bold text-green-700">
-                  Total Distance Driven:{' '}
-                  {Number(endOdoInput) - (trip.startOdometer || vehicleOdometer || 42142)} km
-                </div>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
-            >
-              Confirm & Complete Trip
-            </button>
-          </form>
         </div>
       )}
     </div>

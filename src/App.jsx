@@ -438,7 +438,7 @@ export function App() {
     showToast('Inquiry accepted! Customer notified with Virtual Bridge.', 'success')
   }
 
-  const handleVerifyStartTrip = (startOdometer) => {
+  const handleVerifyStartTrip = () => {
     if (state.activeTrip?.id) {
       updateBookingDispatchState(state.activeTrip.id, {
         status: 'On Trip',
@@ -447,15 +447,11 @@ export function App() {
     }
     setState((prev) => ({
       ...prev,
-      vehicle: {
-        ...prev.vehicle,
-        odometerKm: startOdometer,
-      },
       activeTrip: prev.activeTrip
-        ? { ...prev.activeTrip, otpVerified: true, startOdometer }
+        ? { ...prev.activeTrip, otpVerified: true }
         : null,
     }))
-    showToast(`OTP verified! Trip started at ${startOdometer} km.`, 'success')
+    showToast('OTP verified! Trip started.', 'success')
   }
 
   const handleRejectInquiry = (inquiryId) => {

@@ -359,7 +359,7 @@ export function HomeScreen({
             </span>
             <div>
               <div className="text-xs font-bold text-lime-300 uppercase tracking-wider flex items-center gap-2">
-                <span>{state.activeTrip.otpVerified ? 'ON TRIP' : 'VERIFY OTP & ODOMETER'}</span>
+                <span>{state.activeTrip.otpVerified ? 'ON TRIP' : 'VERIFY OTP TO START'}</span>
                 <span>• {state.activeTrip.serviceType}</span>
               </div>
               <div className="text-sm font-semibold truncate max-w-[210px] sm:max-w-xs">

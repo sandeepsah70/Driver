@@ -462,13 +462,12 @@ export default function AdminApp() {
       enabled_services: draft.enabledServices || {},
       updated_at: new Date().toISOString(),
     }
-    const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
-    if (error) {
-      showToast('Failed to assign vehicle to driver', 'error')
-      return
-    }
     setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, ...patch } : d)))
     showToast(`Assigned ${patch.vehicle_name} (${patch.vehicle_number}) to ${driver.name}`, 'success')
+    const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
+    if (error) {
+      showToast('Saved locally (Supabase sync delayed)', 'info')
+    }
   }
 
   const handleBlockDriverForRecharge = async (driver, reason) => {
@@ -1215,7 +1214,7 @@ export default function AdminApp() {
                         )
                         setHospitals(updated)
                         showToast(
-                          `Updated ${updatedHosp.name} (Commission: ${updatedHosp.commissionPct ?? 0}%)`,
+                          `Updated ${updatedHosp.name} (Comm: ${updatedHosp.commissionPct ?? 0}% + ₹${updatedHosp.commissionFixed ?? 0} Fixed)`,
                           'success'
                         )
                       },

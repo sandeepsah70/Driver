@@ -28,6 +28,8 @@ function buildSeedHospitals() {
     isOnline: true,
     approvalStatus: 'Approved',
     commissionPct: 5,
+    commissionFixed: 0,
+    commissionMode: 'both',
     createdAt: '2026-12-01T00:00:00.000Z',
   }))
 
@@ -50,6 +52,8 @@ function buildSeedHospitals() {
     isOnline: true,
     approvalStatus: 'Approved',
     commissionPct: 5,
+    commissionFixed: 0,
+    commissionMode: 'both',
     createdAt: '2026-12-01T00:00:00.000Z',
   }))
 
@@ -457,6 +461,24 @@ function playAmbulanceSirenBurst() {
 
 export function unlockHospitalAudio() {
   try {
+    const audio = getCustomOrderAudio()
+    if (audio) {
+      audio.muted = true
+      const p = audio.play()
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (!customOrderAudioPlaying) {
+            audio.pause()
+            audio.currentTime = 0
+          }
+          audio.muted = false
+        }).catch(() => {
+          audio.muted = false
+        })
+      } else {
+        audio.muted = false
+      }
+    }
     const ctx = ensureAudioContext()
     if (!ctx) return false
     const buf = ctx.createBuffer(1, 1, 22050)
@@ -468,6 +490,25 @@ export function unlockHospitalAudio() {
   } catch {
     return false
   }
+}
+
+let customOrderAudio = null
+let customOrderAudioPlaying = false
+
+function getCustomOrderAudio() {
+  if (typeof Audio === 'undefined') return null
+  if (!customOrderAudio) {
+    try {
+      const url = new URL('./sounds/order-alert.mp3', window.location.href).href
+      customOrderAudio = new Audio(url)
+      customOrderAudio.loop = true
+      customOrderAudio.volume = 1.0
+      customOrderAudio.preload = 'auto'
+    } catch {
+      return null
+    }
+  }
+  return customOrderAudio
 }
 
 export function startHospitalRingtone() {
@@ -487,6 +528,30 @@ export function stopHospitalRingtone() {
 }
 
 export function startOrderRingtone() {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate([450, 120, 450, 120, 450])
+  }
+  const audio = getCustomOrderAudio()
+  if (audio) {
+    try {
+      audio.muted = false
+      audio.volume = 1.0
+      audio.loop = true
+      if (!customOrderAudioPlaying) {
+        audio.currentTime = 0
+      }
+      const p = audio.play()
+      customOrderAudioPlaying = true
+      if (p && typeof p.then === 'function') {
+        p.catch(() => {
+          customOrderAudioPlaying = false
+        })
+      }
+      return true
+    } catch {
+      customOrderAudioPlaying = false
+    }
+  }
   if (ambulanceSirenTimer) return playAmbulanceSirenBurst()
   const played = playAmbulanceSirenBurst()
   ambulanceSirenTimer = window.setInterval(() => {
@@ -496,6 +561,15 @@ export function startOrderRingtone() {
 }
 
 export function stopOrderRingtone() {
+  customOrderAudioPlaying = false
+  if (customOrderAudio) {
+    try {
+      customOrderAudio.pause()
+      customOrderAudio.currentTime = 0
+    } catch {
+      // ignore
+    }
+  }
   if (ambulanceSirenTimer) {
     window.clearInterval(ambulanceSirenTimer)
     ambulanceSirenTimer = null

@@ -31,6 +31,7 @@ import {
   downloadTripInvoice,
   shareTripInvoice,
 } from '../lib/invoiceUtils'
+import { checkAreaAllowed } from '../admin/adminConfig'
 import {
   AMBULANCE_CATALOG,
   HELPLINE_NUMBER,
@@ -51,6 +52,7 @@ export function BookAmbulanceScreen({
   onConfirmBooking,
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
+  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
   const cat = state.selectedCategory || 'BLS'
   const rawVehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
   const fareOverrides = adminConfig?.vehicleFares || []
@@ -488,13 +490,39 @@ export function BookAmbulanceScreen({
         </div>
       </div>
 
+      {!areaCheck.allowed && (
+        <div className="rounded-2xl bg-red-50 border-2 border-red-400 p-3.5 flex items-start gap-2.5 text-xs text-red-900">
+          <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-extrabold text-red-700 text-sm">
+              Service Not Available in This Location
+            </div>
+            <div className="font-semibold mt-0.5">
+              Please select a Pickup or Drop location inside an active Admin Service Area.
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Confirm Book Ambulance CTA */}
       <button
         type="button"
-        onClick={() => setFareConfirmOpen(true)}
-        className="w-full py-4 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-display font-extrabold text-base shadow-md transition cursor-pointer"
+        onClick={() => {
+          if (!areaCheck.allowed) {
+            onConfirmBooking(chosenVehicle, totalFare)
+            return
+          }
+          setFareConfirmOpen(true)
+        }}
+        className={`w-full py-4 rounded-2xl font-display font-extrabold text-base shadow-md transition cursor-pointer ${
+          areaCheck.allowed
+            ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
+            : 'bg-rose-600 hover:bg-rose-700 text-white'
+        }`}
       >
-        Book Ambulance • ₹{totalFare.toLocaleString('en-IN')}
+        {areaCheck.allowed
+          ? `Book Ambulance • ₹${totalFare.toLocaleString('en-IN')}`
+          : 'Service Not Available'}
       </button>
 
       {/* Dynamic Fare Notice Popup */}
