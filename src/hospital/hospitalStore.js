@@ -79,6 +79,15 @@ export function mergeHospitalAccounts(raw) {
 }
 
 export async function fetchHospitalAccounts() {
+  let local = []
+  try {
+    const saved = localStorage.getItem(HOSPITAL_ACCOUNTS_LOCAL_KEY)
+    if (saved) local = JSON.parse(saved)
+  } catch {
+    // ignore
+  }
+
+  let remote = []
   try {
     const { data } = await supabase
       .from('admin_settings')
@@ -87,19 +96,39 @@ export async function fetchHospitalAccounts() {
       .maybeSingle()
 
     if (data?.value) {
-      const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
-      const merged = mergeHospitalAccounts(parsed)
-      localStorage.setItem(HOSPITAL_ACCOUNTS_LOCAL_KEY, JSON.stringify(merged))
-      return merged
+      remote = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
     }
   } catch {
     // fallback to localStorage
   }
-  try {
-    const saved = localStorage.getItem(HOSPITAL_ACCOUNTS_LOCAL_KEY)
-    if (saved) return mergeHospitalAccounts(JSON.parse(saved))
-  } catch {
-    // ignore
+
+  if (Array.isArray(remote) && remote.length > 0) {
+    const byId = new Map()
+    for (const h of remote) {
+      if (h?.id) byId.set(h.id, h)
+    }
+    if (Array.isArray(local)) {
+      for (const h of local) {
+        if (!h?.id) continue
+        const prev = byId.get(h.id)
+        const locTs = Number(h.updatedAt || 0)
+        const remTs = Number(prev?.updatedAt || 0)
+        if (!prev || locTs > remTs) {
+          byId.set(h.id, h)
+        }
+      }
+    }
+    const merged = mergeHospitalAccounts(Array.from(byId.values()))
+    try {
+      localStorage.setItem(HOSPITAL_ACCOUNTS_LOCAL_KEY, JSON.stringify(merged))
+    } catch {
+      // ignore
+    }
+    return merged
+  }
+
+  if (Array.isArray(local) && local.length > 0) {
+    return mergeHospitalAccounts(local)
   }
   return DEFAULT_HOSPITALS
 }
@@ -252,6 +281,7 @@ export async function dispatchHospitalBedRequest({
     allHospitals.find((h) => h.id === firstHospitalId) || selectedHospital || allHospitals[0]
   const now = Date.now()
   const virtualNumber = maskPhoneToVirtual(customerUser?.mobile)
+  const admissionOtp = String(booking.otp || Math.floor(1000 + Math.random() * 9000))
 
   const newRequest = {
     id: booking.id,
@@ -262,7 +292,14 @@ export async function dispatchHospitalBedRequest({
     disease: booking.disease || 'General Care',
     docMode: booking.docMode || 'no_document',
     docFileName: booking.docFileName || 'None',
+    docFileDataUrl: booking.docFileDataUrl || '',
+    docFileType: booking.docFileType || '',
     paymentScheme: booking.paymentScheme || 'Cash',
+    admissionOtp,
+    otpVerified: false,
+    otpVerifiedAt: null,
+    commissionSettled: false,
+    commissionAmount: 0,
     customerProfile: {
       name: customerUser?.name || 'Customer',
       mobile: customerUser?.mobile || '',
@@ -317,6 +354,19 @@ export async function dispatchHospitalBedRequest({
   }
 
   return newRequest
+}
+
+export function calcHospitalCommissionFee(hospital, referenceFare = 0) {
+  if (!hospital) return 50
+  const mode = String(hospital.commissionMode || 'both').toLowerCase()
+  const fixed = Math.max(0, Number(hospital.commissionFixed ?? 50))
+  const pct = Math.max(0, Number(hospital.commissionPct ?? 0))
+  const pctBase = referenceFare > 0 ? referenceFare : 1000
+  const pctAmt = Math.round((pctBase * pct) / 100)
+  if (mode === 'fixed') return fixed
+  if (mode === 'percent') return pctAmt || fixed
+  const total = fixed + pctAmt
+  return total > 0 ? total : 50
 }
 
 export function computeAutoForwardedRequests(requests, allHospitals) {

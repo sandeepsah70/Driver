@@ -106,7 +106,9 @@ export function CustomerBookingsScreen({
         {list.map((b) => {
           const liveReq = hospitalRequests.find((r) => r.bookingId === b.id || r.id === b.id)
           const displayStatus = liveReq
-            ? liveReq.status === 'Accepted'
+            ? liveReq.status === 'Admitted' || liveReq.otpVerified
+              ? `Admitted • ${liveReq.acceptedHospitalName || liveReq.targetHospitalName}`
+              : liveReq.status === 'Accepted'
               ? `Accepted by ${liveReq.acceptedHospitalName}`
               : liveReq.status === 'Waiting'
               ? `Calling ${liveReq.targetHospitalName}...`
@@ -150,7 +152,9 @@ export function CustomerBookingsScreen({
                   </div>
                   <div
                     className={`text-[11px] font-bold mt-0.5 ${
-                      displayStatus.includes('Completed') || displayStatus.includes('Accepted')
+                      displayStatus.includes('Completed') ||
+                      displayStatus.includes('Accepted') ||
+                      displayStatus.includes('Admitted')
                         ? 'text-green-600'
                         : displayStatus.includes('Calling')
                         ? 'text-amber-600'
@@ -168,33 +172,72 @@ export function CustomerBookingsScreen({
               </div>
 
               {liveReq && (
-                <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div>
-                    <span className="font-bold text-blue-900">
-                      {liveReq.status === 'Accepted'
-                        ? `Confirmed: ${liveReq.acceptedHospitalName}`
-                        : `Active Queue: ${liveReq.targetHospitalName}`}
-                    </span>
-                    {liveReq.missedHospitals?.length > 0 && (
-                      <span className="block text-slate-500">
-                        Forwarded after 2 min from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
+                <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-blue-900">
+                        {liveReq.status === 'Admitted' || liveReq.otpVerified
+                          ? `Admitted & OTP Verified (${liveReq.acceptedHospitalName || liveReq.targetHospitalName})`
+                          : liveReq.status === 'Accepted'
+                          ? `Confirmed: ${liveReq.acceptedHospitalName}`
+                          : `Active Queue: ${liveReq.targetHospitalName}`}
                       </span>
+                      {liveReq.missedHospitals?.length > 0 && (
+                        <span className="block text-slate-500">
+                          Forwarded after 2 min from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
+                        </span>
+                      )}
+                    </div>
+                    {onCallVirtual && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCallVirtual({
+                            number: liveReq.hospitalVirtualNumber || HELPLINE_NUMBER,
+                            name: `${liveReq.acceptedHospitalName || liveReq.targetHospitalName} (Virtual)`,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <PhoneCall className="w-3 h-3" /> {liveReq.hospitalVirtualNumber}
+                      </button>
                     )}
                   </div>
-                  {onCallVirtual && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCallVirtual({
-                          number: liveReq.hospitalVirtualNumber || HELPLINE_NUMBER,
-                          name: `${liveReq.acceptedHospitalName || liveReq.targetHospitalName} (Virtual)`,
-                        })
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+
+                  {(liveReq.admissionOtp || b.otp) && liveReq.kind !== 'Ambulance Order' && (
+                    <div
+                      className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                        liveReq.otpVerified || liveReq.status === 'Admitted'
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                          : 'bg-amber-50 border-amber-300 text-amber-950'
+                      }`}
                     >
-                      <PhoneCall className="w-3 h-3" /> {liveReq.hospitalVirtualNumber}
-                    </button>
+                      <div>
+                        <span className="font-bold block">
+                          {liveReq.otpVerified || liveReq.status === 'Admitted'
+                            ? 'Hospital OTP Matched • Admitted'
+                            : 'Hospital Admission OTP (Desk par batayein)'}
+                        </span>
+                        <span className="text-[10px] opacity-80">
+                          {liveReq.otpVerified || liveReq.status === 'Admitted'
+                            ? 'Admission verified & settled cleanly'
+                            : 'Hospital panel me yeh OTP match hone par hi commission katega'}
+                        </span>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-lime-300 font-mono font-extrabold text-sm tracking-widest">
+                        {liveReq.admissionOtp || b.otp}
+                      </span>
+                    </div>
                   )}
+                </div>
+              )}
+
+              {!liveReq && b.kind !== 'Ambulance' && b.otp && (
+                <div className="px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-[11px] text-amber-950">
+                  <span className="font-bold">Hospital Admission OTP</span>
+                  <span className="px-2.5 py-0.5 rounded bg-slate-900 text-lime-300 font-mono font-extrabold tracking-widest">
+                    {b.otp}
+                  </span>
                 </div>
               )}
 

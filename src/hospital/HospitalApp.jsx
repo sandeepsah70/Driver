@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Activity,
-  Ambulance,
   BadgeCheck,
   BedDouble,
   Building2,
   CheckCircle2,
   Clock,
+  Download,
+  Eye,
   FileText,
   Forward,
   KeyRound,
@@ -24,11 +25,20 @@ import {
   Volume2,
   VolumeX,
   Wallet,
+  X,
 } from 'lucide-react'
+import {
+  ADMIN_CONFIG_LOCAL_KEY,
+  DEFAULT_ADMIN_CONFIG,
+  mergeAdminConfig,
+} from '../admin/adminConfig'
 import { SaiSevaLogo } from '../components/BrandAssets'
 import { maskPersonName } from '../lib/invoiceUtils'
-import { supabase, syncCustomerBooking } from '../lib/supabaseClient'
+import { supabase } from '../lib/supabaseClient'
+import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
+import { HospitalAmbulanceDispatchPanel } from './HospitalAmbulanceDispatchPanel'
 import {
+  calcHospitalCommissionFee,
   computeAutoForwardedRequests,
   DEFAULT_HOSPITALS,
   fetchHospitalAccounts,
@@ -48,6 +58,7 @@ export default function HospitalApp() {
   const [requests, setRequests] = useState([])
   const requestsRef = React.useRef(requests)
   const hospitalsRef = React.useRef(hospitals)
+  const syncGuardTsRef = React.useRef(0)
 
   useEffect(() => {
     requestsRef.current = requests
@@ -97,16 +108,19 @@ export default function HospitalApp() {
   const [toast, setToast] = useState(null)
   const [bedDraft, setBedDraft] = useState(null)
   const [walletRechargeAmt, setWalletRechargeAmt] = useState('500')
-  const [hospAmbForm, setHospAmbForm] = useState({
-    patientName: '',
-    patientPhone: '',
-    dropLocation: '',
-    category: 'BLS',
-    vehicleName: 'Eeco BLS Ambulance',
-    fare: 1200,
-  })
   const [hospSentOrders, setHospSentOrders] = useState([])
   const [dismissedPopupIds, setDismissedPopupIds] = useState([])
+  const [adminConfig, setAdminConfig] = useState(() => {
+    try {
+      const local = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
+      if (local) return mergeAdminConfig(JSON.parse(local))
+    } catch {
+      // ignore
+    }
+    return DEFAULT_ADMIN_CONFIG
+  })
+  const [otpInputs, setOtpInputs] = useState({})
+  const [docPreviewModal, setDocPreviewModal] = useState(null)
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -116,9 +130,39 @@ export default function HospitalApp() {
   }, [])
 
   const syncAll = useCallback(async () => {
-    const [accts, reqs] = await Promise.all([fetchHospitalAccounts(), fetchHospitalRequests()])
+    const startedAt = Date.now()
+    const [accts, reqs, cfgRes] = await Promise.all([
+      fetchHospitalAccounts(),
+      fetchHospitalRequests(),
+      supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+    ])
+    // Ignore stale poll responses if a local accept/OTP/wallet mutation happened after this fetch began
+    if (syncGuardTsRef.current > startedAt) return
     setHospitals(accts)
     setRequests(reqs)
+    let rawCfg = cfgRes?.data?.value
+    if (typeof rawCfg === 'string') {
+      try {
+        rawCfg = JSON.parse(rawCfg)
+      } catch {
+        rawCfg = null
+      }
+    }
+    if (!rawCfg) {
+      try {
+        const local = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
+        if (local) rawCfg = JSON.parse(local)
+      } catch {
+        // ignore
+      }
+    }
+    if (rawCfg) {
+      const merged = mergeAdminConfig(rawCfg)
+      setAdminConfig(merged)
+      if (merged?.systemSettings?.mapFirebase?.googleMapsApiKey !== undefined) {
+        saveGoogleMapsApiKey(merged.systemSettings.mapFirebase.googleMapsApiKey)
+      }
+    }
   }, [])
 
   // Initial load + Supabase Realtime + 2s fallback polling
@@ -364,6 +408,7 @@ export default function HospitalApp() {
   }
 
   const handleAcceptRequest = async (req) => {
+    syncGuardTsRef.current = Date.now()
     stopHospitalRingtone()
     setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
     const now = Date.now()
@@ -375,6 +420,8 @@ export default function HospitalApp() {
             acceptedHospitalId: currentHospital.id,
             acceptedHospitalName: currentHospital.name,
             hospitalVirtualNumber: currentHospital.virtualNumber,
+            otpVerified: Boolean(r.otpVerified),
+            commissionSettled: Boolean(r.commissionSettled),
             acceptedAt: now,
             updatedAt: now,
           }
@@ -382,33 +429,6 @@ export default function HospitalApp() {
     )
     setRequests(nextReqs)
     await saveHospitalRequests(nextReqs)
-
-    // Decrement bed count & deduct commission/lead fee from Hospital Wallet (only for Bed bookings)
-    const feeDeduction = req.kind === 'Ambulance Order' ? 0 : Math.max(0, Number(currentHospital.commissionFixed ?? 50))
-    const nextBalance = Math.max(0, Number(currentHospital.walletBalance ?? 0) - feeDeduction)
-    const updatedHospitals = hospitals.map((h) =>
-      h.id === currentHospital.id
-        ? {
-            ...h,
-            generalBeds: Math.max(0, Number(h.generalBeds || 1) - 1),
-            walletBalance: nextBalance,
-            walletHistory:
-              feeDeduction > 0
-                ? [
-                    {
-                      id: `HW-${Date.now()}`,
-                      title: `Bed Order Accepted (${req.id})`,
-                      amount: -feeDeduction,
-                      date: new Date().toLocaleString('en-IN'),
-                    },
-                    ...(h.walletHistory || []),
-                  ]
-                : h.walletHistory || [],
-          }
-        : h
-    )
-    setHospitals(updatedHospitals)
-    await saveHospitalAccounts(updatedHospitals)
 
     if (req.kind !== 'Ambulance Order') {
       await supabase
@@ -423,8 +443,97 @@ export default function HospitalApp() {
         .eq('id', req.bookingId || req.id)
     }
 
-    showToast(`Request ${req.id} accepted! Ringtone stopped.`, 'success')
+    const expectedFee = req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
+    showToast(
+      expectedFee > 0
+        ? `Request ${req.id} accepted! Commission ₹${expectedFee} tabhi katega jab Customer ka 4-digit OTP match hoga.`
+        : `Request ${req.id} accepted! Ringtone stopped.`,
+      'success'
+    )
     setActiveTab('accepted')
+  }
+
+  const handleVerifyAdmissionOtp = async (req) => {
+    const entered = String(otpInputs[req.id] || '').trim()
+    const expected = String(req.admissionOtp || '').trim()
+    if (!entered || entered.length < 4) {
+      showToast('Kripya Customer ka 4-digit Hospital OTP enter karein.', 'error')
+      return
+    }
+    if (expected && entered !== expected) {
+      showToast(
+        'OTP Match nahi hua! Wallet se koi commission nahi kata hai. Sahi OTP enter karein.',
+        'error'
+      )
+      return
+    }
+
+    syncGuardTsRef.current = Date.now()
+
+    const feeDeduction = req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
+    const now = Date.now()
+    const nextReqs = requests.map((r) =>
+      r.id === req.id
+        ? {
+            ...r,
+            status: 'Admitted',
+            otpVerified: true,
+            otpVerifiedAt: now,
+            commissionSettled: true,
+            commissionAmount: feeDeduction,
+            updatedAt: now,
+          }
+        : r
+    )
+    const nextBalance = Math.max(0, Number(currentHospital.walletBalance ?? 0) - feeDeduction)
+    const updatedHospitals = hospitals.map((h) =>
+      h.id === currentHospital.id
+        ? {
+            ...h,
+            generalBeds: Math.max(0, Number(h.generalBeds || 1) - 1),
+            walletBalance: nextBalance,
+            updatedAt: now,
+            walletHistory:
+              feeDeduction > 0
+                ? [
+                    {
+                      id: `HW-${now}`,
+                      title: `OTP Matched & Admitted (${req.id})`,
+                      amount: -feeDeduction,
+                      date: new Date().toLocaleString('en-IN'),
+                    },
+                    ...(h.walletHistory || []),
+                  ]
+                : h.walletHistory || [],
+          }
+        : h
+    )
+    setRequests(nextReqs)
+    setHospitals(updatedHospitals)
+    await Promise.all([
+      saveHospitalRequests(nextReqs),
+      saveHospitalAccounts(updatedHospitals),
+    ])
+    syncGuardTsRef.current = Date.now()
+
+    if (req.kind !== 'Ambulance Order') {
+      await supabase
+        .from('customer_bookings')
+        .update({
+          status: 'Admitted',
+          driver_id: currentHospital.id,
+          driver_name: currentHospital.name,
+          driver_phone: currentHospital.virtualNumber,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', req.bookingId || req.id)
+    }
+
+    setOtpInputs((prev) => ({ ...prev, [req.id]: '' }))
+    showToast(
+      `OTP Verified! Patient Admitted & Commission ₹${feeDeduction} wallet se settle ho gaya.`,
+      'success'
+    )
   }
 
   const handleManualForward = async (req) => {
@@ -944,13 +1053,40 @@ export default function HospitalApp() {
                   <div className="font-extrabold text-sm text-emerald-900">
                     {req.paymentScheme}
                   </div>
-                  <div className="text-slate-700">
-                    Document:{' '}
-                    <strong>
-                      {req.docMode === 'with_document'
-                        ? 'Document Attached (Unlocks on Accept)'
-                        : 'No Document'}
-                    </strong>
+                  <div className="text-slate-700 space-y-1.5">
+                    <div>
+                      Document:{' '}
+                      <strong>
+                        {req.docMode === 'with_document'
+                          ? req.docFileName || 'Document Attached'
+                          : 'No Document'}
+                      </strong>
+                    </div>
+                    {req.docMode === 'with_document' && req.docFileDataUrl && (
+                      <div className="flex items-center gap-2 pt-0.5">
+                        {String(req.docFileType || '').startsWith('image/') && (
+                          <img
+                            src={req.docFileDataUrl}
+                            alt={req.docFileName || 'Patient Document'}
+                            className="w-10 h-10 rounded-lg object-cover border border-emerald-300 shrink-0"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDocPreviewModal({
+                              fileName: req.docFileName || 'Patient Document',
+                              dataUrl: req.docFileDataUrl,
+                              fileType: req.docFileType,
+                              patientName: maskPersonName(req.customerProfile?.name || req.patientName),
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" /> View Doc
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-500">
                     Queue Attempt: #{Number(req.currentIndex || 0) + 1} of{' '}
@@ -1073,156 +1209,13 @@ export default function HospitalApp() {
         )}
 
         {activeTab === 'book_ambulance' && (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 max-w-2xl">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                <Ambulance className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-display font-bold text-base text-slate-900">
-                  Book / Dispatch Ambulance Order (Goes Live to Admin &amp; Driver)
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Order placed here shows directly in Admin Panel &amp; rings Driver Portal with sound
-                </p>
-              </div>
-            </div>
-
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault()
-                if (!hospAmbForm.patientName.trim() || !hospAmbForm.dropLocation.trim()) {
-                  showToast('Please enter Patient Name & Drop Location', 'error')
-                  return
-                }
-                const orderId = `HAMB-${Math.floor(1000 + Math.random() * 9000)}`
-                const otp = String(Math.floor(1000 + Math.random() * 9000))
-                const bookingObj = {
-                  id: orderId,
-                  kind: 'Hospital Ambulance',
-                  category: hospAmbForm.category,
-                  vehicleName: hospAmbForm.vehicleName,
-                  pickup: `${currentHospital.name}, ${currentHospital.area}`,
-                  drop: hospAmbForm.dropLocation.trim(),
-                  customerName: `${hospAmbForm.patientName.trim()} (via ${currentHospital.name})`,
-                  customerPhone: hospAmbForm.patientPhone.trim() || currentHospital.mobile,
-                  patientName: hospAmbForm.patientName.trim(),
-                  distanceKm: 5.5,
-                  etaMin: 8,
-                  durationMin: 20,
-                  fare: Number(hospAmbForm.fare || 1200),
-                  paymentMode: 'Hospital Desk',
-                  otp,
-                  status: 'Booked',
-                  stage: 'searching',
-                  driverId: 'PENDING',
-                  dateLabel: 'Today, Just now',
-                }
-                await syncCustomerBooking(
-                  {
-                    id: `HOSP-${currentHospital.id}`,
-                    name: `${currentHospital.name}`,
-                    mobile: hospAmbForm.patientPhone.trim() || currentHospital.mobile,
-                  },
-                  bookingObj
-                )
-                setHospSentOrders((prev) => [bookingObj, ...prev])
-                setHospAmbForm((p) => ({ ...p, patientName: '', patientPhone: '', dropLocation: '' }))
-                showToast(`Ambulance Order ${orderId} sent to Admin & Drivers! OTP: ${otp}`, 'success')
-              }}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs"
-            >
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">Patient Name *</label>
-                <input
-                  value={hospAmbForm.patientName}
-                  onChange={(e) => setHospAmbForm((p) => ({ ...p, patientName: e.target.value }))}
-                  placeholder="Enter patient name"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">Patient / Attendant Phone</label>
-                <input
-                  value={hospAmbForm.patientPhone}
-                  onChange={(e) => setHospAmbForm((p) => ({ ...p, patientPhone: e.target.value }))}
-                  placeholder="10-digit mobile"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold text-slate-600 block mb-1">Pickup (Hospital Location)</label>
-                <input
-                  readOnly
-                  value={`${currentHospital.name}, ${currentHospital.area}`}
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-50 font-semibold text-slate-600"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold text-slate-600 block mb-1">Drop Location / Address *</label>
-                <input
-                  value={hospAmbForm.dropLocation}
-                  onChange={(e) => setHospAmbForm((p) => ({ ...p, dropLocation: e.target.value }))}
-                  placeholder="Destination hospital or patient home address"
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300"
-                />
-              </div>
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">Ambulance Category</label>
-                <select
-                  value={hospAmbForm.category}
-                  onChange={(e) => {
-                    const cat = e.target.value
-                    const defaults = {
-                      BLS: { vehicleName: 'Eeco BLS Ambulance', fare: 1200 },
-                      ICU: { vehicleName: 'Winger ICU Ventilator', fare: 3500 },
-                      'Dead Body': { vehicleName: 'Swargarath Dead Body Van', fare: 1800 },
-                      Outstation: { vehicleName: 'BLS Force Traveller', fare: 2800 },
-                    }
-                    setHospAmbForm((p) => ({ ...p, category: cat, ...(defaults[cat] || {}) }))
-                  }}
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold"
-                >
-                  <option value="BLS">BLS (Normal Ambulance)</option>
-                  <option value="ICU">ICU Ventilator</option>
-                  <option value="Dead Body">Dead Body Van / Freezer</option>
-                  <option value="Outstation">Outstation Ambulance</option>
-                </select>
-              </div>
-              <div>
-                <label className="font-bold text-slate-600 block mb-1">Estimated Fare (₹)</label>
-                <input
-                  type="number"
-                  value={hospAmbForm.fare}
-                  onChange={(e) => setHospAmbForm((p) => ({ ...p, fare: Number(e.target.value) }))}
-                  className="w-full px-3 py-2.5 rounded-lg border border-slate-300 font-bold"
-                />
-              </div>
-              <div className="sm:col-span-2 pt-1">
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm shadow-sm cursor-pointer"
-                >
-                  Send Ambulance Order to Admin &amp; Driver
-                </button>
-              </div>
-            </form>
-
-            {hospSentOrders.length > 0 && (
-              <div className="pt-3 border-t border-slate-100 space-y-2">
-                <div className="text-xs font-bold text-slate-600">Dispatched by {currentHospital.name}:</div>
-                {hospSentOrders.map((o) => (
-                  <div key={o.id} className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs flex justify-between gap-2">
-                    <div>
-                      <div className="font-bold text-slate-900">{o.id} • {o.patientName} ({o.category})</div>
-                      <div className="text-slate-600">{o.pickup} → {o.drop}</div>
-                    </div>
-                    <div className="text-right font-bold text-emerald-700">₹{o.fare} • OTP: {o.otp}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <HospitalAmbulanceDispatchPanel
+            currentHospital={currentHospital}
+            adminConfig={adminConfig}
+            sentOrders={hospSentOrders}
+            onOrderDispatched={(bookingObj) => setHospSentOrders((prev) => [bookingObj, ...prev])}
+            showToast={showToast}
+          />
         )}
 
         {activeTab === 'wallet' && (
@@ -1338,41 +1331,168 @@ export default function HospitalApp() {
                 No accepted requests yet.
               </div>
             ) : (
-              acceptedByMe.map((req) => (
-                <div
-                  key={req.id}
-                  className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
-                      {req.patientName} ({req.bedType})
-                      <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px]">
-                        Accepted
-                      </span>
-                    </div>
-                    <div className="text-slate-600">
-                      Customer: <strong>{req.customerProfile?.name}</strong> • Virtual No:{' '}
-                      <strong className="font-mono text-blue-800">{req.virtualNumber}</strong>
-                    </div>
-                    <div className="text-slate-500">
-                      Condition: {req.disease} • Scheme: {req.paymentScheme} • Doc:{' '}
-                      {req.docMode === 'with_document' ? req.docFileName : 'No Document'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setVirtualCallModal({
-                        number: req.virtualNumber,
-                        name: req.customerProfile?.name || req.patientName,
-                      })
-                    }
-                    className="px-3.5 py-2 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              acceptedByMe.map((req) => {
+                const pendingFee =
+                  req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
+                const isAdmitted = req.otpVerified || req.status === 'Admitted'
+                return (
+                  <div
+                    key={req.id}
+                    className={`p-4 rounded-xl border space-y-3 text-xs ${
+                      isAdmitted
+                        ? 'border-emerald-300 bg-emerald-50/50'
+                        : 'border-amber-300 bg-amber-50/40'
+                    }`}
                   >
-                    <PhoneCall className="w-3.5 h-3.5" /> Call Virtual No
-                  </button>
-                </div>
-              ))
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="font-extrabold text-sm text-slate-900 flex flex-wrap items-center gap-2">
+                          {req.patientName} ({req.bedType})
+                          <span
+                            className={`px-2 py-0.5 rounded text-white text-[10px] ${
+                              isAdmitted ? 'bg-emerald-600' : 'bg-amber-600'
+                            }`}
+                          >
+                            {isAdmitted ? 'Admitted (OTP Matched)' : 'Accepted • Waiting OTP'}
+                          </span>
+                        </div>
+                        <div className="text-slate-600">
+                          Customer: <strong>{req.customerProfile?.name}</strong> • Virtual No:{' '}
+                          <strong className="font-mono text-blue-800">{req.virtualNumber}</strong>
+                        </div>
+                        <div className="text-slate-600">
+                          Condition: <strong>{req.disease}</strong> • Scheme:{' '}
+                          <strong>{req.paymentScheme}</strong>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVirtualCallModal({
+                            number: req.virtualNumber,
+                            name: req.customerProfile?.name || req.patientName,
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" /> Call Virtual No
+                      </button>
+                    </div>
+
+                    {/* Customer Uploaded Document Box */}
+                    <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {req.docMode === 'with_document' &&
+                        req.docFileDataUrl &&
+                        String(req.docFileType || '').startsWith('image/') ? (
+                          <img
+                            src={req.docFileDataUrl}
+                            alt={req.docFileName}
+                            className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                            <FileText className="w-5 h-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800 truncate">
+                            {req.docMode === 'with_document'
+                              ? req.docFileName || 'Customer Uploaded Document'
+                              : 'No Document Uploaded'}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {req.docMode === 'with_document'
+                              ? req.docFileDataUrl
+                                ? 'Uploaded document available to view & download'
+                                : 'File attached by name'
+                              : 'Customer selected No Document'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {req.docMode === 'with_document' && req.docFileDataUrl && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDocPreviewModal({
+                                fileName: req.docFileName || 'Patient Document',
+                                dataUrl: req.docFileDataUrl,
+                                fileType: req.docFileType,
+                                patientName: req.patientName,
+                              })
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View Document
+                          </button>
+                          <a
+                            href={req.docFileDataUrl}
+                            download={req.docFileName || `doc-${req.id}`}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold inline-flex items-center gap-1"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download
+                          </a>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Customer ↔ Hospital OTP Match Box (Commission Deducts ONLY When OTP Matches) */}
+                    {req.kind !== 'Ambulance Order' && (
+                      <div className="p-3 rounded-xl bg-white border border-slate-200">
+                        {isAdmitted ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-800">
+                            <div className="font-extrabold inline-flex items-center gap-1.5">
+                              <BadgeCheck className="w-4 h-4 text-emerald-600" />
+                              Customer OTP Matched • Patient Admitted
+                            </div>
+                            <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-extrabold">
+                              Commission Settled: ₹{Number(req.commissionAmount ?? pendingFee)}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                                <KeyRound className="w-4 h-4 text-amber-600" />
+                                Match Customer 4-Digit OTP
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Commission (₹{pendingFee}) tabhi wallet se katega jab customer ka OTP match hoga
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={otpInputs[req.id] || ''}
+                                onChange={(e) =>
+                                  setOtpInputs((prev) => ({
+                                    ...prev,
+                                    [req.id]: e.target.value.replace(/\D/g, '').slice(0, 4),
+                                  }))
+                                }
+                                placeholder="4-digit OTP"
+                                className="w-28 px-3 py-2 rounded-lg border border-slate-300 font-mono font-extrabold text-center tracking-widest outline-none focus:border-emerald-600"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleVerifyAdmissionOtp(req)}
+                                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
+                              >
+                                Match OTP &amp; Admit
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })
             )}
           </div>
         )}
@@ -1605,6 +1725,32 @@ export default function HospitalApp() {
                     Area: <strong>{String(activePopupReq.customerProfile?.location || 'India').split(',')[0]}</strong>
                   </span>
                 </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                  <span className="font-semibold text-slate-700">
+                    Doc:{' '}
+                    <strong>
+                      {activePopupReq.docMode === 'with_document'
+                        ? activePopupReq.docFileName || 'Attached'
+                        : 'No Document'}
+                    </strong>
+                  </span>
+                  {activePopupReq.docMode === 'with_document' && activePopupReq.docFileDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocPreviewModal({
+                          fileName: activePopupReq.docFileName || 'Patient Document',
+                          dataUrl: activePopupReq.docFileDataUrl,
+                          fileType: activePopupReq.docFileType,
+                          patientName: maskPersonName(activePopupReq.patientName),
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-blue-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3 h-3" /> View Uploaded Doc
+                    </button>
+                  )}
+                </div>
                 <div className="text-[11px] font-semibold text-amber-700">
                   Accept karein (2 min ke andar) — bina accept ke call next hospital ko transfer ho jayegi
                 </div>
@@ -1675,6 +1821,65 @@ export default function HospitalApp() {
           </div>
         )
       })()}
+
+      {/* Customer Uploaded Document Viewer Modal */}
+      {docPreviewModal && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/80 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-slate-500 uppercase">
+                  Customer Uploaded Document • {docPreviewModal.patientName}
+                </div>
+                <h3 className="font-display font-bold text-base text-slate-900 truncate">
+                  {docPreviewModal.fileName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDocPreviewModal(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-center max-h-[65vh] overflow-auto">
+              {String(docPreviewModal.fileType || '').startsWith('image/') ||
+              String(docPreviewModal.dataUrl || '').startsWith('data:image/') ? (
+                <img
+                  src={docPreviewModal.dataUrl}
+                  alt={docPreviewModal.fileName}
+                  className="max-h-[58vh] w-auto rounded-xl object-contain"
+                />
+              ) : (
+                <iframe
+                  title={docPreviewModal.fileName}
+                  src={docPreviewModal.dataUrl}
+                  className="w-full h-[55vh] rounded-xl border-0 bg-white"
+                />
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <a
+                href={docPreviewModal.dataUrl}
+                download={docPreviewModal.fileName || 'patient-document'}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-4 h-4" /> Download File
+              </a>
+              <button
+                type="button"
+                onClick={() => setDocPreviewModal(null)}
+                className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Virtual Number Call Bridge Modal */}
       {virtualCallModal && (

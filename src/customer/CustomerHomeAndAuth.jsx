@@ -676,6 +676,8 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
   const [disease, setDisease] = useState('')
   const [docMode, setDocMode] = useState('no_document') // 'no_document' | 'with_document'
   const [docFileName, setDocFileName] = useState('')
+  const [docFileDataUrl, setDocFileDataUrl] = useState('')
+  const [docFileType, setDocFileType] = useState('')
   const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
   const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | 'book_ambulance' | null
 
@@ -926,25 +928,77 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
               </div>
 
               {docMode === 'with_document' && (
-                <label className="mt-2 flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-dashed border-green-500 bg-emerald-50/60 text-xs font-semibold text-emerald-900 cursor-pointer">
-                  <span className="flex items-center gap-2 truncate">
-                    <FileUp className="w-4 h-4 text-green-700 shrink-0" />
-                    <span className="truncate">
-                      {docFileName || 'Upload Prescription / ID / Report'}
+                <div className="mt-2 space-y-2">
+                  <label className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-dashed border-green-500 bg-emerald-50/60 text-xs font-semibold text-emerald-900 cursor-pointer">
+                    <span className="flex items-center gap-2 truncate">
+                      <FileUp className="w-4 h-4 text-green-700 shrink-0" />
+                      <span className="truncate">
+                        {docFileName || 'Upload Prescription / ID / Report'}
+                      </span>
                     </span>
-                  </span>
-                  <span className="px-2 py-0.5 rounded-lg bg-green-600 text-white text-[10px] font-bold shrink-0">
-                    Choose File
-                  </span>
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0]
-                      if (f) setDocFileName(f.name)
-                    }}
-                  />
-                </label>
+                    <span className="px-2 py-0.5 rounded-lg bg-green-600 text-white text-[10px] font-bold shrink-0">
+                      Choose File
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf,.doc,.docx"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0]
+                        if (!f) return
+                        setDocFileName(f.name)
+                        setDocFileType(f.type || 'application/octet-stream')
+                        if (String(f.type || '').startsWith('image/')) {
+                          const reader = new FileReader()
+                          reader.onload = () => {
+                            const rawUrl = String(reader.result || '')
+                            const img = new Image()
+                            img.onload = () => {
+                              try {
+                                const maxSide = 900
+                                const ratio = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1))
+                                const w = Math.max(1, Math.round(img.width * ratio))
+                                const h = Math.max(1, Math.round(img.height * ratio))
+                                const canvas = document.createElement('canvas')
+                                canvas.width = w
+                                canvas.height = h
+                                canvas.getContext('2d')?.drawImage(img, 0, 0, w, h)
+                                setDocFileDataUrl(canvas.toDataURL('image/jpeg', 0.78))
+                              } catch {
+                                setDocFileDataUrl(rawUrl)
+                              }
+                            }
+                            img.onerror = () => setDocFileDataUrl(rawUrl)
+                            img.src = rawUrl
+                          }
+                          reader.readAsDataURL(f)
+                        } else if (f.size <= 450 * 1024) {
+                          const reader = new FileReader()
+                          reader.onload = () => setDocFileDataUrl(String(reader.result || ''))
+                          reader.readAsDataURL(f)
+                        } else {
+                          setDocFileDataUrl('')
+                          showToast('File attached by name (image or PDF <= 450KB best for preview)', 'info')
+                        }
+                      }}
+                    />
+                  </label>
+                  {docFileDataUrl && String(docFileType || '').startsWith('image/') && (
+                    <div className="flex items-center gap-2.5 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                      <img
+                        src={docFileDataUrl}
+                        alt={docFileName}
+                        className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                      <div className="text-[11px] text-slate-600 min-w-0">
+                        <div className="font-bold text-slate-800 truncate">{docFileName}</div>
+                        <div className="text-emerald-700 font-semibold">
+                          Ready — Hospital Panel par show hoga
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1054,6 +1108,8 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
                     disease: disease.trim() || 'General Care',
                     docMode,
                     docFileName,
+                    docFileDataUrl,
+                    docFileType,
                     paymentScheme,
                     goToAmbulance: action === 'book_ambulance',
                   })
@@ -1061,6 +1117,8 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
                   setPatientName('')
                   setDisease('')
                   setDocFileName('')
+                  setDocFileDataUrl('')
+                  setDocFileType('')
                 }}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
               >

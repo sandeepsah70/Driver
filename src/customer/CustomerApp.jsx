@@ -477,9 +477,12 @@ export default function CustomerApp() {
     disease,
     docMode,
     docFileName,
+    docFileDataUrl,
+    docFileType,
     paymentScheme,
     goToAmbulance,
   }) => {
+    const admissionOtp = String(Math.floor(1000 + Math.random() * 9000))
     const bedRecord = {
       id: `BED-${Math.floor(1000 + Math.random() * 9000)}`,
       kind: hospital.kind || 'Hospital Bed',
@@ -491,7 +494,10 @@ export default function CustomerApp() {
       disease,
       docMode,
       docFileName: docFileName || 'None',
+      docFileDataUrl: docFileDataUrl || '',
+      docFileType: docFileType || '',
       paymentScheme,
+      otp: admissionOtp,
       customerName: state.user.name,
       customerPhone: state.user.mobile,
       distanceKm: hospital.distanceKm,
@@ -522,8 +528,8 @@ export default function CustomerApp() {
           setHospitalRequests((prev) => [newReq, ...prev])
           showToast(
             goToAmbulance
-              ? `Bed request sent to ${hospital.name} (${paymentScheme})! Select ambulance now.`
-              : `Bed request sent to ${hospital.name} (${paymentScheme})! Waiting for hospital acceptance.`,
+              ? `Bed request sent to ${hospital.name}! Hospital OTP: ${admissionOtp} • Select ambulance now.`
+              : `Bed request sent to ${hospital.name}! Hospital Admission OTP: ${admissionOtp}`,
             'success'
           )
         } else if (newReq?.error) {
