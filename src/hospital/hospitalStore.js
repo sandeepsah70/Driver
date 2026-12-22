@@ -124,6 +124,17 @@ export async function saveHospitalAccounts(accounts) {
 }
 
 export async function fetchHospitalRequests() {
+  let local = []
+  try {
+    const saved = localStorage.getItem(HOSPITAL_REQUESTS_LOCAL_KEY)
+    if (saved) {
+      const parsed = JSON.parse(saved)
+      if (Array.isArray(parsed)) local = parsed
+    }
+  } catch {
+    // ignore
+  }
+  let remote = []
   try {
     const { data } = await supabase
       .from('admin_settings')
@@ -133,29 +144,50 @@ export async function fetchHospitalRequests() {
 
     if (data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
-      if (Array.isArray(parsed)) {
-        localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(parsed))
-        return parsed
-      }
+      if (Array.isArray(parsed)) remote = parsed
     }
   } catch {
     // fallback to localStorage
   }
-  try {
-    const saved = localStorage.getItem(HOSPITAL_REQUESTS_LOCAL_KEY)
-    if (saved) {
-      const parsed = JSON.parse(saved)
-      if (Array.isArray(parsed)) return parsed
+  if (remote.length === 0) return local
+  if (local.length === 0) {
+    try {
+      localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(remote))
+    } catch {
+      // ignore
     }
+    return remote
+  }
+  const byId = new Map()
+  local.forEach((r) => {
+    if (r?.id) byId.set(r.id, r)
+  })
+  remote.forEach((r) => {
+    if (!r?.id) return
+    const prev = byId.get(r.id)
+    if (!prev || Number(r.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+      byId.set(r.id, r)
+    }
+  })
+  const merged = Array.from(byId.values()).sort(
+    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
+  )
+  try {
+    localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(merged))
   } catch {
     // ignore
   }
-  return []
+  return merged
 }
 
 export async function saveHospitalRequests(requests) {
   try {
     localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(requests))
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('sai_seva_orders_channel')
+      ch.postMessage({ type: 'HOSPITAL_REQ_SYNC' })
+      ch.close()
+    }
   } catch {
     // ignore
   }

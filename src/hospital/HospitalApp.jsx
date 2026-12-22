@@ -106,6 +106,7 @@ export default function HospitalApp() {
     fare: 1200,
   })
   const [hospSentOrders, setHospSentOrders] = useState([])
+  const [dismissedPopupIds, setDismissedPopupIds] = useState([])
 
   const showToast = useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -364,6 +365,7 @@ export default function HospitalApp() {
 
   const handleAcceptRequest = async (req) => {
     stopHospitalRingtone()
+    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
     const now = Date.now()
     const nextReqs = requests.map((r) =>
       r.id === req.id
@@ -427,6 +429,7 @@ export default function HospitalApp() {
 
   const handleManualForward = async (req) => {
     stopHospitalRingtone()
+    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
     const now = Date.now()
     const forcedExpired = requests.map((r) =>
       r.id === req.id ? { ...r, expiresAt: now - 1 } : r
@@ -1541,6 +1544,137 @@ export default function HospitalApp() {
           </div>
         )}
       </main>
+
+      {/* Full-Screen High-Priority Incoming Bed Booking Popup with Loud Alarm */}
+      {(() => {
+        const activePopupReq = incomingForMe.find((r) => !dismissedPopupIds.includes(r.id))
+        if (!activePopupReq) return null
+        const secLeft = Math.max(
+          0,
+          Math.ceil((Number(activePopupReq.expiresAt || 0) - nowMs) / 1000)
+        )
+        const timeLabel = `${Math.floor(secLeft / 60)}:${String(secLeft % 60).padStart(2, '0')}`
+        const pct = Math.min(100, (secLeft / HOSPITAL_ACCEPT_TIMEOUT_SEC) * 100)
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
+            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-500 ring-4 ring-rose-500/25 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center animate-bounce shrink-0">
+                    <PhoneCall className="w-6 h-6" />
+                  </span>
+                  <div>
+                    <div className="text-[11px] font-extrabold text-rose-600 uppercase tracking-wider">
+                      New Incoming {activePopupReq.kind || 'Bed Booking'}
+                    </div>
+                    <h2 className="font-display font-extrabold text-lg text-slate-900">
+                      {maskPersonName(activePopupReq.patientName)} • {activePopupReq.bedType}
+                    </h2>
+                  </div>
+                </div>
+                <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center shrink-0">
+                  <div className="text-[10px] font-bold text-rose-600 uppercase">Timer (2 Min)</div>
+                  <div className="text-lg font-extrabold text-rose-700 flex items-center gap-1 justify-center">
+                    <Clock className="w-4 h-4" /> {timeLabel}
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-rose-600 transition-all duration-1000"
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-700">
+                    Patient / Case: <strong className="text-slate-900">{activePopupReq.disease}</strong>
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                    {activePopupReq.paymentScheme}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
+                  <span>
+                    Virtual No:{' '}
+                    <strong className="font-mono text-blue-700">{activePopupReq.virtualNumber}</strong>
+                  </span>
+                  <span>
+                    Area: <strong>{String(activePopupReq.customerProfile?.location || 'India').split(',')[0]}</strong>
+                  </span>
+                </div>
+                <div className="text-[11px] font-semibold text-amber-700">
+                  Accept karein (2 min ke andar) — bina accept ke call next hospital ko transfer ho jayegi
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleAcceptRequest(activePopupReq)}
+                  className="py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  Accept Patient &amp; Stop Sound
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleManualForward(activePopupReq)}
+                  className="py-3.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
+                >
+                  <Forward className="w-5 h-5" />
+                  Reject / Forward Next
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockHospitalAudio()
+                    if (audioBlocked || !soundEnabled) {
+                      setSoundEnabled(true)
+                      startHospitalRingtone()
+                      setAudioBlocked(false)
+                    } else {
+                      setSoundEnabled(false)
+                      stopHospitalRingtone()
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer ${
+                    audioBlocked || !soundEnabled
+                      ? 'bg-amber-400 text-slate-950 font-extrabold animate-pulse'
+                      : 'bg-emerald-50 text-green-800 hover:bg-emerald-100'
+                  }`}
+                >
+                  {soundEnabled && !audioBlocked ? (
+                    <Volume2 className="w-4 h-4 text-green-700" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-red-700" />
+                  )}
+                  {audioBlocked
+                    ? 'TAP FOR LOUD HOSPITAL ALARM'
+                    : soundEnabled
+                    ? 'Loud Alarm Ringing (Tap to Mute)'
+                    : 'Alarm Muted (Tap to Ring)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedPopupIds((prev) => [...prev, activePopupReq.id])
+                    setActiveTab('incoming')
+                  }}
+                  className="text-blue-700 hover:underline cursor-pointer"
+                >
+                  Minimize to Queue →
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Virtual Number Call Bridge Modal */}
       {virtualCallModal && (
