@@ -471,7 +471,7 @@ export default function HospitalApp() {
               Hospital &amp; Rehab Partner Portal
             </div>
             <p className="text-xs text-slate-500 mt-1.5">
-              Receive real-time patient bed requests with Customer Profile, Virtual Number &amp; 30s Auto-Call Dispatch
+              Receive real-time patient bed requests with Customer Profile, Virtual Number &amp; 2-Min Auto-Call Dispatch
             </p>
           </div>
 
@@ -858,9 +858,10 @@ export default function HospitalApp() {
           </div>
         )}
 
-        {/* INCOMING RINGING REQUESTS (30-Second Countdown + Customer Profile + Virtual Number) */}
+        {/* INCOMING RINGING REQUESTS (2-Minute Countdown + Customer Profile + Virtual Number) */}
         {incomingForMe.map((req) => {
           const secLeft = Math.max(0, Math.ceil((Number(req.expiresAt || 0) - nowMs) / 1000))
+          const timeLabel = `${Math.floor(secLeft / 60)}:${String(secLeft % 60).padStart(2, '0')}`
           const pct = Math.min(100, (secLeft / HOSPITAL_ACCEPT_TIMEOUT_SEC) * 100)
           return (
             <div
@@ -874,7 +875,7 @@ export default function HospitalApp() {
                   </div>
                   <div>
                     <div className="text-xs font-extrabold text-rose-600 uppercase tracking-wider">
-                      Incoming {req.kind || 'Inquiry'} • Ringing ({secLeft}s to Auto-Forward)
+                      Incoming {req.kind || 'Inquiry'} • Ringing ({timeLabel} to Auto-Forward)
                     </div>
                     <h2 className="font-display font-extrabold text-lg text-slate-900">
                       {maskPersonName(req.patientName)} • {req.bedType}
@@ -885,10 +886,10 @@ export default function HospitalApp() {
                 <div className="flex items-center gap-2">
                   <div className="px-4 py-2 rounded-xl bg-rose-50 border border-rose-200 text-center">
                     <div className="text-[10px] font-bold text-rose-600 uppercase">
-                      Auto-Forward Timer
+                      Auto-Forward Timer (2 Min)
                     </div>
                     <div className="text-xl font-extrabold text-rose-700 flex items-center gap-1 justify-center">
-                      <Clock className="w-4 h-4" /> {secLeft}s
+                      <Clock className="w-4 h-4" /> {timeLabel}
                     </div>
                   </div>
                 </div>
@@ -929,7 +930,7 @@ export default function HospitalApp() {
                     {req.virtualNumber}
                   </div>
                   <div className="text-[11px] text-slate-600">
-                    Accept within {secLeft}s to unlock Customer Profile &amp; Virtual Call Bridge
+                    Accept within {timeLabel} to unlock Customer Profile &amp; Virtual Call Bridge
                   </div>
                 </div>
 
@@ -1009,7 +1010,7 @@ export default function HospitalApp() {
             </div>
           </div>
           <div className="bg-white rounded-xl border border-slate-200 p-4">
-            <div className="text-xs font-semibold text-slate-500">Missed / Forwarded (30s)</div>
+            <div className="text-xs font-semibold text-slate-500">Missed / Forwarded (2 min)</div>
             <div className="text-2xl font-extrabold text-amber-500 mt-1">{missedByMe.length}</div>
           </div>
           <button
@@ -1063,7 +1064,7 @@ export default function HospitalApp() {
               No Incoming Calls Right Now
             </div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              When any customer selects <strong>{currentHospital.name}</strong> (or if the previous hospital does not respond within 30 seconds), the incoming call ringtone and customer profile will appear automatically here.
+              When any customer selects <strong>{currentHospital.name}</strong> (or if the previous hospital does not respond within 2 minutes), the incoming call ringtone and customer profile will appear automatically here.
             </p>
           </div>
         )}
@@ -1397,7 +1398,7 @@ export default function HospitalApp() {
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded bg-amber-100 text-amber-800 font-bold self-center">
-                    30s Timeout Auto-Forwarded
+                    2 Min Timeout Auto-Forwarded
                   </span>
                 </div>
               ))

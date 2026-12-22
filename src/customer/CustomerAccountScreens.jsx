@@ -177,7 +177,7 @@ export function CustomerBookingsScreen({
                     </span>
                     {liveReq.missedHospitals?.length > 0 && (
                       <span className="block text-slate-500">
-                        Forwarded after 30s from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
+                        Forwarded after 2 min from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
                       </span>
                     )}
                   </div>

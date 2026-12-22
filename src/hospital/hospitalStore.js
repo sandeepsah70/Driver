@@ -4,7 +4,7 @@ import { maskToVirtualPhone, supabase } from '../lib/supabaseClient'
 export const HOSPITAL_ACCOUNTS_LOCAL_KEY = 'sai_seva_hospital_accounts_v1'
 export const HOSPITAL_REQUESTS_LOCAL_KEY = 'sai_seva_hospital_bed_requests_v1'
 export const HOSPITAL_SESSION_KEY = 'sai_seva_hospital_session_id'
-export const HOSPITAL_ACCEPT_TIMEOUT_SEC = 30
+export const HOSPITAL_ACCEPT_TIMEOUT_SEC = 120
 
 export const maskPhoneToVirtual = maskToVirtualPhone
 
@@ -303,7 +303,7 @@ export function computeAutoForwardedRequests(requests, allHospitals) {
       {
         hospitalId: req.targetHospitalId,
         hospitalName: currentHospName,
-        reason: '30s timeout (No response)',
+        reason: '2 min timeout (No response)',
         at: new Date(now).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
       },
     ]
@@ -429,8 +429,8 @@ function playAmbulanceSirenBurst() {
 
     const master = ctx.createGain()
     master.gain.setValueAtTime(0.001, now)
-    master.gain.exponentialRampToValueAtTime(0.85, now + 0.04)
-    master.gain.setValueAtTime(0.85, now + 1.15)
+    master.gain.exponentialRampToValueAtTime(0.95, now + 0.04)
+    master.gain.setValueAtTime(0.95, now + 1.15)
     master.gain.exponentialRampToValueAtTime(0.001, now + 1.32)
 
     filter.connect(master)
@@ -510,12 +510,46 @@ export function unlockHospitalAudio() {
 
 let customOrderAudio = null
 let customOrderAudioPlaying = false
+let customAudioBoostWired = false
+
+function resolveSoundUrl() {
+  try {
+    const pathname = window.location.pathname || ''
+    if (pathname.includes('/customer/')) {
+      const rootPrefix = pathname.split('/customer/')[0].replace(/\/$/, '')
+      return `${window.location.origin}${rootPrefix}/sounds/order-alert.mp3`
+    }
+    return new URL('./sounds/order-alert.mp3', window.location.href).href
+  } catch {
+    return './sounds/order-alert.mp3'
+  }
+}
+
+function attachLoudBoostToMediaElement(audio) {
+  if (!audio || customAudioBoostWired) return
+  try {
+    const ctx = ensureAudioContext()
+    if (!ctx || typeof ctx.createMediaElementSource !== 'function') return
+    const src = ctx.createMediaElementSource(audio)
+    const boostGain = ctx.createGain()
+    boostGain.gain.value = 2.4
+    const compressor = ctx.createDynamicsCompressor()
+    compressor.threshold.setValueAtTime(-10, ctx.currentTime)
+    compressor.ratio.setValueAtTime(8, ctx.currentTime)
+    src.connect(boostGain)
+    boostGain.connect(compressor)
+    compressor.connect(ctx.destination)
+    customAudioBoostWired = true
+  } catch {
+    // fallback: native audio.volume = 1.0 still works
+  }
+}
 
 function getCustomOrderAudio() {
   if (typeof Audio === 'undefined') return null
   if (!customOrderAudio) {
     try {
-      const url = new URL('./sounds/order-alert.mp3', window.location.href).href
+      const url = resolveSoundUrl()
       customOrderAudio = new Audio(url)
       customOrderAudio.loop = true
       customOrderAudio.volume = 1.0
@@ -528,9 +562,13 @@ function getCustomOrderAudio() {
 }
 
 export function startHospitalRingtone() {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate([500, 150, 500, 150, 500])
+  }
   const audio = getCustomOrderAudio()
   if (audio) {
     try {
+      attachLoudBoostToMediaElement(audio)
       audio.muted = false
       audio.volume = 1.0
       audio.loop = true
@@ -551,7 +589,7 @@ export function startHospitalRingtone() {
   const played = playRingBurst()
   ringtoneTimer = window.setInterval(() => {
     playRingBurst()
-  }, 1500)
+  }, 1400)
   return played
 }
 
@@ -573,11 +611,12 @@ export function stopHospitalRingtone() {
 
 export function startOrderRingtone() {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-    navigator.vibrate([450, 120, 450, 120, 450])
+    navigator.vibrate([500, 150, 500, 150, 500])
   }
   const audio = getCustomOrderAudio()
   if (audio) {
     try {
+      attachLoudBoostToMediaElement(audio)
       audio.muted = false
       audio.volume = 1.0
       audio.loop = true

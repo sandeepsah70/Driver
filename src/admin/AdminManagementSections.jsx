@@ -1470,7 +1470,7 @@ export function AdminTripsAndUsersSection({
 
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-3">
           <h3 className="font-display font-bold text-sm text-slate-800">
-            Live Hospital Bed Call Queue &amp; 30s Auto-Forward Log ({hospitalRequests.length})
+            Live Hospital Bed Call Queue &amp; 2-Min Auto-Forward Log ({hospitalRequests.length})
           </h3>
           {hospitalRequests.length === 0 ? (
             <div className="text-xs text-slate-400 py-6 text-center">
