@@ -460,20 +460,17 @@ export function checkAreaAllowed(pickup, drop, config, opts = {}) {
     (l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions')
   )
   const activeZones = (config.geofencingZones || []).filter((z) => z.status === 'Active')
-  const candidateCenters = [
-    ...activeLocs.map((l) => ({
-      ...l,
-      lat: l.lat ?? resolvePlaceLatLng(l.name)?.lat,
-      lng: l.lng ?? resolvePlaceLatLng(l.name)?.lng,
-      radiusKm: Number(l.radiusKm || DEFAULT_SERVICE_RADIUS_KM),
-    })),
-    ...activeZones.map((z) => ({
-      ...z,
-      lat: z.lat ?? resolvePlaceLatLng(z.location || z.name)?.lat,
-      lng: z.lng ?? resolvePlaceLatLng(z.location || z.name)?.lng,
-      radiusKm: Number(z.radiusKm || DEFAULT_SERVICE_RADIUS_KM),
-    })),
-  ].filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)))
+  // IMPORTANT: When Admin has active city locations (e.g. Bhubaneswar), strictly enforce ONLY those city centers
+  // so stale leftover geofencing zones (e.g. Delhi/Indore/Bhopal) can never bypass the 20 KM lock!
+  const sourceList = activeLocs.length > 0 ? activeLocs : activeZones
+  const candidateCenters = sourceList
+    .map((item) => ({
+      ...item,
+      lat: item.lat ?? resolvePlaceLatLng(item.location || item.name)?.lat,
+      lng: item.lng ?? resolvePlaceLatLng(item.location || item.name)?.lng,
+      radiusKm: Number(item.radiusKm || DEFAULT_SERVICE_RADIUS_KM),
+    }))
+    .filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)))
 
   if (candidateCenters.length === 0) {
     return { allowed: true, matchedZone: null, message: '' }

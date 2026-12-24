@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Ambulance,
   BedDouble,
@@ -318,7 +318,7 @@ export default function CustomerApp() {
         ) {
           notifiedRentalOfferRef.current = tel.rentalFareOffer.offerId
           playAlertTone('quote_received')
-          const offerMsg = `${tel.rentalFareOffer.driverName} quoted â‚¹${tel.rentalFareOffer.offeredFare} for your booking!`
+          const offerMsg = `${tel.rentalFareOffer.driverName} quoted ₹${tel.rentalFareOffer.offeredFare} for your booking!`
           showToast(offerMsg, 'info')
           triggerBrowserNotification('Driver Price Quote Received!', offerMsg)
         }
@@ -468,7 +468,7 @@ export default function CustomerApp() {
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      showToast('GPS unavailable â€” type your city, area or pincode', 'info')
+      showToast('GPS unavailable — type your city, area or pincode', 'info')
       return
     }
     showToast('Detecting your area & pincode...', 'info')
@@ -486,7 +486,7 @@ export default function CustomerApp() {
         showToast(`Location detected: ${readableName}`, 'success')
       },
       () => {
-        showToast('Location permission denied â€” type city or pincode manually', 'info')
+        showToast('Location permission denied — type city or pincode manually', 'info')
       },
       { enableHighAccuracy: true, timeout: 7000 }
     )
@@ -638,7 +638,7 @@ export default function CustomerApp() {
           kind: 'Ambulance Order',
           bedType: `${cat} Emergency Arrival (${vehicle.shortName || vehicle.name})`,
           patientName: state.user.name,
-          disease: `${cat} â€¢ Drop: ${state.dropAddress}`,
+          disease: `${cat} • Drop: ${state.dropAddress}`,
           paymentScheme: 'Cash / UPI',
         },
         selectedHospital: matchedHospital,
@@ -673,9 +673,9 @@ export default function CustomerApp() {
       id: bedId,
       kind: hospital.kind || 'Hospital Bed',
       dateLabel: 'Today, Just now',
-      vehicleName: `${bedType} â€¢ ${patientName}`,
+      vehicleName: `${bedType} • ${patientName}`,
       pickup: hospital.name,
-      drop: `Disease: ${disease} â€¢ ${paymentScheme}`,
+      drop: `Disease: ${disease} • ${paymentScheme}`,
       patientName,
       disease,
       docMode,
@@ -820,7 +820,7 @@ export default function CustomerApp() {
               Hospital Panel
             </a>
             <a href="./admin/" className="text-green-700 hover:text-green-800">
-              Admin â†’
+              Admin →
             </a>
           </div>
         </div>
@@ -987,7 +987,7 @@ export default function CustomerApp() {
                         }
                       : null,
                   }))
-                  showToast(`Offer Accepted (â‚¹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
+                  showToast(`Offer Accepted (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
                 } else {
                   setState((p) => ({
                     ...p,
@@ -1013,7 +1013,7 @@ export default function CustomerApp() {
                     ),
                   }
                 })
-                showToast(`Thank you for rating ${stars} â˜…!`, 'success')
+                showToast(`Thank you for rating ${stars} ★!`, 'success')
               }}
               onCancelBooking={(booking) => {
                 const cancelled = {
@@ -1058,7 +1058,7 @@ export default function CustomerApp() {
               onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}
               onShowPassToast={() =>
-                showToast('Sai Seva Care Pass activated â€” 15% Priority Discount!', 'success')
+                showToast('Sai Seva Care Pass activated — 15% Priority Discount!', 'success')
               }
             />
           )}
@@ -1080,7 +1080,7 @@ export default function CustomerApp() {
                   transactions: [txn, ...p.transactions],
                 }))
                 syncWalletTransaction('customer', getCustomerId(state.user), txn)
-                showToast(`â‚¹${amt} added to wallet!`, 'success')
+                showToast(`₹${amt} added to wallet!`, 'success')
               }}
             />
           )}
@@ -1182,7 +1182,7 @@ export default function CustomerApp() {
                 Driver Portal
               </a>
               <a href="./admin/" className="text-green-700">
-                Admin Panel â†’
+                Admin Panel →
               </a>
             </div>
           </div>
@@ -1208,7 +1208,7 @@ export default function CustomerApp() {
               </div>
               {String(activeCall.number || '').includes('XX') && (
                 <div className="text-[10px] text-slate-300 mt-1">
-                  Personal phone numbers hidden â€¢ Connecting via Helpline Bridge
+                  Personal phone numbers hidden • Connecting via Helpline Bridge
                 </div>
               )}
             </div>
@@ -1247,7 +1247,7 @@ export default function CustomerApp() {
                 Approve Driver Price
               </h3>
               <p className="text-xs text-slate-500">
-                {state.activeBooking.rentalFareOffer.driverName} â€¢{' '}
+                {state.activeBooking.rentalFareOffer.driverName} •{' '}
                 {state.activeBooking.rentalFareOffer.vehicleModel} (
                 {state.activeBooking.rentalFareOffer.vehicleNumber})
               </p>
@@ -1258,10 +1258,10 @@ export default function CustomerApp() {
                 Total Distance: {state.activeBooking.distanceKm} km
               </div>
               <div className="font-display text-4xl font-extrabold text-green-700">
-                â‚¹{Number(state.activeBooking.rentalFareOffer.offeredFare || 0).toLocaleString('en-IN')}
+                ₹{Number(state.activeBooking.rentalFareOffer.offeredFare || 0).toLocaleString('en-IN')}
               </div>
               <div className="text-[11px] text-slate-600">
-                {state.activeBooking.pickup} â†’ {state.activeBooking.drop}
+                {state.activeBooking.pickup} → {state.activeBooking.drop}
               </div>
             </div>
 
@@ -1294,7 +1294,7 @@ export default function CustomerApp() {
                         }
                       : null,
                   }))
-                  showToast(`Price Accepted (â‚¹${res.fare})! Driver confirmed.`, 'success')
+                  showToast(`Price Accepted (₹${res.fare})! Driver confirmed.`, 'success')
                 }}
                 className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer"
               >

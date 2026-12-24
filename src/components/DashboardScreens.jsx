@@ -3,7 +3,6 @@ import {
   Ambulance,
   Bot,
   Check,
-  ChevronRight,
   Clock,
   Lock,
   MapPin,
@@ -591,7 +590,6 @@ export function DutyStatusScreen({
 
 export function TripsScreen({
   state,
-  onAcceptInquiry,
   onSendRentalOffer,
   onRejectInquiry,
   onOpenInquiryDetails,
