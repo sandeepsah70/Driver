@@ -112,11 +112,15 @@ function StartTripSlider({ onSlideConfirm, disabled = false }) {
 
 export function InquiryDetailsScreen({
   inquiry,
+  sentQuote = null,
+  quoteSendingBusy = false,
   onBack,
+  onSendQuote,
   onAccept,
   onReject,
   onCall,
 }) {
+  const [quoteAmt, setQuoteAmt] = useState(() => String(sentQuote?.offeredFare ?? inquiry?.fare ?? ''))
   if (!inquiry) {
     return (
       <div className="bg-white rounded-2xl p-6 text-center space-y-3 border border-slate-200">
@@ -260,23 +264,74 @@ export function InquiryDetailsScreen({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => onReject(inquiry.id)}
-            className="py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm border border-red-200 cursor-pointer"
-          >
-            Reject
-          </button>
-          <button
-            type="button"
-            onClick={() => onAccept(inquiry)}
-            className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
-          >
-            <Navigation className="w-4 h-4" />
-            Accept Booking
-          </button>
-        </div>
+        {sentQuote?.status === 'pending_customer_approval' ? (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-extrabold">
+                <Check className="w-3.5 h-3.5" /> Sent Successfully (₹{Number(sentQuote.offeredFare).toLocaleString('en-IN')})
+              </span>
+              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+                Approval Pending
+              </span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="100"
+                value={quoteAmt}
+                onChange={(e) => setQuoteAmt(e.target.value)}
+                placeholder="Update Quote (₹)"
+                className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold outline-none"
+              />
+              <button
+                type="button"
+                disabled={quoteSendingBusy}
+                onClick={() => (onSendQuote ? onSendQuote(inquiry, Number(quoteAmt || inquiry.fare || 0)) : onAccept(inquiry))}
+                className="px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+              >
+                {quoteSendingBusy ? 'Sending...' : 'Re-send'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onReject(inquiry.id)}
+                className="px-3 py-2.5 rounded-xl bg-red-50 text-red-700 border border-red-200 font-bold text-xs cursor-pointer"
+              >
+                Reject
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5 pt-1">
+            {onSendQuote && (
+              <input
+                type="number"
+                min="100"
+                value={quoteAmt}
+                onChange={(e) => setQuoteAmt(e.target.value)}
+                placeholder="Enter Your Price Quote (₹)"
+                className="w-full px-3.5 py-2.5 rounded-xl border-2 border-emerald-400 text-center text-base font-extrabold outline-none focus:border-green-600"
+              />
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => onReject(inquiry.id)}
+                className="py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm border border-red-200 cursor-pointer"
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                disabled={quoteSendingBusy}
+                onClick={() => (onSendQuote ? onSendQuote(inquiry, Number(quoteAmt || inquiry.fare || 0)) : onAccept(inquiry))}
+                className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                <Navigation className="w-4 h-4" />
+                {quoteSendingBusy ? 'Sending...' : onSendQuote ? 'Send Price Quote' : 'Accept Booking'}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

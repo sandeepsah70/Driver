@@ -92,6 +92,7 @@ export default function CustomerApp() {
   const [showBookRouteMap, setShowBookRouteMap] = useState(false)
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
   const [cancelledPopup, setCancelledPopup] = useState(null) // { id, driverName }
+  const [quoteActionBusy, setQuoteActionBusy] = useState(false)
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
   const notifiedCancelIdsRef = React.useRef(new Set())
@@ -1268,56 +1269,74 @@ export default function CustomerApp() {
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
+                disabled={quoteActionBusy}
                 onClick={async () => {
-                  const offer = state.activeBooking.rentalFareOffer
-                  const res = await respondToRentalFareOffer(state.activeBooking.id, 'accept', offer)
-                  if (!res.ok) {
-                    showToast(res.error || 'Could not accept quote', 'error')
-                    return
+                  if (quoteActionBusy) return
+                  setQuoteActionBusy(true)
+                  try {
+                    const offer = state.activeBooking.rentalFareOffer
+                    const res = await respondToRentalFareOffer(state.activeBooking.id, 'accept', offer)
+                    if (!res.ok) {
+                      showToast(res.error || 'Could not accept quote', 'error')
+                      return
+                    }
+                    playAlertTone('offer_accepted')
+                    setState((p) => ({
+                      ...p,
+                      activeBooking: p.activeBooking
+                        ? {
+                            ...p.activeBooking,
+                            fare: res.fare,
+                            status: 'Accepted',
+                            stage: 'on_way',
+                            driverAssigned: true,
+                            driverId: offer.driverId,
+                            driverName: offer.driverName,
+                            driverPhone: maskToVirtualPhone(offer.driverMobile),
+                            vehicleModel: offer.vehicleModel,
+                            vehicleNumber: offer.vehicleNumber,
+                            rentalFareOffer: { ...offer, status: 'accepted' },
+                          }
+                        : null,
+                    }))
+                    showToast(`Price Accepted (₹${res.fare})! Driver confirmed.`, 'success')
+                  } finally {
+                    setQuoteActionBusy(false)
                   }
-                  playAlertTone('offer_accepted')
-                  setState((p) => ({
-                    ...p,
-                    activeBooking: p.activeBooking
-                      ? {
-                          ...p.activeBooking,
-                          fare: res.fare,
-                          status: 'Accepted',
-                          stage: 'on_way',
-                          driverAssigned: true,
-                          driverId: offer.driverId,
-                          driverName: offer.driverName,
-                          driverPhone: maskToVirtualPhone(offer.driverMobile),
-                          vehicleModel: offer.vehicleModel,
-                          vehicleNumber: offer.vehicleNumber,
-                          rentalFareOffer: { ...offer, status: 'accepted' },
-                        }
-                      : null,
-                  }))
-                  showToast(`Price Accepted (₹${res.fare})! Driver confirmed.`, 'success')
                 }}
-                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer"
+                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
               >
-                Accept Price
+                {quoteActionBusy ? 'Please wait...' : 'Accept Price'}
               </button>
               <button
                 type="button"
+                disabled={quoteActionBusy}
                 onClick={async () => {
-                  const offer = state.activeBooking.rentalFareOffer
-                  await respondToRentalFareOffer(state.activeBooking.id, 'reject', offer)
-                  setState((p) => ({
-                    ...p,
-                    activeBooking: p.activeBooking
-                      ? {
-                          ...p.activeBooking,
-                          status: 'Pending Fare Offer',
-                          rentalFareOffer: { ...offer, status: 'rejected' },
-                        }
-                      : null,
-                  }))
-                  showToast('Price rejected. Waiting for revised quote.', 'info')
+                  if (quoteActionBusy) return
+                  setQuoteActionBusy(true)
+                  try {
+                    const offer = state.activeBooking.rentalFareOffer
+                    const res = await respondToRentalFareOffer(state.activeBooking.id, 'reject', offer)
+                    if (!res.ok) {
+                      showToast(res.error || 'Could not reject quote', 'error')
+                      return
+                    }
+                    setState((p) => ({
+                      ...p,
+                      activeBooking: p.activeBooking
+                        ? {
+                            ...p.activeBooking,
+                            status: 'Pending Fare Offer',
+                            rentalFareOffer: { ...offer, status: 'rejected' },
+                          }
+                        : null,
+                    }))
+                    showToast('Price rejected. Waiting for revised quote.', 'info')
+                  } finally {
+                    setQuoteActionBusy(false)
+                  }
                 }}
-                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer"
+                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
               >
                 Reject Price
               </button>

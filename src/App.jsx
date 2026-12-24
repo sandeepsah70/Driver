@@ -81,6 +81,47 @@ import {
 } from './lib/pushNotifications'
 
 const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
+const SOUND_PLAYED_KEY = 'sai_seva_sound_played_orders_v1'
+const SENT_QUOTES_KEY = 'sai_seva_driver_sent_quotes_v1'
+
+function loadSoundPlayedSet() {
+  try {
+    const raw = localStorage.getItem(SOUND_PLAYED_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.filter(Boolean) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function saveSoundPlayedId(id) {
+  if (!id) return
+  try {
+    const set = loadSoundPlayedSet()
+    set.add(String(id))
+    localStorage.setItem(SOUND_PLAYED_KEY, JSON.stringify(Array.from(set).slice(-300)))
+  } catch {
+    // ignore
+  }
+}
+
+function loadSentQuotesMap() {
+  try {
+    const raw = localStorage.getItem(SENT_QUOTES_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveSentQuotesMap(mapObj) {
+  try {
+    localStorage.setItem(SENT_QUOTES_KEY, JSON.stringify(mapObj || {}))
+  } catch {
+    // ignore
+  }
+}
 
 function sanitizeDriverBootState(rawState) {
   const s = { ...INITIAL_STATE, ...(rawState || {}) }
@@ -142,11 +183,17 @@ export function App() {
   const rejectedOrderIdsRef = React.useRef(new Set())
   const seenLiveOrderIdsRef = React.useRef(new Set())
   const notifiedOrderIdsRef = React.useRef(new Set())
+  const soundPlayedOrderIdsRef = React.useRef(loadSoundPlayedSet())
   const notifiedOfferRejectsRef = React.useRef(new Set())
   const closedTripIdsRef = React.useRef(getClosedOrderIdsSet())
   const tripHistoryRef = React.useRef(state.tripHistory || [])
   const completingTripRef = React.useRef(false)
+  const sentQuotesRef = React.useRef(loadSentQuotesMap())
+  const [sentQuotesMap, setSentQuotesMap] = useState(() => loadSentQuotesMap())
+  const [quoteSuccessModal, setQuoteSuccessModal] = useState(null) // { bookingId, fare }
+  const [quoteSendingBusy, setQuoteSendingBusy] = useState(false)
   const [popupRentalFareDraft, setPopupRentalFareDraft] = useState('')
+  const [ringingOrderId, setRingingOrderId] = useState(null)
   const [notifPerm, setNotifPerm] = useState(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   )
@@ -492,6 +539,18 @@ export function App() {
             !notifiedOfferRejectsRef.current.has(tel.rentalFareOffer.offerId)
           ) {
             notifiedOfferRejectsRef.current.add(tel.rentalFareOffer.offerId)
+            const nextQuotes = {
+              ...sentQuotesRef.current,
+              [ord.id]: {
+                ...(sentQuotesRef.current[ord.id] || {}),
+                offeredFare: tel.rentalFareOffer.offeredFare,
+                status: 'rejected',
+                updatedAt: Date.now(),
+              },
+            }
+            sentQuotesRef.current = nextQuotes
+            setSentQuotesMap(nextQuotes)
+            saveSentQuotesMap(nextQuotes)
             playAlertTone('offer_rejected')
             showToast(
               `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} price quote for ${ord.id}. You can send a revised quote.`,
@@ -506,7 +565,14 @@ export function App() {
         })
       }
       const brandNewOrders = cleanPending.filter(
-        (o) => !seenLiveOrderIdsRef.current.has(o.id) && !notifiedOrderIdsRef.current.has(o.id)
+        (o) =>
+          !seenLiveOrderIdsRef.current.has(o.id) &&
+          !notifiedOrderIdsRef.current.has(o.id) &&
+          !sentQuotesRef.current[o.id]
+      )
+      // Play sound ONLY for genuinely NEW orders that have NEVER played sound before!
+      const newUnsoundedOrder = brandNewOrders.find(
+        (o) => !soundPlayedOrderIdsRef.current.has(String(o.id))
       )
       const freshOrder = brandNewOrders[0] || null
 
@@ -520,20 +586,21 @@ export function App() {
           seenLiveOrderIdsRef.current.add(o.id)
           notifiedOrderIdsRef.current.add(o.id)
         }
-        if (hasBrandNew && prev.isOnline && orderSoundEnabled) {
+        if (newUnsoundedOrder && prev.isOnline && orderSoundEnabled) {
+          soundPlayedOrderIdsRef.current.add(String(newUnsoundedOrder.id))
+          saveSoundPlayedId(newUnsoundedOrder.id)
+          setRingingOrderId(String(newUnsoundedOrder.id))
           const ok = startOrderRingtone()
           setDriverAudioBlocked(!ok)
-          if (freshOrder) {
-            showPersistentOrderNotification({
-              id: freshOrder.id,
-              title: `New ${freshOrder.bookingType === 'Rental' ? 'Rental' : 'Ambulance'} Booking!`,
-              serviceType: freshOrder.serviceType,
-              pickup: freshOrder.pickup,
-              drop: freshOrder.drop,
-              fare: freshOrder.fare,
-              body: `${freshOrder.serviceType} • Pickup: ${freshOrder.pickup} → ${freshOrder.drop} • ₹${freshOrder.fare}`,
-            })
-          }
+          showPersistentOrderNotification({
+            id: newUnsoundedOrder.id,
+            title: `New ${newUnsoundedOrder.bookingType === 'Rental' ? 'Rental' : 'Ambulance'} Booking!`,
+            serviceType: newUnsoundedOrder.serviceType,
+            pickup: newUnsoundedOrder.pickup,
+            drop: newUnsoundedOrder.drop,
+            fare: newUnsoundedOrder.fare,
+            body: `${newUnsoundedOrder.serviceType} • Pickup: ${newUnsoundedOrder.pickup} → ${newUnsoundedOrder.drop} • ₹${newUnsoundedOrder.fare}`,
+          })
         }
         return {
           ...prev,
@@ -594,47 +661,44 @@ export function App() {
     }
   }, [state.screen, state.activeTrip?.id, state.driver?.driverId, orderSoundEnabled, showToast])
 
-  // Keep Loud Ambulance Siren active ONLY while unlocked and an unaccepted live inquiry is waiting
-  const livePendingOrdersCount = state.activeTrip
-    ? 0
-    : state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
-  const hasUndismissedLivePopup =
-    !state.activeTrip &&
-    state.availableInquiries.some(
-      (i) => i.isLiveCustomerOrder && !dismissedPopupIds.includes(i.id)
-    )
-  const shouldPlaySiren =
+  // STRICT SINGLE-RING CONTROLLER:
+  // Ring ONLY when `ringingOrderId` is actively set for a genuinely NEW, unquoted, undismissed order.
+  // NEVER repeat on old orders, NEVER restart on random screen taps!
+  const activeRingingOrder =
     state.screen === 'app' &&
     !state.activeTrip &&
     state.isOnline &&
     orderSoundEnabled &&
-    (hasUndismissedLivePopup || livePendingOrdersCount > 0)
+    ringingOrderId &&
+    !dismissedPopupIds.includes(ringingOrderId) &&
+    sentQuotesMap[ringingOrderId]?.status !== 'pending_customer_approval' &&
+    state.availableInquiries.some((i) => i.id === ringingOrderId)
+      ? ringingOrderId
+      : null
 
   useEffect(() => {
-    if (!shouldPlaySiren) {
+    if (!activeRingingOrder) {
       stopOrderRingtone()
       return
     }
     const ok = startOrderRingtone()
     setDriverAudioBlocked(!ok)
-    // Auto-stop continuous siren after 30s alert timeout if driver has not acted yet
+    // Auto-stop siren after 25s timeout and clear ringingOrderId so it NEVER restarts for this order
     const timeoutId = window.setTimeout(() => {
       stopOrderRingtone()
-    }, 30000)
+      setRingingOrderId((cur) => (cur === activeRingingOrder ? null : cur))
+    }, 25000)
     return () => {
       window.clearTimeout(timeoutId)
       stopOrderRingtone()
     }
-  }, [shouldPlaySiren])
+  }, [activeRingingOrder])
 
   useEffect(() => {
     const unlock = () => {
       const ok = unlockOrderAudio()
       if (ok) {
         setDriverAudioBlocked(false)
-        if (shouldPlaySiren) {
-          startOrderRingtone()
-        }
       }
     }
     window.addEventListener('pointerdown', unlock, { passive: true })
@@ -645,7 +709,7 @@ export function App() {
       window.removeEventListener('touchstart', unlock)
       window.removeEventListener('keydown', unlock)
     }
-  }, [shouldPlaySiren])
+  }, [])
 
   useEffect(() => {
     try {
@@ -768,6 +832,9 @@ export function App() {
 
   const handleAcceptInquiry = async (inquiry) => {
     stopOrderRingtone()
+    setRingingOrderId(null)
+    soundPlayedOrderIdsRef.current.add(String(inquiry.id))
+    saveSoundPlayedId(inquiry.id)
     closeOrderNotification(inquiry.id)
     setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
     if (state.activeTrip) {
@@ -831,36 +898,59 @@ export function App() {
 
   const handleSendRentalOffer = async (inquiry, offeredFare) => {
     stopOrderRingtone()
+    setRingingOrderId(null)
+    soundPlayedOrderIdsRef.current.add(String(inquiry.id))
+    saveSoundPlayedId(inquiry.id)
+    closeOrderNotification(inquiry.id)
+
     const fareNum = Math.round(Number(offeredFare || 0))
     if (!fareNum || fareNum < 100) {
-      showToast('Please enter a valid Rental Fare Amount (minimum ₹100).', 'error')
+      showToast('Please enter a valid Price Quote (minimum ₹100).', 'error')
       return
     }
-    const driverId = state.driver?.driverId || 'DRV2026'
-    const completedCount =
-      (state.tripHistory || []).filter((h) => h.status === 'Completed').length + 125
-    const res = await submitRentalFareOffer(
-      inquiry.id,
-      {
-        driverId,
-        driverName: state.driver?.name || 'Driver Partner',
-        driverMobile: state.driver?.mobile || '9876543210',
-        driverPhoto: state.driver?.photoUrl || '',
-        driverRating: state.driver?.rating || 4.9,
-        driverTripsCount: completedCount,
-        vehicleModel: state.vehicle?.model || state.vehicle?.name || inquiry.serviceType,
-        vehicleNumber: state.vehicle?.number || 'UP32 AB 1234',
-        driverCoords: liveCoords,
-      },
-      fareNum
-    )
-    if (!res.ok) {
-      showToast(res.error || 'Could not send rental fare offer.', 'error')
-      return
+    if (quoteSendingBusy) return
+    setQuoteSendingBusy(true)
+    try {
+      const driverId = state.driver?.driverId || 'DRV2026'
+      const completedCount =
+        (state.tripHistory || []).filter((h) => h.status === 'Completed').length + 125
+      const res = await submitRentalFareOffer(
+        inquiry.id,
+        {
+          driverId,
+          driverName: state.driver?.name || 'Driver Partner',
+          driverMobile: state.driver?.mobile || '9876543210',
+          driverPhoto: state.driver?.photoUrl || '',
+          driverRating: state.driver?.rating || 4.9,
+          driverTripsCount: completedCount,
+          vehicleModel: state.vehicle?.model || state.vehicle?.name || inquiry.serviceType,
+          vehicleNumber: state.vehicle?.number || 'UP32 AB 1234',
+          driverCoords: liveCoords,
+        },
+        fareNum
+      )
+      if (!res.ok) {
+        showToast(res.error || 'Could not send price quote.', 'error')
+        return
+      }
+      const nextQuotes = {
+        ...sentQuotesRef.current,
+        [inquiry.id]: {
+          offeredFare: fareNum,
+          status: 'pending_customer_approval',
+          sentAt: Date.now(),
+        },
+      }
+      sentQuotesRef.current = nextQuotes
+      setSentQuotesMap(nextQuotes)
+      saveSentQuotesMap(nextQuotes)
+      setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
+      setPopupRentalFareDraft('')
+      setQuoteSuccessModal({ bookingId: inquiry.id, fare: fareNum })
+      showToast(`Sent Successfully! ₹${fareNum} quote sent — Approval Pending.`, 'success')
+    } finally {
+      setQuoteSendingBusy(false)
     }
-    setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
-    setPopupRentalFareDraft('')
-    showToast(`₹${fareNum} Fare Offer sent to Customer! Waiting for approval.`, 'success')
   }
 
   const handleLogout = async () => {
@@ -974,6 +1064,9 @@ export function App() {
 
   const handleRejectInquiry = (inquiryId) => {
     stopOrderRingtone()
+    setRingingOrderId(null)
+    soundPlayedOrderIdsRef.current.add(String(inquiryId))
+    saveSoundPlayedId(inquiryId)
     closeOrderNotification(inquiryId)
     rejectedOrderIdsRef.current.add(String(inquiryId))
     closedTripIdsRef.current.add(String(inquiryId))
@@ -1256,7 +1349,10 @@ export function App() {
   const activeIncomingPopup =
     state.screen === 'app' && state.isOnline && !state.activeTrip
       ? state.availableInquiries.find(
-          (i) => i.isLiveCustomerOrder && !dismissedPopupIds.includes(i.id)
+          (i) =>
+            i.isLiveCustomerOrder &&
+            !dismissedPopupIds.includes(i.id) &&
+            sentQuotesMap[i.id]?.status !== 'pending_customer_approval'
         )
       : null
 
@@ -1485,7 +1581,7 @@ export function App() {
               </button>
             </div>
           )}
-          {driverAudioBlocked && livePendingOrdersCount > 0 && orderSoundEnabled && (
+          {driverAudioBlocked && activeRingingOrder && orderSoundEnabled && (
             <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold text-amber-900">
                 New Customer Order Waiting! Tap to activate order alarm sound on phone.
@@ -1520,6 +1616,8 @@ export function App() {
               state={state}
               t={t}
               liveCoords={liveCoords}
+              sentQuotesMap={sentQuotesMap}
+              quoteSendingBusy={quoteSendingBusy}
               onUpdateCoords={setLiveCoords}
               onToggleOnline={toggleOnline}
               onSetDutyMode={handleSetDutyMode}
@@ -1564,6 +1662,8 @@ export function App() {
           {state.activeTab === 'trips' && (
             <TripsScreen
               state={state}
+              sentQuotesMap={sentQuotesMap}
+              quoteSendingBusy={quoteSendingBusy}
               onAcceptInquiry={handleAcceptInquiry}
               onSendRentalOffer={handleSendRentalOffer}
               onRejectInquiry={handleRejectInquiry}
@@ -1582,7 +1682,10 @@ export function App() {
           {state.activeTab === 'inquiry_details' && (
             <InquiryDetailsScreen
               inquiry={state.selectedInquiry}
+              sentQuote={state.selectedInquiry ? sentQuotesMap[state.selectedInquiry.id] : null}
+              quoteSendingBusy={quoteSendingBusy}
               onBack={() => navigateTab('trips')}
+              onSendQuote={handleSendRentalOffer}
               onAccept={handleAcceptInquiry}
               onReject={handleRejectInquiry}
               onCall={(number, name) => setActiveCall({ number, name })}
@@ -1941,16 +2044,17 @@ export function App() {
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
+                  disabled={quoteSendingBusy}
                   onClick={() =>
                     handleSendRentalOffer(
                       activeIncomingPopup,
                       Number(popupRentalFareDraft || activeIncomingPopup.fare || 0)
                     )
                   }
-                  className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-5 h-5" />
-                  Send Price Quote
+                  {quoteSendingBusy ? 'Sending...' : 'Send Price Quote'}
                 </button>
                 <button
                   type="button"
@@ -1997,6 +2101,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
+                  stopOrderRingtone()
+                  setRingingOrderId(null)
+                  soundPlayedOrderIdsRef.current.add(String(activeIncomingPopup.id))
+                  saveSoundPlayedId(activeIncomingPopup.id)
                   setDismissedPopupIds((prev) => [...prev, activeIncomingPopup.id])
                   navigateTab('home')
                 }}
@@ -2005,6 +2113,38 @@ export function App() {
                 View on Home →
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Clear Quote Sent Successfully Modal */}
+      {quoteSuccessModal && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-xs w-full p-6 text-center shadow-2xl border-2 border-emerald-500 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 mx-auto flex items-center justify-center">
+              <Check className="w-9 h-9 stroke-[3]" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-2xl font-extrabold text-emerald-700">
+                Sent Successfully!
+              </h3>
+              <p className="text-sm font-bold text-slate-900">
+                ₹{Number(quoteSuccessModal.fare || 0).toLocaleString('en-IN')} Quote Sent
+              </p>
+              <span className="inline-flex px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-extrabold">
+                Approval Pending
+              </span>
+              <p className="text-xs text-slate-500 pt-1">
+                Booking ID: <strong>{quoteSuccessModal.bookingId}</strong> — Thank you! We will notify you with sound as soon as the customer responds.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuoteSuccessModal(null)}
+              className="w-full py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer"
+            >
+              OK / Thank You
+            </button>
           </div>
         </div>
       )}

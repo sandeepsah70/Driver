@@ -21,11 +21,12 @@ export function HomeScreen({
   state,
   t,
   liveCoords,
+  sentQuotesMap = {},
+  quoteSendingBusy = false,
   onUpdateCoords,
   onToggleOnline,
   onSetDutyMode,
   onNavigate,
-  onAcceptInquiry,
   onSendRentalOffer,
   onRejectInquiry,
   onOpenInquiryDetails,
@@ -176,49 +177,100 @@ export function HomeScreen({
             </div>
           </div>
 
-          <div className="space-y-2 pt-1">
-            <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
-              {topInquiry.bookingType} ({topInquiry.distanceKm} km): Enter your Price Quote (₹) — Customer must Accept before confirming.
+          {sentQuotesMap[topInquiry.id]?.status === 'pending_customer_approval' ? (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">
+                  <Check className="w-3.5 h-3.5" /> Sent Successfully (₹{Number(sentQuotesMap[topInquiry.id].offeredFare).toLocaleString('en-IN')})
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+                  Approval Pending
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="100"
+                  value={rentalOfferDrafts[topInquiry.id] ?? sentQuotesMap[topInquiry.id].offeredFare ?? ''}
+                  onChange={(e) =>
+                    setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
+                  }
+                  placeholder="Update Quote (₹)"
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-extrabold outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={quoteSendingBusy}
+                  onClick={() =>
+                    onSendRentalOffer?.(
+                      topInquiry,
+                      Number(rentalOfferDrafts[topInquiry.id] ?? sentQuotesMap[topInquiry.id].offeredFare ?? 0)
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {quoteSendingBusy ? 'Sending...' : 'Re-send'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenInquiryDetails(topInquiry)}
+                  className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  Details
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min="1"
-                value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
-                onChange={(e) =>
-                  setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
-                }
-                placeholder="Your Price Quote (₹)"
-                className="flex-1 px-3 py-2.5 rounded-xl border border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
-              />
-              <button
-                type="button"
-                onClick={() =>
-                  onSendRentalOffer?.(
-                    topInquiry,
-                    Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
-                  )
-                }
-                className="px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-extrabold cursor-pointer shrink-0"
-              >
-                Send Quote
-              </button>
-              <button
-                type="button"
-                onClick={() => onRejectInquiry(topInquiry.id)}
-                className="px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shrink-0"
-              >
-                Reject
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenInquiryDetails(topInquiry)}
-                className="px-3 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer shrink-0"
-              >
-                Details
-              </button>
+          ) : (
+            <div className="space-y-2 pt-1">
+              {sentQuotesMap[topInquiry.id]?.status === 'rejected' && (
+                <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
+                  Customer rejected ₹{sentQuotesMap[topInquiry.id].offeredFare} — Send a revised quote below.
+                </div>
+              )}
+              <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
+                {topInquiry.bookingType} ({topInquiry.distanceKm} km): Enter your Price Quote (₹) — Customer must Accept before confirming.
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="100"
+                  value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
+                  onChange={(e) =>
+                    setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
+                  }
+                  placeholder="Your Price Quote (₹)"
+                  className="flex-1 px-3 py-2.5 rounded-xl border border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
+                />
+                <button
+                  type="button"
+                  disabled={quoteSendingBusy}
+                  onClick={() =>
+                    onSendRentalOffer?.(
+                      topInquiry,
+                      Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
+                    )
+                  }
+                  className="px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-extrabold cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRejectInquiry(topInquiry.id)}
+                  className="px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenInquiryDetails(topInquiry)}
+                  className="px-3 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Details
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {extraLiveInquiries.length > 0 && (
             <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -248,10 +300,10 @@ export function HomeScreen({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onAcceptInquiry(inq)}
+                      onClick={() => onOpenInquiryDetails(inq)}
                       className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-[11px] font-bold cursor-pointer"
                     >
-                      Accept
+                      Quote / View
                     </button>
                     <button
                       type="button"
@@ -590,6 +642,8 @@ export function DutyStatusScreen({
 
 export function TripsScreen({
   state,
+  sentQuotesMap = {},
+  quoteSendingBusy = false,
   onSendRentalOffer,
   onRejectInquiry,
   onOpenInquiryDetails,
@@ -679,44 +733,94 @@ export function TripsScreen({
                   ))}
                 </div>
               )}
-              <div className="text-[11px] font-bold text-emerald-800">
-                Enter Price Quote (₹) — Customer approval required before confirming
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  min="100"
-                  value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
-                  onChange={(e) =>
-                    setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                  }
-                  placeholder="Your Price Quote (₹)"
-                  className="flex-1 px-3 py-2 rounded-xl border border-emerald-400 text-xs font-extrabold outline-none focus:border-green-600"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSendRentalOffer?.(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
-                  }
-                  className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
-                >
-                  Send Quote
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRejectInquiry(inq.id)}
-                  className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenInquiryDetails(inq)}
-                  className="px-3 py-2 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
-                >
-                  Details
-                </button>
-              </div>
+              {sentQuotesMap[inq.id]?.status === 'pending_customer_approval' ? (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-300 p-2.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">
+                      <Check className="w-3 h-3" /> Sent Successfully (₹{Number(sentQuotesMap[inq.id].offeredFare).toLocaleString('en-IN')})
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+                      Approval Pending
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="100"
+                      value={rentalDrafts[inq.id] ?? sentQuotesMap[inq.id].offeredFare ?? ''}
+                      onChange={(e) =>
+                        setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                      }
+                      placeholder="Update Quote (₹)"
+                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-extrabold outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={quoteSendingBusy}
+                      onClick={() =>
+                        onSendRentalOffer?.(
+                          inq,
+                          Number(rentalDrafts[inq.id] ?? sentQuotesMap[inq.id].offeredFare ?? 0)
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                    >
+                      Re-send
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInquiryDetails(inq)}
+                      className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-800 font-bold text-xs cursor-pointer"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="text-[11px] font-bold text-emerald-800">
+                    {sentQuotesMap[inq.id]?.status === 'rejected'
+                      ? `Previous ₹${sentQuotesMap[inq.id].offeredFare} quote rejected — Send revised quote:`
+                      : 'Enter Price Quote (₹) — Customer approval required before confirming'}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="100"
+                      value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
+                      onChange={(e) =>
+                        setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                      }
+                      placeholder="Your Price Quote (₹)"
+                      className="flex-1 px-3 py-2 rounded-xl border border-emerald-400 text-xs font-extrabold outline-none focus:border-green-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={quoteSendingBusy}
+                      onClick={() =>
+                        onSendRentalOffer?.(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
+                      }
+                      className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                    >
+                      {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRejectInquiry(inq.id)}
+                      className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInquiryDetails(inq)}
+                      className="px-3 py-2 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
         ))}
