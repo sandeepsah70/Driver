@@ -158,26 +158,17 @@ export function HomeScreen({
                   <Phone className="w-3.5 h-3.5 text-green-600" />
                   {topInquiry.virtualNumber}
                 </span>
-                {Number(topInquiry.shiftingBoys || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-bold">
-                    +{topInquiry.shiftingBoys} Shifting Boy(s)
-                  </span>
-                )}
-                {topInquiry.freezerBox && (
-                  <span className="px-2 py-0.5 rounded bg-cyan-50 text-cyan-800 text-[10px] font-bold">
-                    Freezer Box
-                  </span>
-                )}
-                {topInquiry.patientAge && (
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                    Age: {topInquiry.patientAge} {topInquiry.disease ? `• ${topInquiry.disease}` : ''}
-                  </span>
-                )}
-                {Number(topInquiry.rentalHours || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                    Rental: {topInquiry.rentalHours}h
-                  </span>
-                )}
+                {Array.isArray(topInquiry.addonsList) &&
+                  topInquiry.addonsList.map((a) => (
+                    <span
+                      key={a.key}
+                      className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-bold"
+                    >
+                      {a.label}
+                      {a.qty > 1 ? ` ×${a.qty}` : ''}
+                      {a.price > 0 ? ` (₹${a.price})` : ''}
+                    </span>
+                  ))}
               </div>
             </div>
 
@@ -186,71 +177,49 @@ export function HomeScreen({
             </div>
           </div>
 
-          {topInquiry.bookingType === 'Rental' ? (
-            <div className="space-y-2 pt-1">
-              <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
-                Rental Booking ({topInquiry.distanceKm} km): Send your Fare Offer (₹) — Customer must Accept before confirming.
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="number"
-                  min="1"
-                  value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
-                  onChange={(e) =>
-                    setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
-                  }
-                  placeholder="Enter your Fare (₹)"
-                  className="flex-1 px-3 py-2.5 rounded-xl border border-indigo-300 text-sm font-extrabold outline-none focus:border-indigo-600"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSendRentalOffer?.(
-                      topInquiry,
-                      Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
-                    )
-                  }
-                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-extrabold cursor-pointer shrink-0"
-                >
-                  Send Offer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRejectInquiry(topInquiry.id)}
-                  className="px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shrink-0"
-                >
-                  Reject
-                </button>
-              </div>
+          <div className="space-y-2 pt-1">
+            <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
+              {topInquiry.bookingType} ({topInquiry.distanceKm} km): Enter your Price Quote (₹) — Customer must Accept before confirming.
             </div>
-          ) : (
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            <div className="flex gap-2">
+              <input
+                type="number"
+                min="1"
+                value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
+                onChange={(e) =>
+                  setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
+                }
+                placeholder="Your Price Quote (₹)"
+                className="flex-1 px-3 py-2.5 rounded-xl border border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
+              />
               <button
                 type="button"
-                onClick={() => onAcceptInquiry(topInquiry)}
-                className="col-span-1 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                onClick={() =>
+                  onSendRentalOffer?.(
+                    topInquiry,
+                    Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
+                  )
+                }
+                className="px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-extrabold cursor-pointer shrink-0"
               >
-                <Check className="w-4 h-4" />
-                {t.accept}
+                Send Quote
               </button>
               <button
                 type="button"
                 onClick={() => onRejectInquiry(topInquiry.id)}
-                className="col-span-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                className="px-3 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
-                {t.reject}
+                Reject
               </button>
               <button
                 type="button"
                 onClick={() => onOpenInquiryDetails(topInquiry)}
-                className="col-span-1 py-3 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 font-bold text-xs sm:text-sm flex items-center justify-center gap-1 cursor-pointer"
+                className="px-3 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer shrink-0"
               >
                 Details
-                <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-          )}
+          </div>
 
           {extraLiveInquiries.length > 0 && (
             <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -697,65 +666,60 @@ export function TripsScreen({
               </span>
             </div>
 
-            {inq.bookingType === 'Rental' && onSendRentalOffer ? (
-              <div className="space-y-2 pt-1">
-                <div className="text-[11px] font-bold text-emerald-800">
-                  Rental Fare Offer (Customer approval required before confirmation)
+            <div className="space-y-2 pt-1">
+              {Array.isArray(inq.addonsList) && inq.addonsList.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {inq.addonsList.map((a) => (
+                    <span
+                      key={a.key}
+                      className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-bold"
+                    >
+                      {a.label}
+                      {a.qty > 1 ? ` ×${a.qty}` : ''}
+                      {a.price > 0 ? ` (₹${a.price})` : ''}
+                    </span>
+                  ))}
                 </div>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="100"
-                    value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
-                    onChange={(e) =>
-                      setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                    }
-                    placeholder="Your Fare (₹)"
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-extrabold outline-none focus:border-green-600"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSendRentalOffer(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
-                    }
-                    className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
-                  >
-                    Send Offer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRejectInquiry(inq.id)}
-                    className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
-                  >
-                    Reject
-                  </button>
-                </div>
+              )}
+              <div className="text-[11px] font-bold text-emerald-800">
+                Enter Price Quote (₹) — Customer approval required before confirming
               </div>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="100"
+                  value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
+                  onChange={(e) =>
+                    setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                  }
+                  placeholder="Your Price Quote (₹)"
+                  className="flex-1 px-3 py-2 rounded-xl border border-emerald-400 text-xs font-extrabold outline-none focus:border-green-600"
+                />
                 <button
                   type="button"
-                  onClick={() => onAcceptInquiry(inq)}
-                  className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
+                  onClick={() =>
+                    onSendRentalOffer?.(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
+                  }
+                  className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs cursor-pointer"
                 >
-                  Accept
+                  Send Quote
                 </button>
                 <button
                   type="button"
                   onClick={() => onRejectInquiry(inq.id)}
-                  className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer"
                 >
                   Reject
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenInquiryDetails(inq)}
-                  className="py-2.5 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+                  className="px-3 py-2 rounded-xl border border-slate-300 text-slate-800 font-bold text-xs hover:bg-slate-50 cursor-pointer"
                 >
-                  View Details
+                  Details
                 </button>
               </div>
-            )}
+            </div>
           </div>
         ))}
       </div>

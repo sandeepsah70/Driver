@@ -106,6 +106,8 @@ export function BookAmbulanceScreen({
   const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
   const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
   const acPrice = Number(addonPricing.acPrice ?? 200)
+  const patientShiftingPrice = Number(addonPricing.patientShiftingPrice ?? 400)
+  const bedShiftingPrice = Number(addonPricing.bedShiftingPrice ?? 500)
   const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
   const rentalHourlyRate = Number(addonPricing.rentalHourlyRate ?? 500)
 
@@ -143,6 +145,12 @@ export function BookAmbulanceScreen({
   }
   if (cat === 'Dead Body' && state.addons.freezerBox) {
     addonsTotal += fridgeBoxPrice
+  }
+  if (state.addons.patientShifting) {
+    addonsTotal += patientShiftingPrice
+  }
+  if (state.addons.bedShifting) {
+    addonsTotal += bedShiftingPrice
   }
   const shiftingCount = Number(state.addons.shiftingBoys || 0)
   addonsTotal += shiftingCount * shiftingBoyPrice
@@ -531,6 +539,53 @@ export function BookAmbulanceScreen({
                 <Plus className="w-3.5 h-3.5" />
               </button>
             </div>
+          </div>
+
+          {/* Patient Shifting Toggle */}
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-slate-900">Patient Shifting</div>
+              <div className="text-[11px] text-slate-500">+₹{patientShiftingPrice} • Stretcher / stair assist</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleAddon('patientShifting')}
+              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                state.addons.patientShifting ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </button>
+          </div>
+
+          {/* Bed Shifting Toggle */}
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs sm:text-sm font-bold text-slate-900">Bed Shifting</div>
+              <div className="text-[11px] text-slate-500">+₹{bedShiftingPrice} • ICU / Home bed transfer</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onToggleAddon('bedShifting')}
+              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                state.addons.bedShifting ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </button>
+          </div>
+
+          {/* Customer Requirements / Notes */}
+          <div className="py-2.5 space-y-1">
+            <label className="text-xs font-bold text-slate-700 block">
+              Customer Requirements / Notes (Sent to Driver)
+            </label>
+            <input
+              value={state.addons.customerNotes || ''}
+              onChange={(e) => onChangeAddonField('customerNotes', e.target.value)}
+              placeholder="e.g. 2nd floor, wheelchair, oxygen mask, urgent..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-green-600"
+            />
           </div>
         </div>
       </div>
@@ -956,7 +1011,7 @@ export function LiveTrackingScreen({
         </div>
       </div>
 
-      {/* Real-Time Rental Fare Offer Popup / Approval Card */}
+      {/* Real-Time Driver Price Quote Approval Card */}
       {booking.rentalFareOffer &&
         booking.rentalFareOffer.status === 'pending_customer_approval' &&
         onRespondRentalOffer && (
@@ -964,7 +1019,7 @@ export function LiveTrackingScreen({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
-                  Driver Rental Fare Offer
+                  Driver Price Quote (Approval Required)
                 </div>
                 <div className="font-display font-extrabold text-base text-slate-900">
                   {booking.rentalFareOffer.driverName} • {booking.rentalFareOffer.vehicleModel}
@@ -986,14 +1041,14 @@ export function LiveTrackingScreen({
                 onClick={() => onRespondRentalOffer('accept', booking.rentalFareOffer)}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs cursor-pointer"
               >
-                Accept Offer &amp; Confirm
+                Accept Price &amp; Confirm
               </button>
               <button
                 type="button"
                 onClick={() => onRespondRentalOffer('reject', booking.rentalFareOffer)}
                 className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
               >
-                Reject Offer
+                Reject Price
               </button>
             </div>
           </div>

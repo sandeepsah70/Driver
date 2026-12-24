@@ -468,10 +468,25 @@ export default function HospitalApp() {
       return
     }
 
+    if (req.commissionSettled) {
+      showToast(`Commission already settled once for ${req.id}. No double deduction.`, 'info')
+      return
+    }
     syncGuardTsRef.current = Date.now()
 
     const feeDeduction = req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
     const now = Date.now()
+    const totalRefAmount = Number(req.fare || req.estimatedAmount || feeDeduction * 10 || feeDeduction)
+    const txId = `HW-${req.id}`
+    const txBreakdown = {
+      bookingId: req.id,
+      totalAmount: totalRefAmount,
+      commissionDeducted: feeDeduction,
+      driverEarning: req.kind === 'Ambulance Order' ? Math.max(0, totalRefAmount - feeDeduction) : 0,
+      hospitalEarning: Math.max(0, totalRefAmount - feeDeduction),
+      finalPayableAmount: feeDeduction,
+      date: new Date().toLocaleString('en-IN'),
+    }
     const nextReqs = requests.map((r) =>
       r.id === req.id
         ? {
@@ -481,6 +496,7 @@ export default function HospitalApp() {
             otpVerifiedAt: now,
             commissionSettled: true,
             commissionAmount: feeDeduction,
+            commissionBreakdown: txBreakdown,
             updatedAt: now,
           }
         : r
@@ -497,12 +513,13 @@ export default function HospitalApp() {
               feeDeduction > 0
                 ? [
                     {
-                      id: `HW-${now}`,
+                      id: txId,
                       title: `OTP Matched & Admitted (${req.id})`,
                       amount: -feeDeduction,
-                      date: new Date().toLocaleString('en-IN'),
+                      date: txBreakdown.date,
+                      breakdown: txBreakdown,
                     },
-                    ...(h.walletHistory || []),
+                    ...(h.walletHistory || []).filter((w) => w.id !== txId),
                   ]
                 : h.walletHistory || [],
           }
@@ -1343,15 +1360,37 @@ export default function HospitalApp() {
             {Array.isArray(currentHospital.walletHistory) && currentHospital.walletHistory.length > 0 && (
               <div className="pt-2 border-t border-slate-100 space-y-2 text-xs">
                 <div className="font-bold text-slate-600">Wallet History</div>
-                {currentHospital.walletHistory.slice(0, 8).map((tx) => (
-                  <div key={tx.id} className="flex items-center justify-between p-2.5 rounded-lg bg-slate-50">
-                    <div>
-                      <div className="font-semibold text-slate-800">{tx.title}</div>
-                      <div className="text-[10px] text-slate-400">{tx.date}</div>
+                {currentHospital.walletHistory.slice(0, 12).map((tx) => (
+                  <div key={tx.id} className="p-2.5 rounded-lg bg-slate-50 space-y-1.5 border border-slate-100">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-semibold text-slate-800">{tx.title}</div>
+                        <div className="text-[10px] text-slate-400">{tx.date} • {tx.id}</div>
+                      </div>
+                      <span className={`font-extrabold ${tx.amount >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        {tx.amount >= 0 ? `+₹${tx.amount}` : `-₹${Math.abs(tx.amount)}`}
+                      </span>
                     </div>
-                    <span className={`font-extrabold ${tx.amount >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                      {tx.amount >= 0 ? `+₹${tx.amount}` : `-₹${Math.abs(tx.amount)}`}
-                    </span>
+                    {tx.breakdown && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-slate-200/70 text-[10px]">
+                        <div>
+                          <span className="text-slate-400 block">Total</span>
+                          <span className="font-bold text-slate-800">₹{tx.breakdown.totalAmount}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Comm Deducted</span>
+                          <span className="font-bold text-rose-600">-₹{tx.breakdown.commissionDeducted}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Driver Earning</span>
+                          <span className="font-bold text-emerald-700">₹{tx.breakdown.driverEarning}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Hospital Net</span>
+                          <span className="font-bold text-blue-700">₹{tx.breakdown.hospitalEarning}</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

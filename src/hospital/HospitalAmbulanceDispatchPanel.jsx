@@ -56,7 +56,10 @@ export function HospitalAmbulanceDispatchPanel({
   const [patientPhone, setPatientPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const areaCheck = checkAreaAllowed(pickupAddress, dropAddress, adminConfig)
+  const areaCheck = checkAreaAllowed(pickupAddress, dropAddress, adminConfig, {
+    pickupCoords,
+    dropCoords,
+  })
   const activeLocNames = (adminConfig?.serviceLocations || [])
     .filter((l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions'))
     .map((l) => l.name)
@@ -135,7 +138,7 @@ export function HospitalAmbulanceDispatchPanel({
       return
     }
     if (!areaCheck.allowed) {
-      showToast('Service Not Available in this location! Admin Service Area check karein.', 'error')
+      showToast('ORDER NOT SERVICE AVAILABLE', 'error')
       return
     }
     if (!activeVehicle) {
@@ -176,7 +179,7 @@ export function HospitalAmbulanceDispatchPanel({
         driverId: 'PENDING',
         dateLabel: 'Today, Just now',
       }
-      await syncCustomerBooking(
+      const syncRes = await syncCustomerBooking(
         {
           id: `HOSP-${currentHospital.id}`,
           name: currentHospital.name,
@@ -184,6 +187,10 @@ export function HospitalAmbulanceDispatchPanel({
         },
         bookingObj
       )
+      if (syncRes && syncRes.ok === false) {
+        showToast(syncRes.error || 'ORDER NOT SERVICE AVAILABLE', 'error')
+        return
+      }
       onOrderDispatched(bookingObj)
       setPatientName('')
       setPatientPhone('')
@@ -459,12 +466,18 @@ export function HospitalAmbulanceDispatchPanel({
             <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2.5 text-xs text-red-900">
               <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div>
-                <div className="font-extrabold text-red-700">
-                  Service Not Available in This Location
+                <div className="font-extrabold text-red-700 text-sm">
+                  ORDER NOT SERVICE AVAILABLE
                 </div>
                 <div className="font-semibold mt-0.5">
-                  Bookings restricted to Admin Service Areas
-                  {activeLocNames.length > 0 ? `: ${activeLocNames.join(', ')}` : '.'}
+                  Both Pickup &amp; Drop must lie within{' '}
+                  <strong>{areaCheck.radiusKm || 20} km</strong> of{' '}
+                  {areaCheck.nearestCity ||
+                    (activeLocNames.length > 0 ? activeLocNames.join(', ') : 'active Admin city')}
+                  .
+                  {areaCheck.pickupDistKm != null && areaCheck.dropDistKm != null
+                    ? ` (Pickup: ${areaCheck.pickupDistKm} km, Drop: ${areaCheck.dropDistKm} km)`
+                    : ''}
                 </div>
               </div>
             </div>
@@ -484,7 +497,7 @@ export function HospitalAmbulanceDispatchPanel({
               ? 'Dispatching Ambulance...'
               : areaCheck.allowed
               ? `Book Now (${activeVehicle?.shortName || category}) • ₹${Number(activeVehicle?.price || 0).toLocaleString('en-IN')}`
-              : 'Service Not Available'}
+              : 'ORDER NOT SERVICE AVAILABLE'}
           </button>
         </div>
       </div>

@@ -62,16 +62,17 @@ import {
   fetchPendingCustomerOrders,
   getClosedOrderIdsSet,
   isBookingRowActiveForDriver,
+  settleBookingCommissionOnce,
   signOutPortalSession,
   submitRentalFareOffer,
   supabase,
   syncDriverState,
   syncDriverTrip,
-  syncWalletTransaction,
   updateBookingDispatchState,
   upsertBookingTelemetry,
   verifyBookingStartOtpOnServer,
 } from './lib/supabaseClient'
+import { playAlertTone } from './lib/bookingSettlement'
 import {
   closeOrderNotification,
   registerOrderServiceWorker,
@@ -431,6 +432,7 @@ export function App() {
               }
             })
             if (!assignedToOther) {
+              playAlertTone('order_cancelled')
               showToast(`Booking ${currentActiveId} was cancelled by Customer. You are now Available!`, 'info')
             }
             return
@@ -456,10 +458,15 @@ export function App() {
         return
       }
 
-      // Check if DB has an active booking locked to this driver (excluding ALL completed/cancelled/closed trips!)
+      // Check if dbActive just became active via Customer accepting our Price Quote!
       const dbActive = await fetchDriverActiveBookingFromDb(driverId, excludedIds)
       if (dbActive?.trip && !excludedIds.has(String(dbActive.row?.id)) && isBookingRowActiveForDriver(dbActive.row)) {
         stopOrderRingtone()
+        if (dbActive.telemetry?.rentalOfferStatus === 'accepted' && !notifiedOfferRejectsRef.current.has(`acc-${dbActive.row.id}`)) {
+          notifiedOfferRejectsRef.current.add(`acc-${dbActive.row.id}`)
+          playAlertTone('offer_accepted')
+          showToast(`Customer Accepted your Price Quote (₹${dbActive.trip.fare}) for ${dbActive.row.id}!`, 'success')
+        }
         setState((prev) => ({
           ...prev,
           activeTrip: prev.activeTrip || dbActive.trip,
@@ -476,28 +483,27 @@ export function App() {
         excludeIds: excludedIds,
       })
       const cleanPending = pending.filter((o) => o?.id && !excludedIds.has(String(o.id)))
-      // Check if any Rental Fare Offer sent by this driver was rejected by Customer
+      // Check if any Price Quote / Rental Offer sent by this driver was rejected by Customer
       for (const ord of cleanPending) {
-        if (ord.bookingType === 'Rental') {
-          fetchBookingTelemetry(ord.id).then((tel) => {
-            if (
-              tel?.rentalOfferStatus === 'rejected' &&
-              tel?.rentalFareOffer?.driverId === driverId &&
-              !notifiedOfferRejectsRef.current.has(tel.rentalFareOffer.offerId)
-            ) {
-              notifiedOfferRejectsRef.current.add(tel.rentalFareOffer.offerId)
-              showToast(
-                `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} offer for ${ord.id}. You can send a revised fare.`,
-                'info'
-              )
-              showPersistentOrderNotification({
-                id: `${ord.id}-rej-${Date.now()}`,
-                title: 'Rental Fare Offer Rejected',
-                body: `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`,
-              })
-            }
-          })
-        }
+        fetchBookingTelemetry(ord.id).then((tel) => {
+          if (
+            tel?.rentalOfferStatus === 'rejected' &&
+            tel?.rentalFareOffer?.driverId === driverId &&
+            !notifiedOfferRejectsRef.current.has(tel.rentalFareOffer.offerId)
+          ) {
+            notifiedOfferRejectsRef.current.add(tel.rentalFareOffer.offerId)
+            playAlertTone('offer_rejected')
+            showToast(
+              `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} price quote for ${ord.id}. You can send a revised quote.`,
+              'info'
+            )
+            showPersistentOrderNotification({
+              id: `${ord.id}-rej-${Date.now()}`,
+              title: 'Price Quote Rejected',
+              body: `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`,
+            })
+          }
+        })
       }
       const brandNewOrders = cleanPending.filter(
         (o) => !seenLiveOrderIdsRef.current.has(o.id) && !notifiedOrderIdsRef.current.has(o.id)
@@ -1017,12 +1023,29 @@ export function App() {
       status: 'Completed',
     }
 
+    // Idempotent single-deduction commission settlement (NO double deduction!)
+    const settleRes = await settleBookingCommissionOnce(trip, {
+      driverId: state.driver?.driverId || 'DRV2026',
+    })
+    const bd = settleRes?.breakdown || {
+      bookingId: completedId,
+      totalAmount: trip.fare,
+      driverCommissionAmt: 0,
+      hospitalCommissionAmt: 0,
+      commissionDeducted: 0,
+      driverEarning: trip.fare,
+      hospitalEarning: 0,
+      finalPayableAmount: trip.fare,
+      date: new Date().toLocaleString('en-IN'),
+    }
+
     const txn = {
-      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: 'Today',
-      title: `${completed.bookingType} Earnings (${completed.id})`,
+      id: `TXN-DRV-${completed.id}`,
+      date: new Date().toLocaleDateString('en-IN'),
+      title: `${completed.bookingType} Trip (${completed.id}) • Earned ₹${bd.driverEarning}`,
       type: 'credit',
-      amount: trip.fare,
+      amount: bd.driverEarning,
+      breakdown: bd,
     }
 
     setState((prev) => ({
@@ -1035,16 +1058,16 @@ export function App() {
         odometerKm: finalEndOdo,
       },
       lastCompletedTrip: completed,
-      todayEarnings: prev.todayEarnings + trip.fare,
-      walletBalance: prev.walletBalance + trip.fare,
+      todayEarnings: prev.todayEarnings + (settleRes.alreadySettled ? 0 : bd.driverEarning),
+      walletBalance: prev.walletBalance + (settleRes.alreadySettled ? 0 : bd.driverEarning),
       weeklyTripsCount: prev.weeklyTripsCount + 1,
       tripHistory: [completed, ...prev.tripHistory.filter((h) => h.id !== completed.id)],
-      transactions: [txn, ...prev.transactions],
+      transactions: [txn, ...prev.transactions.filter((tItem) => tItem.id !== txn.id)],
       notifications: [
         {
           id: `NTF-DONE-${completed.id}`,
-          title: 'Trip Completed',
-          subtitle: `₹${trip.fare} credited • ${drivenKm} km driven (${startOdo}→${finalEndOdo})`,
+          title: 'Trip Completed & Commission Settled',
+          subtitle: `Earned ₹${bd.driverEarning} (Total ₹${bd.totalAmount}, Comm -₹${bd.commissionDeducted})`,
           time: 'Just now',
           read: false,
           targetTab: 'wallet',
@@ -1057,7 +1080,6 @@ export function App() {
     try {
       await Promise.all([
         syncDriverTrip(state.driver?.driverId || 'DRV2026', completed),
-        syncWalletTransaction('driver', state.driver?.driverId || 'DRV2026', txn),
         trip.id
           ? updateBookingDispatchState(trip.id, {
               status: 'Completed',
@@ -1078,7 +1100,10 @@ export function App() {
       }, 2000)
     }
 
-    showToast(`Trip completed! ${drivenKm} km recorded & ₹${trip.fare} credited.`, 'success')
+    showToast(
+      `Trip completed! Earned ₹${bd.driverEarning} (Commission deducted once: ₹${bd.commissionDeducted}).`,
+      'success'
+    )
   }
 
   const handleRateCustomer = (tripId, stars, tags, note) => {
@@ -1887,63 +1912,45 @@ export function App() {
                     {activeIncomingPopup.paymentMode}
                   </span>
                 )}
-                {Number(activeIncomingPopup.shiftingBoys || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                    +{activeIncomingPopup.shiftingBoys} Shifting Boy(s)
-                  </span>
-                )}
-                {activeIncomingPopup.freezerBox && (
-                  <span className="px-2 py-0.5 rounded bg-cyan-100 text-cyan-800">Freezer Box</span>
-                )}
+                {Array.isArray(activeIncomingPopup.addonsList) &&
+                  activeIncomingPopup.addonsList.map((a) => (
+                    <span
+                      key={a.key}
+                      className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900"
+                    >
+                      {a.label}
+                      {a.qty > 1 ? ` ×${a.qty}` : ''}
+                      {a.price > 0 ? ` (₹${a.price})` : ''}
+                    </span>
+                  ))}
               </div>
             </div>
 
-            {activeIncomingPopup.bookingType === 'Rental' ? (
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-bold text-emerald-800 text-center">
-                  Enter your Rental Fare Offer (₹) — Customer must Approve
-                </div>
-                <input
-                  type="number"
-                  min="100"
-                  value={popupRentalFareDraft || String(activeIncomingPopup.fare || '')}
-                  onChange={(e) => setPopupRentalFareDraft(e.target.value)}
-                  placeholder="Enter Fare Amount (₹)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center font-extrabold text-base outline-none focus:border-green-600"
-                />
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSendRentalOffer(
-                        activeIncomingPopup,
-                        Number(popupRentalFareDraft || activeIncomingPopup.fare || 0)
-                      )
-                    }
-                    className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                  >
-                    <Check className="w-5 h-5" />
-                    Send Offer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                    className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                    Reject
-                  </button>
-                </div>
+            <div className="space-y-2.5">
+              <div className="text-[11px] font-bold text-emerald-800 text-center">
+                Enter your Price Quote (₹) — Customer must Accept before Booking Confirms
               </div>
-            ) : (
+              <input
+                type="number"
+                min="100"
+                value={popupRentalFareDraft || String(activeIncomingPopup.fare || '')}
+                onChange={(e) => setPopupRentalFareDraft(e.target.value)}
+                placeholder="Enter Your Price Quote (₹)"
+                className="w-full px-3.5 py-2.5 rounded-xl border-2 border-emerald-400 text-center font-extrabold text-lg outline-none focus:border-green-600"
+              />
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleAcceptInquiry(activeIncomingPopup)}
+                  onClick={() =>
+                    handleSendRentalOffer(
+                      activeIncomingPopup,
+                      Number(popupRentalFareDraft || activeIncomingPopup.fare || 0)
+                    )
+                  }
                   className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
                 >
                   <Check className="w-5 h-5" />
-                  Accept Ride
+                  Send Price Quote
                 </button>
                 <button
                   type="button"
@@ -1954,7 +1961,7 @@ export function App() {
                   Reject
                 </button>
               </div>
-            )}
+            </div>
 
             <div className="flex items-center justify-between text-xs font-bold pt-1">
               <button

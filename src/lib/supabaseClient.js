@@ -1,5 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 import { checkAreaAllowed, mergeAdminConfig } from '../admin/adminConfig.js'
+import {
+  computeCommissionBreakdown,
+  extractBookingAddonsList,
+} from './bookingSettlement.js'
 
 const SUPABASE_URL = 'https://bqnuiqqyprvrrwedrnts.supabase.co'
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV'
@@ -805,6 +809,27 @@ export async function syncCustomerBooking(customerUser, booking) {
   } catch (err) {
     return { ok: false, error: err?.message || 'Network error' }
   }
+  // Persist full Add-ons & Customer Requirements in telemetry so ZERO details are lost for Driver
+  try {
+    const addonsDetail = {
+      oxygen: Boolean(booking.oxygen ?? booking.addons?.oxygen),
+      ac: Boolean(booking.ac ?? booking.addons?.ac),
+      freezerBox: Boolean(booking.freezerBox ?? booking.addons?.freezerBox),
+      shiftingBoys: Number(booking.shiftingBoys ?? booking.addons?.shiftingBoys ?? 0),
+      patientShifting: Boolean(booking.patientShifting ?? booking.addons?.patientShifting),
+      bedShifting: Boolean(booking.bedShifting ?? booking.addons?.bedShifting),
+      customerNotes: String(booking.customerNotes ?? booking.addons?.customerNotes ?? '').trim(),
+    }
+    await upsertBookingTelemetry(booking.id, {
+      addonsDetail,
+      addonsBreakdown: extractBookingAddonsList({ ...booking, addonsDetail }),
+      customerNotes: addonsDetail.customerNotes,
+      linkedBedId: booking.linkedBedId || null,
+      isHospitalBooking: Boolean(booking.linkedBedId || booking.kind === 'Hospital Ambulance'),
+    })
+  } catch {
+    // non-blocking
+  }
   return { ok: true, record }
 }
 
@@ -960,6 +985,24 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
   const stage = String(r.stage || '').trim()
   const isOngoing = st === 'Ongoing' || st === 'On Trip' || stage === 'in_trip' || stage === 'ongoing'
   const isArrived = st === 'Arrived' || st === 'Reached Pickup' || stage === 'arrived' || stage === 'otp_verified'
+  const telAddons = telemetry?.addonsDetail || {}
+  const merged = {
+    oxygen: Boolean(telAddons.oxygen),
+    ac: Boolean(telAddons.ac),
+    patientShifting: Boolean(telAddons.patientShifting),
+    bedShifting: Boolean(telAddons.bedShifting),
+    freezerBox: Boolean(r.freezer_box || telAddons.freezerBox),
+    shiftingBoys: Number(r.shifting_boys || telAddons.shiftingBoys || 0),
+    patientAge: r.patient_age || null,
+    disease: r.disease || null,
+    rentalHours: r.rental_hours ?? null,
+    rentalStartTime: r.rental_start_time ?? null,
+    customerNotes: String(telemetry?.customerNotes || telAddons.customerNotes || '').trim(),
+  }
+  const addonsList =
+    Array.isArray(telemetry?.addonsBreakdown) && telemetry.addonsBreakdown.length > 0
+      ? telemetry.addonsBreakdown
+      : extractBookingAddonsList(merged)
   return {
     id: r.id,
     bookingId: r.id,
@@ -968,14 +1011,22 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
     category: r.category || 'BLS',
     serviceType: r.vehicle_name || r.category || 'Ambulance',
     patientName: r.customer_name || r.patient_name || 'Customer',
-    patientAge: r.patient_age || null,
-    disease: r.disease || null,
-    shiftingBoys: Number(r.shifting_boys || 0),
-    freezerBox: !!r.freezer_box,
+    patientAge: merged.patientAge,
+    disease: merged.disease,
+    oxygen: merged.oxygen,
+    ac: merged.ac,
+    patientShifting: merged.patientShifting,
+    bedShifting: merged.bedShifting,
+    shiftingBoys: merged.shiftingBoys,
+    freezerBox: merged.freezerBox,
     deadBodySupport: !!r.dead_body_support,
-    rentalHours: r.rental_hours ?? null,
-    rentalStartTime: r.rental_start_time ?? null,
+    customerNotes: merged.customerNotes,
+    addonsDetail: merged,
+    addonsList,
+    rentalHours: merged.rentalHours,
+    rentalStartTime: merged.rentalStartTime,
     paymentMode: r.payment_mode || r.payment_scheme || 'Cash / UPI',
+    isHospitalBooking: Boolean(telemetry?.isHospitalBooking || r.kind === 'Hospital Ambulance'),
     rating: 4.9,
     pickup: r.pickup || 'Pickup Location',
     drop: r.drop_location || 'Drop Location',
@@ -1075,6 +1126,7 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
   if (driverFilter?.excludeIds) {
     driverFilter.excludeIds.forEach((id) => closedIds.add(String(id)))
   }
+  const telMap = await fetchBookingTelemetryMap()
   return mergedAll
     .filter((r) => r?.id && !closedIds.has(String(r.id)))
     .filter(isPendingAmbulanceOrderRow)
@@ -1086,7 +1138,7 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
       const tb = new Date(b.updated_at || b.created_at || 0).getTime()
       return tb - ta
     })
-    .map((r) => mapBookingRowToDriverTrip(r))
+    .map((r) => mapBookingRowToDriverTrip(r, telMap?.[r.id] || null))
 }
 
 export async function updateBookingDispatchState(bookingId, patch) {
@@ -1556,8 +1608,9 @@ export async function submitRentalFareOffer(bookingId, driverInfo, offeredFare) 
   }
   await upsertBookingTelemetry(bookingId, {
     rentalFareOffer: offer,
+    priceQuote: offer,
     rentalOfferStatus: 'pending_customer_approval',
-    bookingTimelineStatus: 'Driver Fare Offer Sent — Waiting Customer Approval',
+    bookingTimelineStatus: 'Driver Price Quote Sent — Waiting Customer Approval',
   })
   await updateBookingDispatchState(bookingId, {
     status: 'Fare Offered',
@@ -1566,7 +1619,7 @@ export async function submitRentalFareOffer(bookingId, driverInfo, offeredFare) 
 }
 
 /**
- * Customer responds to Driver's Rental Fare Offer:
+ * Customer responds to Driver's Price Quote / Rental Fare Offer:
  * - Accept: confirms booking with agreed fare & atomically locks the driver.
  * - Reject: rejects offer & notifies driver without confirming booking.
  */
@@ -1577,8 +1630,9 @@ export async function respondToRentalFareOffer(bookingId, decision, offer) {
   if (decision === 'reject') {
     await upsertBookingTelemetry(bookingId, {
       rentalFareOffer: { ...offer, status: 'rejected', respondedAt: Date.now() },
+      priceQuote: { ...offer, status: 'rejected', respondedAt: Date.now() },
       rentalOfferStatus: 'rejected',
-      bookingTimelineStatus: 'Customer Rejected Fare Offer',
+      bookingTimelineStatus: 'Customer Rejected Price Quote',
     })
     await updateBookingDispatchState(bookingId, {
       status: 'Pending Fare Offer',
@@ -1610,8 +1664,92 @@ export async function respondToRentalFareOffer(bookingId, decision, offer) {
   })
   await upsertBookingTelemetry(bookingId, {
     rentalFareOffer: { ...offer, status: 'accepted', respondedAt: Date.now() },
+    priceQuote: { ...offer, status: 'accepted', respondedAt: Date.now() },
     rentalOfferStatus: 'accepted',
-    bookingTimelineStatus: 'Rental Offer Accepted • Driver Confirmed',
+    bookingTimelineStatus: 'Price Accepted • Driver Confirmed',
   })
   return { ok: true, decision: 'accepted', fare: Number(offer.offeredFare), offer }
+}
+
+/**
+ * Idempotent Single-Deduction Commission Settlement on Trip Completion.
+ * Deterministic transaction IDs (`TXN-DRV-<id>`, `TXN-HOSP-<id>`, `TXN-CUST-<id>`) prevent ANY double deduction.
+ */
+export async function settleBookingCommissionOnce(booking, { driverId = 'DRV2026', customerId = '', adminConfig = null } = {}) {
+  const bookingId = booking?.id
+  if (!bookingId) return { ok: false, alreadySettled: false }
+
+  const tel = await fetchBookingTelemetry(bookingId)
+  if (tel?.commissionSettled && tel?.commissionBreakdown) {
+    return { ok: true, alreadySettled: true, breakdown: tel.commissionBreakdown }
+  }
+
+  let liveCfg = adminConfig
+  if (!liveCfg) {
+    try {
+      const cfgRes = await withTimeout(
+        supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+        3000,
+        null
+      )
+      if (cfgRes?.data?.value) {
+        liveCfg = mergeAdminConfig(
+          typeof cfgRes.data.value === 'string' ? JSON.parse(cfgRes.data.value) : cfgRes.data.value
+        )
+      }
+    } catch {
+      // use defaults
+    }
+  }
+
+  const isHospitalBooking = Boolean(
+    booking.isHospitalBooking ||
+      tel?.isHospitalBooking ||
+      tel?.linkedBedId ||
+      booking.kind === 'Hospital Ambulance'
+  )
+  const breakdown = computeCommissionBreakdown({
+    bookingId,
+    totalFare: booking.fare,
+    category: booking.category,
+    vehicleName: booking.serviceType || booking.vehicleName,
+    vehicleNumber: booking.vehicleNumber,
+    isHospitalBooking,
+    adminConfig: liveCfg,
+  })
+
+  await upsertBookingTelemetry(bookingId, {
+    commissionSettled: true,
+    commissionBreakdown: breakdown,
+  })
+
+  // Write deterministic single-entry wallet transactions (upsert prevents duplicate rows!)
+  const nowStr = new Date().toLocaleDateString('en-IN')
+  await syncWalletTransaction('driver', driverId, {
+    id: `TXN-DRV-${bookingId}`,
+    date: nowStr,
+    title: `Trip ${bookingId} • Earned ₹${breakdown.driverEarning} (Comm -₹${breakdown.driverCommissionAmt})`,
+    type: 'credit',
+    amount: breakdown.driverEarning,
+  })
+  if (customerId) {
+    await syncWalletTransaction('customer', customerId, {
+      id: `TXN-CUST-${bookingId}`,
+      date: nowStr,
+      title: `Trip ${bookingId} Paid (Total ₹${breakdown.totalAmount})`,
+      type: 'debit',
+      amount: breakdown.totalAmount,
+    })
+  }
+  if (isHospitalBooking && breakdown.hospitalEarning > 0) {
+    await syncWalletTransaction('hospital', tel?.linkedHospitalId || 'HOSP-DESK', {
+      id: `TXN-HOSP-${bookingId}`,
+      date: nowStr,
+      title: `Hospital Comm ${bookingId} (+₹${breakdown.hospitalEarning})`,
+      type: 'credit',
+      amount: breakdown.hospitalEarning,
+    })
+  }
+
+  return { ok: true, alreadySettled: false, breakdown }
 }

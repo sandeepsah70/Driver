@@ -336,35 +336,57 @@ export function CustomerWalletScreen({ state, onAddMoney }) {
         <h3 className="font-display font-bold text-base text-slate-900">Transactions</h3>
         <div className="divide-y divide-slate-100">
           {state.transactions.map((txn) => (
-            <div key={txn.id} className="py-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                    txn.type === 'credit'
-                      ? 'bg-green-50 text-green-600'
-                      : 'bg-red-50 text-red-600'
-                  }`}
-                >
-                  {txn.type === 'credit' ? (
-                    <ArrowDownLeft className="w-4 h-4" />
-                  ) : (
-                    <ArrowUpRight className="w-4 h-4" />
-                  )}
-                </div>
-                <div>
-                  <div className="text-sm font-semibold text-slate-900">{txn.title}</div>
-                  <div className="text-[11px] text-slate-400">
-                    {txn.date} • {txn.id}
+            <div key={txn.id} className="py-3 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                      txn.type === 'credit'
+                        ? 'bg-green-50 text-green-600'
+                        : 'bg-red-50 text-red-600'
+                    }`}
+                  >
+                    {txn.type === 'credit' ? (
+                      <ArrowDownLeft className="w-4 h-4" />
+                    ) : (
+                      <ArrowUpRight className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">{txn.title}</div>
+                    <div className="text-[11px] text-slate-400">
+                      {txn.date} • {txn.id}
+                    </div>
                   </div>
                 </div>
+                <span
+                  className={`font-bold text-sm ${
+                    txn.type === 'credit' ? 'text-green-600' : 'text-red-600'
+                  }`}
+                >
+                  {txn.type === 'credit' ? '+' : '-'}₹{txn.amount}
+                </span>
               </div>
-              <span
-                className={`font-bold text-sm ${
-                  txn.type === 'credit' ? 'text-green-600' : 'text-red-600'
-                }`}
-              >
-                {txn.type === 'credit' ? '+' : '-'}₹{txn.amount}
-              </span>
+              {txn.breakdown && (
+                <div className="ml-12 p-2.5 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                  <div>
+                    <span className="text-slate-400 block">Total Amount</span>
+                    <span className="font-bold text-slate-900">₹{txn.breakdown.totalAmount}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Commission Deducted</span>
+                    <span className="font-bold text-rose-600">-₹{txn.breakdown.commissionDeducted}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Driver Earning</span>
+                    <span className="font-bold text-emerald-700">₹{txn.breakdown.driverEarning}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block">Hospital Share</span>
+                    <span className="font-bold text-blue-700">₹{txn.breakdown.hospitalEarning || 0}</span>
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+﻿import React, { useEffect, useState } from 'react'
 import {
   Ambulance,
   BedDouble,
@@ -18,6 +18,7 @@ import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
 import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
+import { playAlertTone } from '../lib/bookingSettlement'
 import {
   CustomerAccountScreen,
   CustomerBookingsScreen,
@@ -90,8 +91,10 @@ export default function CustomerApp() {
   const [adminConfig, setAdminConfig] = useState(DEFAULT_ADMIN_CONFIG)
   const [showBookRouteMap, setShowBookRouteMap] = useState(false)
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
+  const [cancelledPopup, setCancelledPopup] = useState(null) // { id, driverName }
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
+  const notifiedCancelIdsRef = React.useRef(new Set())
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -228,6 +231,15 @@ export default function CustomerApp() {
             status: 'Cancelled',
             stage: 'cancelled',
           }
+          if (!notifiedCancelIdsRef.current.has(activeId)) {
+            notifiedCancelIdsRef.current.add(activeId)
+            playAlertTone('order_cancelled')
+            triggerBrowserNotification('Your Order Cancelled', `Booking ${activeId} was cancelled.`)
+            setCancelledPopup({
+              id: activeId,
+              driverName: tel?.driverName || row?.driver_name || 'Driver',
+            })
+          }
           return {
             ...prev,
             activeBooking: null,
@@ -235,6 +247,7 @@ export default function CustomerApp() {
           }
         }
         if (mappedStage === 'completed') {
+          const bd = tel?.commissionBreakdown || null
           const finished = {
             ...prev.activeBooking,
             driverName: tel?.driverName || row?.driver_name || prev.activeBooking.driverName,
@@ -246,6 +259,15 @@ export default function CustomerApp() {
             paymentMode: 'Paid via UPI',
             status: 'Completed',
             ratingGiven: null,
+            commissionBreakdown: bd,
+          }
+          const custTxn = {
+            id: `TXN-CUST-${activeId}`,
+            date: new Date().toLocaleDateString('en-IN'),
+            title: `Ambulance Booking (${activeId})`,
+            type: 'debit',
+            amount: Number(finished.fare || 0),
+            breakdown: bd,
           }
           if (notifiedBookingStageRef.current !== `${activeId}:completed`) {
             notifiedBookingStageRef.current = `${activeId}:completed`
@@ -257,6 +279,7 @@ export default function CustomerApp() {
             activeBooking: null,
             lastCompletedBooking: finished,
             bookings: [finished, ...prev.bookings.filter((b) => b.id !== finished.id)],
+            transactions: [custTxn, ...prev.transactions.filter((tItem) => tItem.id !== custTxn.id)],
           }
         }
         const isAssignedNow = Boolean(
@@ -294,9 +317,10 @@ export default function CustomerApp() {
           notifiedRentalOfferRef.current !== tel.rentalFareOffer.offerId
         ) {
           notifiedRentalOfferRef.current = tel.rentalFareOffer.offerId
-          const offerMsg = `${tel.rentalFareOffer.driverName} offered ₹${tel.rentalFareOffer.offeredFare} for your Rental booking!`
+          playAlertTone('quote_received')
+          const offerMsg = `${tel.rentalFareOffer.driverName} quoted â‚¹${tel.rentalFareOffer.offeredFare} for your booking!`
           showToast(offerMsg, 'info')
-          triggerBrowserNotification('Rental Fare Offer Received!', offerMsg)
+          triggerBrowserNotification('Driver Price Quote Received!', offerMsg)
         }
 
         return {
@@ -444,7 +468,7 @@ export default function CustomerApp() {
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      showToast('GPS unavailable — type your city, area or pincode', 'info')
+      showToast('GPS unavailable â€” type your city, area or pincode', 'info')
       return
     }
     showToast('Detecting your area & pincode...', 'info')
@@ -462,7 +486,7 @@ export default function CustomerApp() {
         showToast(`Location detected: ${readableName}`, 'success')
       },
       () => {
-        showToast('Location permission denied — type city or pincode manually', 'info')
+        showToast('Location permission denied â€” type city or pincode manually', 'info')
       },
       { enableHighAccuracy: true, timeout: 7000 }
     )
@@ -474,7 +498,7 @@ export default function CustomerApp() {
         <CustomerSplashScreen
           onGetStarted={() => setState((p) => ({ ...p, screen: 'auth' }))}
         />
-        <CustomerToast toast={toast} />
+      <CustomerToast toast={toast} />
       </>
     )
   }
@@ -495,7 +519,7 @@ export default function CustomerApp() {
           }
           showToast={showToast}
         />
-        <CustomerToast toast={toast} />
+      <CustomerToast toast={toast} />
       </>
     )
   }
@@ -535,15 +559,21 @@ export default function CustomerApp() {
       durationMin: cat === 'Rental' ? state.rentalHours * 60 : syncedEtaMin + 6,
       rentalHours: cat === 'Rental' ? state.rentalHours : null,
       rentalStartTime: cat === 'Rental' ? state.rentalStartTime : null,
+      oxygen: Boolean(state.addons.oxygen),
+      ac: Boolean(state.addons.ac),
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
+      patientShifting: Boolean(state.addons.patientShifting),
+      bedShifting: Boolean(state.addons.bedShifting),
       patientAge: cat === 'ICU' ? state.addons.patientAge : null,
       freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
+      customerNotes: String(state.addons.customerNotes || '').trim(),
+      addons: { ...state.addons },
       deadBodySupport: false,
       customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,
       fare: totalFare,
       otp,
-      status: cat === 'Rental' ? 'Pending Fare Offer' : 'Pending',
+      status: 'Pending Fare Offer',
       stage: 'searching',
       driverId: 'PENDING',
       driverAssigned: false,
@@ -608,7 +638,7 @@ export default function CustomerApp() {
           kind: 'Ambulance Order',
           bedType: `${cat} Emergency Arrival (${vehicle.shortName || vehicle.name})`,
           patientName: state.user.name,
-          disease: `${cat} • Drop: ${state.dropAddress}`,
+          disease: `${cat} â€¢ Drop: ${state.dropAddress}`,
           paymentScheme: 'Cash / UPI',
         },
         selectedHospital: matchedHospital,
@@ -643,9 +673,9 @@ export default function CustomerApp() {
       id: bedId,
       kind: hospital.kind || 'Hospital Bed',
       dateLabel: 'Today, Just now',
-      vehicleName: `${bedType} • ${patientName}`,
+      vehicleName: `${bedType} â€¢ ${patientName}`,
       pickup: hospital.name,
-      drop: `Disease: ${disease} • ${paymentScheme}`,
+      drop: `Disease: ${disease} â€¢ ${paymentScheme}`,
       patientName,
       disease,
       docMode,
@@ -790,7 +820,7 @@ export default function CustomerApp() {
               Hospital Panel
             </a>
             <a href="./admin/" className="text-green-700 hover:text-green-800">
-              Admin →
+              Admin â†’
             </a>
           </div>
         </div>
@@ -957,7 +987,7 @@ export default function CustomerApp() {
                         }
                       : null,
                   }))
-                  showToast(`Offer Accepted (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
+                  showToast(`Offer Accepted (â‚¹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
                 } else {
                   setState((p) => ({
                     ...p,
@@ -983,7 +1013,7 @@ export default function CustomerApp() {
                     ),
                   }
                 })
-                showToast(`Thank you for rating ${stars} ★!`, 'success')
+                showToast(`Thank you for rating ${stars} â˜…!`, 'success')
               }}
               onCancelBooking={(booking) => {
                 const cancelled = {
@@ -1028,7 +1058,7 @@ export default function CustomerApp() {
               onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}
               onShowPassToast={() =>
-                showToast('Sai Seva Care Pass activated — 15% Priority Discount!', 'success')
+                showToast('Sai Seva Care Pass activated â€” 15% Priority Discount!', 'success')
               }
             />
           )}
@@ -1050,7 +1080,7 @@ export default function CustomerApp() {
                   transactions: [txn, ...p.transactions],
                 }))
                 syncWalletTransaction('customer', getCustomerId(state.user), txn)
-                showToast(`₹${amt} added to wallet!`, 'success')
+                showToast(`â‚¹${amt} added to wallet!`, 'success')
               }}
             />
           )}
@@ -1152,7 +1182,7 @@ export default function CustomerApp() {
                 Driver Portal
               </a>
               <a href="./admin/" className="text-green-700">
-                Admin Panel →
+                Admin Panel â†’
               </a>
             </div>
           </div>
@@ -1178,7 +1208,7 @@ export default function CustomerApp() {
               </div>
               {String(activeCall.number || '').includes('XX') && (
                 <div className="text-[10px] text-slate-300 mt-1">
-                  Personal phone numbers hidden • Connecting via Helpline Bridge
+                  Personal phone numbers hidden â€¢ Connecting via Helpline Bridge
                 </div>
               )}
             </div>
@@ -1201,6 +1231,127 @@ export default function CustomerApp() {
                 End
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Screen Driver Price Quote Approval Modal Popup */}
+      {state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval' && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-400 space-y-4">
+            <div className="text-center space-y-1">
+              <span className="inline-flex px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold uppercase tracking-wider">
+                Driver Price Quote Received
+              </span>
+              <h3 className="font-display text-xl font-extrabold text-slate-900">
+                Approve Driver Price
+              </h3>
+              <p className="text-xs text-slate-500">
+                {state.activeBooking.rentalFareOffer.driverName} â€¢{' '}
+                {state.activeBooking.rentalFareOffer.vehicleModel} (
+                {state.activeBooking.rentalFareOffer.vehicleNumber})
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-1">
+              <div className="text-xs font-bold text-emerald-800">
+                Total Distance: {state.activeBooking.distanceKm} km
+              </div>
+              <div className="font-display text-4xl font-extrabold text-green-700">
+                â‚¹{Number(state.activeBooking.rentalFareOffer.offeredFare || 0).toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] text-slate-600">
+                {state.activeBooking.pickup} â†’ {state.activeBooking.drop}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const offer = state.activeBooking.rentalFareOffer
+                  const res = await respondToRentalFareOffer(state.activeBooking.id, 'accept', offer)
+                  if (!res.ok) {
+                    showToast(res.error || 'Could not accept quote', 'error')
+                    return
+                  }
+                  playAlertTone('offer_accepted')
+                  setState((p) => ({
+                    ...p,
+                    activeBooking: p.activeBooking
+                      ? {
+                          ...p.activeBooking,
+                          fare: res.fare,
+                          status: 'Accepted',
+                          stage: 'on_way',
+                          driverAssigned: true,
+                          driverId: offer.driverId,
+                          driverName: offer.driverName,
+                          driverPhone: maskToVirtualPhone(offer.driverMobile),
+                          vehicleModel: offer.vehicleModel,
+                          vehicleNumber: offer.vehicleNumber,
+                          rentalFareOffer: { ...offer, status: 'accepted' },
+                        }
+                      : null,
+                  }))
+                  showToast(`Price Accepted (â‚¹${res.fare})! Driver confirmed.`, 'success')
+                }}
+                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer"
+              >
+                Accept Price
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const offer = state.activeBooking.rentalFareOffer
+                  await respondToRentalFareOffer(state.activeBooking.id, 'reject', offer)
+                  setState((p) => ({
+                    ...p,
+                    activeBooking: p.activeBooking
+                      ? {
+                          ...p.activeBooking,
+                          status: 'Pending Fare Offer',
+                          rentalFareOffer: { ...offer, status: 'rejected' },
+                        }
+                      : null,
+                  }))
+                  showToast('Price rejected. Waiting for revised quote.', 'info')
+                }}
+                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer"
+              >
+                Reject Price
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Driver Cancelled Order Popup Modal */}
+      {cancelledPopup && (
+        <div className="fixed inset-0 z-[60] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl border-2 border-red-500 space-y-4">
+            <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center">
+              <ShieldAlert className="w-9 h-9" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-2xl font-extrabold text-red-600">
+                Your Order Cancelled
+              </h3>
+              <p className="text-xs font-semibold text-slate-600">
+                Booking ID: <strong>{cancelledPopup.id}</strong> was cancelled by{' '}
+                {cancelledPopup.driverName}. Please book another ambulance if needed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCancelledPopup(null)
+                navigate('home')
+              }}
+              className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-black text-white font-extrabold text-sm cursor-pointer"
+            >
+              OK, Back to Home
+            </button>
           </div>
         </div>
       )}

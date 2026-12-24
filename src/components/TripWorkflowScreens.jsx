@@ -223,7 +223,28 @@ export function InquiryDetailsScreen({
           </div>
         </div>
 
-        {/* Masked Virtual Number Box */}
+      {/* All Selected Services & Add-ons (Zero details omitted) */}
+      {Array.isArray(inquiry.addonsList) && inquiry.addonsList.length > 0 && (
+        <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3 space-y-1.5">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
+            Selected Services &amp; Requirements ({inquiry.addonsList.length})
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {inquiry.addonsList.map((a) => (
+              <span
+                key={a.key}
+                className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-xs font-bold text-slate-800"
+              >
+                {a.label}
+                {a.qty > 1 ? ` ×${a.qty}` : ''}
+                {a.price > 0 ? ` (₹${a.price})` : ''}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Masked Virtual Number Box */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 flex items-center justify-between">
           <div>
             <div className="text-[11px] font-semibold text-slate-400">Customer Virtual Number</div>
@@ -495,56 +516,6 @@ export function ActiveNavigationScreen({
         </div>
       )}
 
-      {/* Step 2: Secure Customer OTP Verification (No OTP shown/leaked to Driver!) */}
-      {!trip.otpVerified && !trip.tripStarted && (
-        <form
-          onSubmit={handleOtpSubmit}
-          className="bg-white rounded-2xl border-2 border-emerald-500 p-4 sm:p-5 shadow-md space-y-3"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <KeyRound className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Customer Pickup OTP Verification
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Ask {trip.patientName} for their 4-digit OTP (visible only on Customer App)
-              </p>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={otpInput}
-              onChange={(e) => {
-                setOtpError('')
-                setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
-              }}
-              placeholder="Enter 4-digit Customer OTP"
-              className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
-            />
-            <button
-              type="submit"
-              disabled={verifyingOtp}
-              className="px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0"
-            >
-              {verifyingOtp ? 'Checking...' : 'Verify OTP'}
-            </button>
-          </div>
-
-          {otpError && (
-            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
-              {otpError}
-            </div>
-          )}
-        </form>
-      )}
-
       {viewMode === 'map' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
           <GoogleLiveAmbulanceMap
@@ -579,6 +550,56 @@ export function ActiveNavigationScreen({
                 : 'Navigate to Pickup (Google Maps)'}
             </button>
           </div>
+
+          {/* Step 2: Secure Customer OTP Verification — Positioned BELOW the Google Map */}
+          {!trip.otpVerified && !trip.tripStarted && (
+            <form
+              onSubmit={handleOtpSubmit}
+              className="mx-4 mt-3 bg-emerald-50/50 rounded-2xl border-2 border-emerald-500 p-4 shadow-sm space-y-3"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-sm text-slate-900">
+                    Customer Pickup OTP Verification
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Ask {trip.patientName} for their 4-digit OTP (visible only on Customer App)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={otpInput}
+                  onChange={(e) => {
+                    setOtpError('')
+                    setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }}
+                  placeholder="Enter 4-digit OTP"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
+                />
+                <button
+                  type="submit"
+                  disabled={verifyingOtp}
+                  className="px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0"
+                >
+                  {verifyingOtp ? 'Checking...' : 'Verify OTP'}
+                </button>
+              </div>
+
+              {otpError && (
+                <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {otpError}
+                </div>
+              )}
+            </form>
+          )}
 
           {/* Step 3: Start Trip Slider — Positioned BELOW the Google Map */}
           {trip.otpVerified && !trip.tripStarted && (
