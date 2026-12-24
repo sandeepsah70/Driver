@@ -9,7 +9,14 @@ import {
 } from 'lucide-react'
 import { AdminLockZoneGoogleMap } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
-import { checkAreaAllowed, formatINR, PERMISSION_KEYS } from './adminConfig'
+import {
+  checkAreaAllowed,
+  CITY_CENTER_PRESETS,
+  DEFAULT_SERVICE_RADIUS_KM,
+  formatINR,
+  PERMISSION_KEYS,
+  resolvePlaceLatLng,
+} from './adminConfig'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 
 function GoogleMapCirclePreview({ areaLabel, pincode, radiusKm, onRadiusChange }) {
@@ -1131,8 +1138,9 @@ export function AdminTripsAndUsersSection({
   const [newAdminPass, setNewAdminPass] = useState('')
   const [newSubAdmin, setNewSubAdmin] = useState({ name: '', email: '', mobile: '', role: 'Driver Verification Officer' })
   const [newLocName, setNewLocName] = useState('')
-  const [newLocPincode, setNewLocPincode] = useState('452001')
-  const [newLocRadius, setNewLocRadius] = useState(35)
+  const [newLocPincode, setNewLocPincode] = useState('751001')
+  const [newLocRadius, setNewLocRadius] = useState(DEFAULT_SERVICE_RADIUS_KM)
+  const [newLocCoords, setNewLocCoords] = useState({ lat: 20.2961, lng: 85.8245 })
   const [selectedMapLocation, setSelectedMapLocation] = useState(() => config.serviceLocations?.[0] || { name: 'Indore, Madhya Pradesh', pincode: '452001', radiusKm: 35 })
   const [newZone, setNewZone] = useState({ name: '', location: 'Indore, Madhya Pradesh', pincode: '452001', keywords: '', radiusKm: 35 })
   const [locFilter, setLocFilter] = useState('both') // 'both' | 'drivers' | 'customers' | 'online_drivers'
@@ -2951,16 +2959,55 @@ export function AdminTripsAndUsersSection({
     const locs = (config.serviceLocations || []).filter(
       (l) => !String(l.name || '').toLowerCase().includes('all regions')
     )
+    const activeCity = locs.find((l) => l.status === 'Active') || locs[0] || null
+    const applyCityCenterPreset = (preset) => {
+      const rKm = Number(newLocRadius || DEFAULT_SERVICE_RADIUS_KM)
+      const locObj = {
+        id: `LOC-${preset.name.split(',')[0].toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6)}`,
+        name: preset.name,
+        pincode: preset.pincode,
+        lat: preset.lat,
+        lng: preset.lng,
+        radiusKm: rKm,
+        timezone: 'Asia/Kolkata',
+        status: 'Active',
+      }
+      const zoneObj = {
+        id: `ZN-${preset.name.split(',')[0].toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6)}`,
+        name: `${preset.name} (${rKm} KM Zone)`,
+        location: preset.name,
+        pincode: preset.pincode,
+        lat: preset.lat,
+        lng: preset.lng,
+        keywords: `${preset.name.split(',')[0].toLowerCase()}, ${preset.pincode}`,
+        radiusKm: rKm,
+        unit: 'Km',
+        status: 'Active',
+      }
+      setNewLocName(preset.name)
+      setNewLocPincode(preset.pincode)
+      setNewLocCoords({ lat: preset.lat, lng: preset.lng })
+      setNewLocRadius(rKm)
+      onSaveConfig(
+        {
+          ...config,
+          strictAreaOrderFilter: true,
+          serviceLocations: [locObj],
+          geofencingZones: [zoneObj],
+        },
+        `${preset.name} set as active center (${rKm} KM radius)! Outside bookings show "ORDER NOT SERVICE AVAILABLE".`
+      )
+    }
     return (
       <div className="space-y-4">
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display font-bold text-base text-slate-800">
-                6. Fair &amp; Location Lock (Live Google Map Zone Control)
+                6. Fair &amp; Location Lock — 20 KM Service Area Restriction
               </h2>
               <p className="text-xs text-slate-500">
-                Google Map par click karein ya location add karein — Customer sirf locked locations ke andar hi booking kar payega
+                City select karein (e.g. Bhubaneswar) → Center lat/lng se <strong>{Number(newLocRadius || 20)} KM</strong> radius ke bahar Pickup ya Drop hone par <strong>&ldquo;ORDER NOT SERVICE AVAILABLE&rdquo;</strong> dikhega (Frontend + Backend dono me).
               </p>
             </div>
             <label
@@ -2977,24 +3024,67 @@ export function AdminTripsAndUsersSection({
                   onSaveConfig(
                     { ...config, strictAreaOrderFilter: e.target.checked },
                     e.target.checked
-                      ? 'Location Lock ON: Bahar ki booking par Service Not Available dikhega'
+                      ? '20 KM Location Lock ON: Outside = "ORDER NOT SERVICE AVAILABLE"'
                       : 'Location Lock OFF: All India booking enabled'
                   )
                 }
               />
               <span>
                 {strictOn
-                  ? 'LOCK ON: Outside Added Locations = Service Not Available'
+                  ? 'LOCK ON: Outside Radius = ORDER NOT SERVICE AVAILABLE'
                   : 'LOCK OFF: Click to Restrict Customer Bookings'}
               </span>
             </label>
           </div>
 
+          {activeCity && (
+            <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-blue-950">
+                Active Center City: <span className="text-blue-700">{activeCity.name}</span>{' '}
+                {Number.isFinite(Number(activeCity.lat)) && (
+                  <span className="font-mono text-[11px] text-slate-600">
+                    ({Number(activeCity.lat).toFixed(4)}, {Number(activeCity.lng).toFixed(4)})
+                  </span>
+                )}
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-600 text-white font-extrabold text-[11px]">
+                Radius: {activeCity.radiusKm || 20} KM • Strict Both Pickup &amp; Drop
+              </span>
+            </div>
+          )}
+
+          {/* Quick Select City Center Presets (1-Click 20 KM Lock) */}
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold text-slate-500">
+              Quick Select Active City (Sets Center Lat/Lng + 20 KM Radius Immediately):
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {CITY_CENTER_PRESETS.slice(0, 10).map((preset) => {
+                const isSelected = activeCity?.name === preset.name
+                return (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() => applyCityCenterPreset(preset)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                      isSelected
+                        ? 'bg-[#0B4DD8] text-white border-[#0B4DD8]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50 hover:border-blue-300'
+                    }`}
+                  >
+                    {preset.name.split(',')[0]} (20 km)
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           {/* Interactive Google Map Showing Locked Service Zones & Click-to-Pick Location */}
           <AdminLockZoneGoogleMap
             locations={locs}
-            defaultRadiusKm={Number(newLocRadius || 35)}
+            defaultRadiusKm={Number(newLocRadius || DEFAULT_SERVICE_RADIUS_KM)}
             onPickLocation={async ({ lat, lng }) => {
+              setNewLocCoords({ lat, lng })
               const label = await reverseGeocodeIndia(lat, lng)
               const pinMatch = String(label || '').match(/\b\d{6}\b/)
               setNewLocName(
@@ -3011,13 +3101,13 @@ export function AdminTripsAndUsersSection({
             <input
               value={newLocName}
               onChange={(e) => setNewLocName(e.target.value)}
-              placeholder="Location Name (e.g. Bhubaneswar, Patia)"
+              placeholder="City / Location Name (e.g. Bhubaneswar)"
               className="px-3 py-2.5 rounded-lg border border-slate-300 sm:col-span-2 font-semibold"
             />
             <input
               value={newLocPincode}
               onChange={(e) => setNewLocPincode(e.target.value)}
-              placeholder="Pincode (e.g. 751019)"
+              placeholder="Pincode (e.g. 751001)"
               className="px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
             />
             <input
@@ -3027,7 +3117,7 @@ export function AdminTripsAndUsersSection({
               value={newLocRadius}
               onChange={(e) => setNewLocRadius(e.target.value)}
               placeholder="Radius (KM)"
-              title="Lock Radius in KM"
+              title="Lock Radius in KM (default 20 km)"
               className="px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
             />
             <button
@@ -3036,21 +3126,27 @@ export function AdminTripsAndUsersSection({
                 if (!newLocName.trim() && !newLocPincode.trim()) return
                 const areaName = newLocName.trim() || `PIN ${newLocPincode.trim()}`
                 const pin = newLocPincode.trim()
+                const resolved = resolvePlaceLatLng(areaName) || newLocCoords
+                const rKm = Math.max(1, Number(newLocRadius || DEFAULT_SERVICE_RADIUS_KM))
                 const newLoc = {
                   id: `LOC-${Date.now().toString().slice(-4)}`,
                   name: areaName,
                   pincode: pin,
-                  radiusKm: Number(newLocRadius || 35),
+                  lat: Number(resolved?.lat || 20.2961),
+                  lng: Number(resolved?.lng || 85.8245),
+                  radiusKm: rKm,
                   timezone: 'Asia/Kolkata',
                   status: 'Active',
                 }
                 const syncedZone = {
                   id: `ZN-${Date.now().toString().slice(-4)}`,
-                  name: `${areaName}${pin ? ` (${pin})` : ''}`,
+                  name: `${areaName} (${rKm} KM)`,
                   location: areaName,
                   pincode: pin,
+                  lat: newLoc.lat,
+                  lng: newLoc.lng,
                   keywords: [areaName.toLowerCase(), pin].filter(Boolean).join(', '),
-                  radiusKm: Number(newLocRadius || 35),
+                  radiusKm: rKm,
                   unit: 'Km',
                   status: 'Active',
                 }
@@ -3066,7 +3162,7 @@ export function AdminTripsAndUsersSection({
                     ],
                     geofencingZones: [syncedZone, ...(config.geofencingZones || [])],
                   },
-                  `Location "${areaName}" added & Lock ON! Outside bookings will show Service Not Available.`
+                  `"${areaName}" (${rKm} KM radius) locked! Outside bookings will show "ORDER NOT SERVICE AVAILABLE".`
                 )
                 setNewLocName('')
               }}

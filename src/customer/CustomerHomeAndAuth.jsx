@@ -640,7 +640,10 @@ export function CustomerHomeScreen({
   onUpdateLocations,
 }) {
   const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'rental'
-  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
+    pickupCoords: state.pickupCoords || null,
+    dropCoords: state.dropCoords || null,
+  })
   const activeLocNames = (adminConfig?.serviceLocations || [])
     .filter((l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions'))
     .map((l) => l.name)
@@ -862,17 +865,23 @@ export function CustomerHomeScreen({
           })}
         </div>
 
-        {/* Out-of-Area Service Not Available Warning */}
+        {/* Out-of-Area 20 KM Service Restriction Warning */}
         {!areaCheck.allowed && (
           <div className="rounded-xl bg-red-50 border-2 border-red-400 p-3 flex items-start gap-2.5 text-xs text-red-900">
             <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div>
               <div className="font-extrabold text-red-700 text-sm">
-                Service Not Available in This Location
+                ORDER NOT SERVICE AVAILABLE
               </div>
               <div className="font-semibold mt-0.5">
-                Ambulance service is currently restricted to Admin Service Locations
-                {activeLocNames.length > 0 ? `: ${activeLocNames.join(', ')}` : '.'}
+                Both Pickup &amp; Drop must be within{' '}
+                <strong>{areaCheck.radiusKm || 20} km</strong> of{' '}
+                {areaCheck.nearestCity ||
+                  (activeLocNames.length > 0 ? activeLocNames.join(', ') : 'active service city')}
+                .
+                {areaCheck.pickupDistKm != null && areaCheck.dropDistKm != null
+                  ? ` (Pickup: ${areaCheck.pickupDistKm} km, Drop: ${areaCheck.dropDistKm} km)`
+                  : ''}
               </div>
             </div>
           </div>
@@ -888,7 +897,7 @@ export function CustomerHomeScreen({
               : 'bg-rose-600 hover:bg-rose-700 text-white'
           }`}
         >
-          {areaCheck.allowed ? 'Book Now' : 'Service Not Available'}
+          {areaCheck.allowed ? 'Book Now' : 'ORDER NOT SERVICE AVAILABLE'}
         </button>
       </div>
 

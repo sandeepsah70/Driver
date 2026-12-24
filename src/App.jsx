@@ -53,12 +53,14 @@ import {
   unlockOrderAudio,
 } from './hospital/hospitalStore'
 import {
+  addClosedOrderId,
   claimBookingAtomicallyForDriver,
   confirmStartTripSliderOnServer,
   fetchBookingTelemetry,
   fetchDriverActiveBookingFromDb,
   fetchLiveBookingById,
   fetchPendingCustomerOrders,
+  getClosedOrderIdsSet,
   isBookingRowActiveForDriver,
   signOutPortalSession,
   submitRentalFareOffer,
@@ -66,11 +68,16 @@ import {
   syncDriverState,
   syncDriverTrip,
   syncWalletTransaction,
-  triggerBrowserNotification,
   updateBookingDispatchState,
   upsertBookingTelemetry,
   verifyBookingStartOtpOnServer,
 } from './lib/supabaseClient'
+import {
+  closeOrderNotification,
+  registerOrderServiceWorker,
+  requestOrderNotificationPermission,
+  showPersistentOrderNotification,
+} from './lib/pushNotifications'
 
 const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
 
@@ -133,8 +140,83 @@ export function App() {
   const [dismissedPopupIds, setDismissedPopupIds] = useState([])
   const rejectedOrderIdsRef = React.useRef(new Set())
   const seenLiveOrderIdsRef = React.useRef(new Set())
+  const notifiedOrderIdsRef = React.useRef(new Set())
   const notifiedOfferRejectsRef = React.useRef(new Set())
+  const closedTripIdsRef = React.useRef(getClosedOrderIdsSet())
+  const tripHistoryRef = React.useRef(state.tripHistory || [])
+  const completingTripRef = React.useRef(false)
   const [popupRentalFareDraft, setPopupRentalFareDraft] = useState('')
+  const [notifPerm, setNotifPerm] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  )
+  const [isOnlineNet, setIsOnlineNet] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+
+  // Keep tripHistoryRef + closedTripIdsRef always fresh (prevents stale closure bringing back completed trips!)
+  useEffect(() => {
+    tripHistoryRef.current = state.tripHistory || []
+    for (const h of state.tripHistory || []) {
+      if (h?.id && ['Completed', 'Cancelled'].includes(String(h.status || ''))) {
+        closedTripIdsRef.current.add(String(h.id))
+      }
+    }
+  }, [state.tripHistory])
+
+  // Register Service Worker for background / lock-screen / Web Push notifications
+  useEffect(() => {
+    registerOrderServiceWorker()
+    const onOffline = () => setIsOnlineNet(false)
+    const onOnline = () => {
+      setIsOnlineNet(true)
+      showToast('Back online! Checking pending orders...', 'info')
+    }
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    }
+  }, [showToast])
+
+  // Handle Notification click (?openBooking=<id>) & Service Worker Accept/Reject actions
+  useEffect(() => {
+    if (state.screen !== 'app') return
+    const params = new URLSearchParams(window.location.search)
+    const openBookingId = params.get('openBooking')
+    if (openBookingId) {
+      setDismissedPopupIds((prev) => prev.filter((id) => id !== openBookingId))
+      navigateTab('home')
+      params.delete('openBooking')
+      params.delete('notifAction')
+      const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`
+      window.history.replaceState(window.history.state, '', cleanUrl)
+    }
+
+    const onSwMessage = (event) => {
+      const msg = event?.data || {}
+      if (msg.type === 'NOTIFICATION_ACTION' && msg.bookingId) {
+        if (msg.action === 'reject') {
+          rejectedOrderIdsRef.current.add(msg.bookingId)
+          closedTripIdsRef.current.add(msg.bookingId)
+          addClosedOrderId(msg.bookingId)
+          stopOrderRingtone()
+          closeOrderNotification(msg.bookingId)
+          setState((prev) => ({
+            ...prev,
+            availableInquiries: prev.availableInquiries.filter((i) => i.id !== msg.bookingId),
+          }))
+        } else {
+          setDismissedPopupIds((prev) => prev.filter((id) => id !== msg.bookingId))
+          navigateTab('home')
+        }
+      }
+    }
+    navigator.serviceWorker?.addEventListener?.('message', onSwMessage)
+    return () => {
+      navigator.serviceWorker?.removeEventListener?.('message', onSwMessage)
+    }
+  }, [state.screen])
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -271,11 +353,29 @@ export function App() {
       return
     }
     const pullCustomerOrders = async () => {
+      // GUARD: Never poll/restore a trip while completing or cancelling it!
+      if (completingTripRef.current) return
       const driverId = state.driver?.driverId || 'DRV2026'
+
+      const excludedIds = new Set([
+        ...closedTripIdsRef.current,
+        ...rejectedOrderIdsRef.current,
+        ...(tripHistoryRef.current || []).map((h) => String(h.id)),
+      ])
 
       // 1. Reconcile Driver's Active Booking against Database (handles Customer Cancellations, Completions & Lock restoration)
       const currentActiveId = state.activeTrip?.id
       if (currentActiveId) {
+        if (excludedIds.has(String(currentActiveId))) {
+          stopOrderRingtone()
+          closeOrderNotification(currentActiveId)
+          setState((prev) =>
+            prev.activeTrip?.id === currentActiveId
+              ? { ...prev, activeTrip: null, sirenActive: false, availableInquiries: [] }
+              : prev
+          )
+          return
+        }
         const liveRow = await fetchLiveBookingById(currentActiveId)
         if (liveRow) {
           const st = String(liveRow.status || '').trim()
@@ -286,6 +386,9 @@ export function App() {
             liveRow.driver_id !== driverId
           if (st === 'Cancelled' || stg === 'cancelled' || assignedToOther) {
             stopOrderRingtone()
+            closeOrderNotification(currentActiveId)
+            closedTripIdsRef.current.add(String(currentActiveId))
+            addClosedOrderId(currentActiveId)
             setState((prev) => {
               if (!prev.activeTrip || prev.activeTrip.id !== currentActiveId) return prev
               const cancelledRecord = {
@@ -319,8 +422,14 @@ export function App() {
             return
           }
           if (st === 'Completed' || stg === 'completed') {
+            stopOrderRingtone()
+            closeOrderNotification(currentActiveId)
+            closedTripIdsRef.current.add(String(currentActiveId))
+            addClosedOrderId(currentActiveId)
             setState((prev) =>
-              prev.activeTrip?.id === currentActiveId ? { ...prev, activeTrip: null, sirenActive: false } : prev
+              prev.activeTrip?.id === currentActiveId
+                ? { ...prev, activeTrip: null, sirenActive: false, availableInquiries: [] }
+                : prev
             )
             return
           }
@@ -333,9 +442,9 @@ export function App() {
         return
       }
 
-      // Check if DB has an active booking locked to this driver (e.g. page reload)
-      const dbActive = await fetchDriverActiveBookingFromDb(driverId)
-      if (dbActive?.trip && isBookingRowActiveForDriver(dbActive.row)) {
+      // Check if DB has an active booking locked to this driver (excluding ALL completed/cancelled/closed trips!)
+      const dbActive = await fetchDriverActiveBookingFromDb(driverId, excludedIds)
+      if (dbActive?.trip && !excludedIds.has(String(dbActive.row?.id)) && isBookingRowActiveForDriver(dbActive.row)) {
         stopOrderRingtone()
         setState((prev) => ({
           ...prev,
@@ -345,16 +454,14 @@ export function App() {
         return
       }
 
-      // 2. Driver is UNLOCKED: Fetch only Pending / Unassigned bookings matching Admin-assigned categories
+      // 2. Driver is UNLOCKED: Fetch only Pending / Unassigned bookings matching Admin-assigned categories (excluding ALL closed/history trips!)
       const pending = await fetchPendingCustomerOrders({
         driverId,
         fallbackEnabledServices: state.enabledServices,
         fallbackVehicleName: state.vehicle?.name || '',
+        excludeIds: excludedIds,
       })
-      const historyIds = new Set((state.tripHistory || []).map((h) => h.id))
-      const cleanPending = pending.filter(
-        (o) => !rejectedOrderIdsRef.current.has(o.id) && !historyIds.has(o.id)
-      )
+      const cleanPending = pending.filter((o) => o?.id && !excludedIds.has(String(o.id)))
       // Check if any Rental Fare Offer sent by this driver was rejected by Customer
       for (const ord of cleanPending) {
         if (ord.bookingType === 'Rental') {
@@ -369,35 +476,43 @@ export function App() {
                 `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} offer for ${ord.id}. You can send a revised fare.`,
                 'info'
               )
-              triggerBrowserNotification(
-                'Rental Fare Offer Rejected',
-                `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`
-              )
+              showPersistentOrderNotification({
+                id: `${ord.id}-rej-${Date.now()}`,
+                title: 'Rental Fare Offer Rejected',
+                body: `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`,
+              })
             }
           })
         }
       }
-      const freshOrder = cleanPending.find((o) => !seenLiveOrderIdsRef.current.has(o.id))
+      const brandNewOrders = cleanPending.filter(
+        (o) => !seenLiveOrderIdsRef.current.has(o.id) && !notifiedOrderIdsRef.current.has(o.id)
+      )
+      const freshOrder = brandNewOrders[0] || null
 
       setState((prev) => {
-        if (prev.activeTrip) {
+        if (prev.activeTrip || completingTripRef.current) {
           return prev.availableInquiries.length ? { ...prev, availableInquiries: [] } : prev
         }
         let hasBrandNew = false
-        cleanPending.forEach((o) => {
-          if (!seenLiveOrderIdsRef.current.has(o.id)) {
-            hasBrandNew = true
-            seenLiveOrderIdsRef.current.add(o.id)
-          }
-        })
+        for (const o of brandNewOrders) {
+          hasBrandNew = true
+          seenLiveOrderIdsRef.current.add(o.id)
+          notifiedOrderIdsRef.current.add(o.id)
+        }
         if (hasBrandNew && prev.isOnline && orderSoundEnabled) {
           const ok = startOrderRingtone()
           setDriverAudioBlocked(!ok)
-          if (cleanPending[0]) {
-            triggerBrowserNotification(
-              'New Ambulance Booking Request!',
-              `${cleanPending[0].serviceType}: ${cleanPending[0].pickup} → ${cleanPending[0].drop}`
-            )
+          if (freshOrder) {
+            showPersistentOrderNotification({
+              id: freshOrder.id,
+              title: `New ${freshOrder.bookingType === 'Rental' ? 'Rental' : 'Ambulance'} Booking!`,
+              serviceType: freshOrder.serviceType,
+              pickup: freshOrder.pickup,
+              drop: freshOrder.drop,
+              fare: freshOrder.fare,
+              body: `${freshOrder.serviceType} • Pickup: ${freshOrder.pickup} → ${freshOrder.drop} • ₹${freshOrder.fare}`,
+            })
           }
         }
         return {
@@ -406,14 +521,16 @@ export function App() {
           notifications: hasBrandNew
             ? [
                 {
-                  id: `NTF-LIVE-${Date.now()}`,
+                  id: `NTF-LIVE-${freshOrder?.id || Date.now()}`,
                   title: 'New Customer Booking Request!',
-                  subtitle: `${cleanPending[0]?.serviceType || 'Ambulance'}: ${cleanPending[0]?.pickup} → ${cleanPending[0]?.drop}`,
+                  subtitle: `${freshOrder?.serviceType || 'Ambulance'}: ${freshOrder?.pickup} → ${freshOrder?.drop}`,
                   time: 'Just now',
                   read: false,
                   targetTab: 'home',
                 },
-                ...prev.notifications,
+                ...prev.notifications.filter(
+                  (n) => n.id !== `NTF-LIVE-${freshOrder?.id || ''}`
+                ),
               ]
             : prev.notifications,
         }
@@ -444,11 +561,14 @@ export function App() {
     const onStorage = (e) => {
       if (e.key === 'sai_seva_live_customer_orders_v1') pullCustomerOrders()
     }
+    const onNetOnline = () => pullCustomerOrders()
     window.addEventListener('storage', onStorage)
+    window.addEventListener('online', onNetOnline)
 
     return () => {
       window.clearInterval(poll)
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener('online', onNetOnline)
       supabase.removeChannel(channel)
       if (bc) bc.close()
     }
@@ -621,6 +741,7 @@ export function App() {
 
   const handleAcceptInquiry = async (inquiry) => {
     stopOrderRingtone()
+    closeOrderNotification(inquiry.id)
     setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
     if (state.activeTrip) {
       showToast('Driver Locked: Complete or close your current active booking first!', 'error')
@@ -748,33 +869,47 @@ export function App() {
 
   const handleDriverCancelTrip = async (trip) => {
     if (!trip?.id) return
-    await updateBookingDispatchState(trip.id, {
-      status: 'Cancelled',
-      stage: 'cancelled',
-    })
-    const cancelledRecord = {
-      id: trip.id,
-      bookingType: trip.bookingType || 'Local',
-      dateLabel: 'Today, Cancelled',
-      timestamp: Date.now(),
-      pickup: trip.pickup,
-      drop: trip.drop,
-      routeShort: `${String(trip.pickup || '').split(',')[0]} → ${String(trip.drop || '').split(',')[0]}`,
-      serviceType: trip.serviceType,
-      patientName: trip.patientName,
-      distanceKm: trip.distanceKm || 0,
-      durationMin: 0,
-      fare: trip.fare || 0,
-      status: 'Cancelled',
+    completingTripRef.current = true
+    stopOrderRingtone()
+    closeOrderNotification(trip.id)
+    closedTripIdsRef.current.add(String(trip.id))
+    seenLiveOrderIdsRef.current.add(String(trip.id))
+    notifiedOrderIdsRef.current.add(String(trip.id))
+    addClosedOrderId(trip.id)
+    try {
+      await updateBookingDispatchState(trip.id, {
+        status: 'Cancelled',
+        stage: 'cancelled',
+      })
+      const cancelledRecord = {
+        id: trip.id,
+        bookingType: trip.bookingType || 'Local',
+        dateLabel: 'Today, Cancelled',
+        timestamp: Date.now(),
+        pickup: trip.pickup,
+        drop: trip.drop,
+        routeShort: `${String(trip.pickup || '').split(',')[0]} → ${String(trip.drop || '').split(',')[0]}`,
+        serviceType: trip.serviceType,
+        patientName: trip.patientName,
+        distanceKm: trip.distanceKm || 0,
+        durationMin: 0,
+        fare: trip.fare || 0,
+        status: 'Cancelled',
+      }
+      setState((prev) => ({
+        ...prev,
+        activeTrip: null,
+        availableInquiries: prev.availableInquiries.filter((i) => i.id !== trip.id),
+        sirenActive: false,
+        activeTab: 'home',
+        tripHistory: [cancelledRecord, ...prev.tripHistory.filter((h) => h.id !== cancelledRecord.id)],
+      }))
+      showToast(`Booking ${trip.id} cancelled & moved to History. You are now Available!`, 'info')
+    } finally {
+      window.setTimeout(() => {
+        completingTripRef.current = false
+      }, 1500)
     }
-    setState((prev) => ({
-      ...prev,
-      activeTrip: null,
-      sirenActive: false,
-      activeTab: 'home',
-      tripHistory: [cancelledRecord, ...prev.tripHistory.filter((h) => h.id !== cancelledRecord.id)],
-    }))
-    showToast(`Booking ${trip.id} cancelled & moved to History. You are now Available!`, 'info')
   }
 
   const handleVerifyOtp = async (enteredOtp) => {
@@ -812,7 +947,10 @@ export function App() {
 
   const handleRejectInquiry = (inquiryId) => {
     stopOrderRingtone()
-    rejectedOrderIdsRef.current.add(inquiryId)
+    closeOrderNotification(inquiryId)
+    rejectedOrderIdsRef.current.add(String(inquiryId))
+    closedTripIdsRef.current.add(String(inquiryId))
+    addClosedOrderId(inquiryId)
     setDismissedPopupIds((prev) => (prev.includes(inquiryId) ? prev : [...prev, inquiryId]))
     setState((prev) => ({
       ...prev,
@@ -822,19 +960,31 @@ export function App() {
     showToast('Inquiry declined', 'info')
   }
 
-  const handleEndTrip = (trip, endOdometer) => {
+  const handleEndTrip = async (trip, endOdometer) => {
     const startOdo = trip.startOdometer || state.vehicle.odometerKm || 42142
     const finalEndOdo = endOdometer || Math.round(startOdo + Number(trip.distanceKm || 2))
     const drivenKm = Math.max(1, finalEndOdo - startOdo)
+    const completedId = trip.id || `TRP-2026-${Math.floor(200 + Math.random() * 700)}`
+
+    // IMMEDIATELY lock completion guard + permanently record ID as closed so old booking NEVER reappears!
+    completingTripRef.current = true
+    stopOrderRingtone()
+    closeOrderNotification(completedId)
+    closedTripIdsRef.current.add(String(completedId))
+    seenLiveOrderIdsRef.current.add(String(completedId))
+    notifiedOrderIdsRef.current.add(String(completedId))
+    rejectedOrderIdsRef.current.add(String(completedId))
+    addClosedOrderId(completedId)
+    setDismissedPopupIds((prev) => prev.filter((id) => id !== completedId))
 
     const completed = {
-      id: trip.id || `TRP-2026-${Math.floor(200 + Math.random() * 700)}`,
+      id: completedId,
       bookingType: trip.bookingType || 'Local',
       dateLabel: 'Today, Completed',
       timestamp: Date.now(),
       pickup: trip.pickup,
       drop: trip.drop,
-      routeShort: `${trip.pickup.split(',')[0]} → ${trip.drop.split(',')[0]}`,
+      routeShort: `${String(trip.pickup || '').split(',')[0]} → ${String(trip.drop || '').split(',')[0]}`,
       serviceType: trip.serviceType,
       patientName: trip.patientName,
       distanceKm: Number(trip.distanceKm || drivenKm),
@@ -848,7 +998,7 @@ export function App() {
 
     const txn = {
       id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-      date: '17 Dec',
+      date: 'Today',
       title: `${completed.bookingType} Earnings (${completed.id})`,
       type: 'credit',
       amount: trip.fare,
@@ -857,6 +1007,7 @@ export function App() {
     setState((prev) => ({
       ...prev,
       activeTrip: null,
+      availableInquiries: prev.availableInquiries.filter((i) => i.id !== completedId),
       sirenActive: false,
       vehicle: {
         ...prev.vehicle,
@@ -870,30 +1021,42 @@ export function App() {
       transactions: [txn, ...prev.transactions],
       notifications: [
         {
-          id: `NTF-${Date.now()}`,
+          id: `NTF-DONE-${completed.id}`,
           title: 'Trip Completed',
           subtitle: `₹${trip.fare} credited • ${drivenKm} km driven (${startOdo}→${finalEndOdo})`,
           time: 'Just now',
           read: false,
           targetTab: 'wallet',
         },
-        ...prev.notifications,
+        ...prev.notifications.filter((n) => n.id !== `NTF-LIVE-${completed.id}`),
       ],
       activeTab: 'trip_completed',
     }))
-    syncDriverTrip(state.driver?.driverId || 'DRV2026', completed)
-    syncWalletTransaction('driver', state.driver?.driverId || 'DRV2026', txn)
-    if (trip.id) {
-      updateBookingDispatchState(trip.id, {
-        status: 'Completed',
-        stage: 'completed',
-        fare: trip.fare,
-      })
-      upsertBookingTelemetry(trip.id, {
-        completedAt: Date.now(),
-        bookingTimelineStatus: 'Trip Completed',
-      })
+
+    try {
+      await Promise.all([
+        syncDriverTrip(state.driver?.driverId || 'DRV2026', completed),
+        syncWalletTransaction('driver', state.driver?.driverId || 'DRV2026', txn),
+        trip.id
+          ? updateBookingDispatchState(trip.id, {
+              status: 'Completed',
+              stage: 'completed',
+              fare: trip.fare,
+            })
+          : Promise.resolve(),
+        trip.id
+          ? upsertBookingTelemetry(trip.id, {
+              completedAt: Date.now(),
+              bookingTimelineStatus: 'Trip Completed',
+            })
+          : Promise.resolve(),
+      ])
+    } finally {
+      window.setTimeout(() => {
+        completingTripRef.current = false
+      }, 2000)
     }
+
     showToast(`Trip completed! ${drivenKm} km recorded & ₹${trip.fare} credited.`, 'success')
   }
 
@@ -1247,6 +1410,35 @@ export function App() {
         </header>
 
         <main className="flex-1 w-full max-w-2xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-10">
+          {!isOnlineNet && (
+            <div className="mb-3 p-3 rounded-2xl bg-rose-600 text-white text-xs font-extrabold text-center shadow-sm">
+              Internet Disconnected — Waiting to reconnect &amp; auto-sync pending orders...
+            </div>
+          )}
+          {notifPerm === 'default' && (
+            <div className="mb-3 p-3 rounded-2xl bg-blue-50 border border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-blue-900">
+                Enable Background Order Alerts so notifications &amp; ring alerts reach your lock screen!
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await requestOrderNotificationPermission(state.driver?.driverId || 'DRV2026')
+                  setNotifPerm(res.permission)
+                  unlockOrderAudio()
+                  showToast(
+                    res.ok
+                      ? 'Background Order Notifications enabled!'
+                      : 'Please allow notifications in browser settings.',
+                    res.ok ? 'success' : 'error'
+                  )
+                }}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-extrabold cursor-pointer"
+              >
+                Enable Alerts
+              </button>
+            </div>
+          )}
           {driverAudioBlocked && livePendingOrdersCount > 0 && orderSoundEnabled && (
             <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs font-bold text-amber-900">

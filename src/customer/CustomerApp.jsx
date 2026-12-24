@@ -500,15 +500,15 @@ export default function CustomerApp() {
     )
   }
 
-  const handleConfirmBooking = (vehicle, totalFare, opts = {}) => {
+  const handleConfirmBooking = async (vehicle, totalFare, opts = {}) => {
     const pickupAddr = opts.pickupOverride || state.pickupAddress
     const dropAddr = opts.dropOverride || state.dropAddress
-    const areaCheck = checkAreaAllowed(pickupAddr, dropAddr, adminConfig)
+    const areaCheck = checkAreaAllowed(pickupAddr, dropAddr, adminConfig, {
+      pickupCoords: state.pickupCoords || null,
+      dropCoords: state.dropCoords || null,
+    })
     if (!areaCheck.allowed) {
-      showToast(
-        'Service Not Available in this location! Bookings allowed only in Admin Service Areas.',
-        'error'
-      )
+      showToast('ORDER NOT SERVICE AVAILABLE', 'error')
       return
     }
     const otp = String(Math.floor(1000 + Math.random() * 9000))
@@ -564,36 +564,44 @@ export default function CustomerApp() {
     if (booking.linkedBedId) {
       upsertBookingTelemetry(bookingId, { linkedBedId: booking.linkedBedId })
     }
-    syncCustomerBooking(state.user, booking).then(() => {
-      // Notify matching/nearest Hospital Desk at /customer/admin/hosptial/ too
-      const dropLower = String(state.dropAddress || '').toLowerCase()
-      const matchedHospital =
-        hospitals.find(
-          (h) =>
-            h.name &&
-            (dropLower.includes(h.name.toLowerCase().split(' ')[0]) ||
-              dropLower.includes((h.area || '').toLowerCase().split(',')[0]))
-        ) || hospitals[0]
-      if (matchedHospital) {
-        dispatchHospitalBedRequest({
-          booking: {
-            ...booking,
-            kind: 'Ambulance Order',
-            bedType: `${cat} Emergency Arrival (${vehicle.shortName || vehicle.name})`,
-            patientName: state.user.name,
-            disease: `${cat} • Drop: ${state.dropAddress}`,
-            paymentScheme: 'Cash / UPI',
-          },
-          selectedHospital: matchedHospital,
-          customerUser: { ...state.user, location: state.pickupAddress },
-          allHospitals: hospitals,
-        }).then((newReq) => {
-          if (newReq?.id) {
-            setHospitalRequests((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)])
-          }
-        })
-      }
-    })
+    const syncRes = await syncCustomerBooking(state.user, booking)
+    if (syncRes && syncRes.ok === false) {
+      showToast(syncRes.error || 'ORDER NOT SERVICE AVAILABLE', 'error')
+      setState((p) => ({
+        ...p,
+        activeBooking: p.activeBooking?.id === bookingId ? null : p.activeBooking,
+        activeTab: 'book',
+      }))
+      return
+    }
+    // Notify matching/nearest Hospital Desk at /customer/admin/hosptial/ too
+    const dropLower = String(state.dropAddress || '').toLowerCase()
+    const matchedHospital =
+      hospitals.find(
+        (h) =>
+          h.name &&
+          (dropLower.includes(h.name.toLowerCase().split(' ')[0]) ||
+            dropLower.includes((h.area || '').toLowerCase().split(',')[0]))
+      ) || hospitals[0]
+    if (matchedHospital) {
+      dispatchHospitalBedRequest({
+        booking: {
+          ...booking,
+          kind: 'Ambulance Order',
+          bedType: `${cat} Emergency Arrival (${vehicle.shortName || vehicle.name})`,
+          patientName: state.user.name,
+          disease: `${cat} • Drop: ${state.dropAddress}`,
+          paymentScheme: 'Cash / UPI',
+        },
+        selectedHospital: matchedHospital,
+        customerUser: { ...state.user, location: state.pickupAddress },
+        allHospitals: hospitals,
+      }).then((newReq) => {
+        if (newReq?.id) {
+          setHospitalRequests((prev) => [newReq, ...prev.filter((r) => r.id !== newReq.id)])
+        }
+      })
+    }
     showToast(`Order sent to Driver & Hospital Desk! OTP: ${otp}`, 'success')
   }
 
@@ -821,12 +829,12 @@ export default function CustomerApp() {
               state={state}
               adminConfig={adminConfig}
               onBookSelection={(cat, vehicleId) => {
-                const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+                const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
+                  pickupCoords: state.pickupCoords || null,
+                  dropCoords: state.dropCoords || null,
+                })
                 if (!areaCheck.allowed) {
-                  showToast(
-                    'Service Not Available in this location! Choose a Pickup or Drop inside active Service Area.',
-                    'error'
-                  )
+                  showToast('ORDER NOT SERVICE AVAILABLE', 'error')
                   return
                 }
                 const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS

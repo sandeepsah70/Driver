@@ -58,7 +58,10 @@ export function BookAmbulanceScreen({
   onConfirmBooking,
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
-  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
+    pickupCoords: state.pickupCoords || null,
+    dropCoords: state.dropCoords || null,
+  })
   const cat = state.selectedCategory || 'BLS'
   const rawVehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
   const fareOverrides = adminConfig?.vehicleFares || []
@@ -537,10 +540,15 @@ export function BookAmbulanceScreen({
           <ShieldAlert className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
           <div>
             <div className="font-extrabold text-red-700 text-sm">
-              Service Not Available in This Location
+              ORDER NOT SERVICE AVAILABLE
             </div>
             <div className="font-semibold mt-0.5">
-              Please select a Pickup or Drop location inside an active Admin Service Area.
+              Both Pickup &amp; Drop must be inside the{' '}
+              <strong>{areaCheck.radiusKm || 20} km</strong> service radius of{' '}
+              {areaCheck.nearestCity || 'the active Admin city'}.
+              {areaCheck.pickupDistKm != null && areaCheck.dropDistKm != null
+                ? ` (Pickup: ${areaCheck.pickupDistKm} km, Drop: ${areaCheck.dropDistKm} km)`
+                : ''}
             </div>
           </div>
         </div>
@@ -591,7 +599,7 @@ export function BookAmbulanceScreen({
           ? cat === 'Rental'
             ? `Request Rental Fare Offer • ${tripDistanceKm} km`
             : `Book Ambulance • ${tripDistanceKm} km • ₹${totalFare.toLocaleString('en-IN')}`
-          : 'Service Not Available'}
+          : 'ORDER NOT SERVICE AVAILABLE'}
       </button>
 
       {/* Dynamic Fare Notice Popup */}

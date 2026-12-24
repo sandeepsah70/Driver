@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { checkAreaAllowed, mergeAdminConfig } from '../admin/adminConfig.js'
 
 const SUPABASE_URL = 'https://bqnuiqqyprvrrwedrnts.supabase.co'
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV'
@@ -18,6 +19,29 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 })
 
 export const LIVE_ORDERS_LOCAL_KEY = 'sai_seva_live_customer_orders_v1'
+const DRIVER_CLOSED_ORDERS_KEY = 'sai_seva_driver_closed_orders_v1'
+
+export function getClosedOrderIdsSet() {
+  try {
+    const raw = localStorage.getItem(DRIVER_CLOSED_ORDERS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.filter(Boolean) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+export function addClosedOrderId(bookingId) {
+  if (!bookingId) return
+  try {
+    const set = getClosedOrderIdsSet()
+    set.add(String(bookingId))
+    const trimmed = Array.from(set).slice(-300)
+    localStorage.setItem(DRIVER_CLOSED_ORDERS_KEY, JSON.stringify(trimmed))
+  } catch {
+    // ignore storage errors
+  }
+}
 export const PORTAL_AUTH_LOCAL_KEY = 'sai_seva_portal_auth_accounts_v1'
 export const BOOKING_TELEMETRY_LOCAL_KEY = 'sai_seva_booking_live_telemetry_v1'
 
@@ -703,6 +727,39 @@ export async function syncCustomerProfile(state) {
 }
 
 export async function syncCustomerBooking(customerUser, booking) {
+  // BACKEND / API 20 KM SERVICE AREA RESTRICTION:
+  // Validate BOTH Pickup & Drop against live Admin-selected city center (20 KM radius) before creating a new pending order.
+  if (
+    booking?.kind === 'Ambulance' &&
+    (booking.stage === 'searching' || booking.status === 'Pending' || booking.status === 'Pending Fare Offer')
+  ) {
+    try {
+      const cfgRes = await withTimeout(
+        supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+        3500,
+        null
+      )
+      if (cfgRes?.data?.value) {
+        const parsed =
+          typeof cfgRes.data.value === 'string' ? JSON.parse(cfgRes.data.value) : cfgRes.data.value
+        const liveCfg = mergeAdminConfig(parsed)
+        const areaCheck = checkAreaAllowed(booking.pickup, booking.drop, liveCfg, {
+          pickupCoords: booking.pickupCoords || null,
+          dropCoords: booking.dropCoords || null,
+        })
+        if (!areaCheck.allowed) {
+          return {
+            ok: false,
+            error: 'ORDER NOT SERVICE AVAILABLE',
+            areaCheck,
+          }
+        }
+      }
+    } catch {
+      // allow fallback only if config fetch fails offline
+    }
+  }
+
   const customerId = getCustomerId(customerUser)
   const record = {
     id: booking.id,
@@ -743,10 +800,12 @@ export async function syncCustomerBooking(customerUser, booking) {
   }
   upsertLocalLiveOrder(record)
   try {
-    await supabase.from('customer_bookings').upsert(record)
-  } catch {
-    // ignore network errors
+    const { error } = await supabase.from('customer_bookings').upsert(record)
+    if (error) return { ok: false, error: error.message }
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Network error' }
   }
+  return { ok: true, record }
 }
 
 export function isBookingRowActiveForDriver(r) {
@@ -1012,7 +1071,12 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
   } catch {
     // ignore
   }
+  const closedIds = getClosedOrderIdsSet()
+  if (driverFilter?.excludeIds) {
+    driverFilter.excludeIds.forEach((id) => closedIds.add(String(id)))
+  }
   return mergedAll
+    .filter((r) => r?.id && !closedIds.has(String(r.id)))
     .filter(isPendingAmbulanceOrderRow)
     .filter((r) =>
       allowedServices ? isOrderAllowedForDriverServices(r, allowedServices, assignedVehicleName) : true
@@ -1027,26 +1091,39 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
 
 export async function updateBookingDispatchState(bookingId, patch) {
   if (!bookingId) return
+  const nowIso = new Date().toISOString()
+  const isClosing = ['Completed', 'Cancelled', 'Rejected'].includes(String(patch?.status || ''))
+  if (isClosing) {
+    addClosedOrderId(bookingId)
+  }
   try {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
     const list = raw ? JSON.parse(raw) : []
     if (Array.isArray(list)) {
-      const updated = list.map((item) =>
-        item.id === bookingId ? { ...item, ...patch, updated_at: new Date().toISOString() } : item
-      )
-      localStorage.setItem(LIVE_ORDERS_LOCAL_KEY, JSON.stringify(updated))
-      broadcastOrderSignal({ type: 'ORDER_STATUS', id: bookingId, patch })
+      const exists = list.some((item) => item.id === bookingId)
+      const updated = exists
+        ? list.map((item) =>
+            item.id === bookingId ? { ...item, ...patch, updated_at: nowIso } : item
+          )
+        : [{ id: bookingId, ...patch, updated_at: nowIso }, ...list]
+      localStorage.setItem(LIVE_ORDERS_LOCAL_KEY, JSON.stringify(updated.slice(0, 60)))
+      broadcastOrderSignal({
+        type: isClosing ? 'ORDER_CLOSED' : 'ORDER_STATUS',
+        id: bookingId,
+        patch,
+      })
     }
   } catch {
     // ignore
   }
   try {
-    await supabase
+    const { error } = await supabase
       .from('customer_bookings')
-      .update({ ...patch, updated_at: new Date().toISOString() })
+      .update({ ...patch, updated_at: nowIso })
       .eq('id', bookingId)
-  } catch {
-    // ignore
+    return { ok: !error, error: error?.message || null }
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Update failed' }
   }
 }
 
@@ -1198,8 +1275,12 @@ export async function appendBookingChatMessage(bookingId, { from, senderName, te
   return upsertBookingTelemetry(bookingId, { chatMessages: nextList })
 }
 
-export async function fetchDriverActiveBookingFromDb(driverId) {
+export async function fetchDriverActiveBookingFromDb(driverId, excludeIds = null) {
   if (!driverId) return null
+  const closedSet = getClosedOrderIdsSet()
+  if (excludeIds) {
+    excludeIds.forEach((id) => closedSet.add(String(id)))
+  }
   try {
     const res = await withTimeout(
       supabase
@@ -1207,11 +1288,13 @@ export async function fetchDriverActiveBookingFromDb(driverId) {
         .select('*')
         .eq('driver_id', driverId)
         .order('updated_at', { ascending: false })
-        .limit(10),
+        .limit(15),
       3500,
       null
     )
-    const activeRow = (res?.data || []).find(isBookingRowActiveForDriver)
+    const activeRow = (res?.data || []).find(
+      (r) => r?.id && !closedSet.has(String(r.id)) && isBookingRowActiveForDriver(r)
+    )
     if (activeRow) {
       const tel = await fetchBookingTelemetry(activeRow.id)
       return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
@@ -1223,7 +1306,11 @@ export async function fetchDriverActiveBookingFromDb(driverId) {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
     const list = raw ? JSON.parse(raw) : []
     const activeRow = (Array.isArray(list) ? list : []).find(
-      (r) => r?.driver_id === driverId && isBookingRowActiveForDriver(r)
+      (r) =>
+        r?.id &&
+        !closedSet.has(String(r.id)) &&
+        r?.driver_id === driverId &&
+        isBookingRowActiveForDriver(r)
     )
     if (activeRow) {
       const tel = await fetchBookingTelemetry(activeRow.id)

@@ -1,4 +1,106 @@
-import { AMBULANCE_CATALOG, HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData'
+import { AMBULANCE_CATALOG, HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData.js'
+
+export const CITY_CENTER_PRESETS = [
+  { name: 'Bhubaneswar, Odisha', pincode: '751001', lat: 20.2961, lng: 85.8245, radiusKm: 20 },
+  { name: 'Cuttack, Odisha', pincode: '753001', lat: 20.4625, lng: 85.883, radiusKm: 20 },
+  { name: 'Indore, Madhya Pradesh', pincode: '452001', lat: 22.7196, lng: 75.8577, radiusKm: 20 },
+  { name: 'Bhopal, Madhya Pradesh', pincode: '462001', lat: 23.2599, lng: 77.4126, radiusKm: 20 },
+  { name: 'Ujjain, Madhya Pradesh', pincode: '456001', lat: 23.1765, lng: 75.7885, radiusKm: 20 },
+  { name: 'Raipur, Chhattisgarh', pincode: '492001', lat: 21.2514, lng: 81.6296, radiusKm: 20 },
+  { name: 'Kolkata, West Bengal', pincode: '700001', lat: 22.5726, lng: 88.3639, radiusKm: 20 },
+  { name: 'Delhi NCR', pincode: '110001', lat: 28.6139, lng: 77.209, radiusKm: 20 },
+  { name: 'Mumbai, Maharashtra', pincode: '400001', lat: 19.076, lng: 72.8777, radiusKm: 20 },
+  { name: 'Pune, Maharashtra', pincode: '411001', lat: 18.5204, lng: 73.8567, radiusKm: 20 },
+  { name: 'Bengaluru, Karnataka', pincode: '560001', lat: 12.9716, lng: 77.5946, radiusKm: 20 },
+  { name: 'Hyderabad, Telangana', pincode: '500001', lat: 17.385, lng: 78.4867, radiusKm: 20 },
+  { name: 'Chennai, Tamil Nadu', pincode: '600001', lat: 13.0827, lng: 80.2707, radiusKm: 20 },
+  { name: 'Jaipur, Rajasthan', pincode: '302001', lat: 26.9124, lng: 75.7873, radiusKm: 20 },
+  { name: 'Patna, Bihar', pincode: '800001', lat: 25.5941, lng: 85.1376, radiusKm: 20 },
+  { name: 'Lucknow, Uttar Pradesh', pincode: '226001', lat: 26.8467, lng: 80.9462, radiusKm: 20 },
+]
+
+export const DEFAULT_SERVICE_RADIUS_KM = 20
+
+const PLACE_KEYWORD_COORDS = [
+  // Specific neighborhoods & hospitals FIRST so they match before generic city names
+  { key: 'aiims bhubaneswar', lat: 20.231, lng: 85.774 },
+  { key: 'apollo bhubaneswar', lat: 20.3055, lng: 85.8316 },
+  { key: 'sum hospital', lat: 20.2821, lng: 85.7736 },
+  { key: 'kims', lat: 20.3533, lng: 85.8195 },
+  { key: 'patia', lat: 20.3533, lng: 85.8266 },
+  { key: 'kalinga', lat: 20.246, lng: 85.774 },
+  { key: 'sijua', lat: 20.231, lng: 85.774 },
+  { key: 'subudhipur', lat: 20.244, lng: 85.771 },
+  { key: 'khandagiri', lat: 20.2569, lng: 85.7792 },
+  { key: 'nayapalli', lat: 20.2924, lng: 85.811 },
+  { key: 'saheed nagar', lat: 20.2906, lng: 85.8453 },
+  { key: 'rasulgarh', lat: 20.2932, lng: 85.8594 },
+  { key: 'unit 4', lat: 20.281, lng: 85.833 },
+  { key: 'puri', lat: 19.8135, lng: 85.8312 },
+  { key: 'khordha', lat: 20.1862, lng: 85.6213 },
+  { key: 'rourkela', lat: 22.2604, lng: 84.8536 },
+  { key: 'berhampur', lat: 19.315, lng: 84.7941 },
+  { key: 'sambalpur', lat: 21.4669, lng: 83.9812 },
+  { key: 'bombay hospital', lat: 22.7533, lng: 75.8937 },
+  { key: 'vijay nagar', lat: 22.7533, lng: 75.8937 },
+  { key: 'dewas', lat: 22.9676, lng: 76.0534 },
+  { key: 'aiims bhopal', lat: 23.2067, lng: 77.4581 },
+  { key: 'aiims raipur', lat: 21.257, lng: 81.579 },
+  { key: 'aiims delhi', lat: 28.5672, lng: 77.21 },
+  { key: 'narsinghpur', lat: 22.9482, lng: 79.1932 },
+  { key: 'gurgaon', lat: 28.4595, lng: 77.0266 },
+  { key: 'gurugram', lat: 28.4595, lng: 77.0266 },
+  { key: 'noida', lat: 28.5355, lng: 77.391 },
+  ...CITY_CENTER_PRESETS.map((c) => ({
+    key: c.name.split(',')[0].toLowerCase(),
+    lat: c.lat,
+    lng: c.lng,
+  })),
+]
+
+export function haversineKm(a, b) {
+  if (!a || !b) return null
+  const lat1 = Number(a.lat)
+  const lng1 = Number(a.lng)
+  const lat2 = Number(b.lat)
+  const lng2 = Number(b.lng)
+  if (![lat1, lng1, lat2, lng2].every(Number.isFinite)) return null
+  const R = 6371
+  const dLat = ((lat2 - lat1) * Math.PI) / 180
+  const dLng = ((lng2 - lng1) * Math.PI) / 180
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2
+  return Math.round(2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h)) * 10) / 10
+}
+
+export function resolvePlaceLatLng(label, explicitCoords = null) {
+  if (
+    explicitCoords &&
+    Number.isFinite(Number(explicitCoords.lat)) &&
+    Number.isFinite(Number(explicitCoords.lng))
+  ) {
+    return { lat: Number(explicitCoords.lat), lng: Number(explicitCoords.lng) }
+  }
+  const s = String(label || '').trim()
+  const coordMatch = s.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/)
+  if (coordMatch) {
+    const lat = parseFloat(coordMatch[1])
+    const lng = parseFloat(coordMatch[2])
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90) {
+      return { lat, lng }
+    }
+  }
+  const lower = s.toLowerCase()
+  for (const item of PLACE_KEYWORD_COORDS) {
+    if (lower.includes(item.key)) {
+      return { lat: item.lat, lng: item.lng }
+    }
+  }
+  return null
+}
 
 function buildDefaultVehicleFares() {
   const rows = []
@@ -196,15 +298,14 @@ export const DEFAULT_ADMIN_CONFIG = {
     ],
   },
   serviceLocations: [
-    { id: 'LOC-1', name: 'Indore, Madhya Pradesh', pincode: '452001', radiusKm: 35, lat: 22.7196, lng: 75.8577, timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-2', name: 'Bhopal, Madhya Pradesh', pincode: '462001', radiusKm: 40, lat: 23.2599, lng: 77.4126, timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-3', name: 'Ujjain, Madhya Pradesh', pincode: '456001', radiusKm: 30, lat: 23.1765, lng: 75.7885, timezone: 'Asia/Kolkata', status: 'Active' },
-    { id: 'LOC-4', name: 'India (All Regions)', pincode: '110001', radiusKm: 150, lat: 28.6139, lng: 77.209, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-BBSR', name: 'Bhubaneswar, Odisha', pincode: '751001', radiusKm: 20, lat: 20.2961, lng: 85.8245, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-1', name: 'Indore, Madhya Pradesh', pincode: '452001', radiusKm: 20, lat: 22.7196, lng: 75.8577, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-2', name: 'Bhopal, Madhya Pradesh', pincode: '462001', radiusKm: 20, lat: 23.2599, lng: 77.4126, timezone: 'Asia/Kolkata', status: 'Active' },
+    { id: 'LOC-3', name: 'Ujjain, Madhya Pradesh', pincode: '456001', radiusKm: 20, lat: 23.1765, lng: 75.7885, timezone: 'Asia/Kolkata', status: 'Active' },
   ],
   geofencingZones: [
-    { id: 'ZN-1', name: 'Indore Metro & Hospital Ring', location: 'Indore, Madhya Pradesh', pincode: '452001', keywords: 'indore, vijay nagar, rajwada, palasia, civil hospital, bombay hospital, chl, 452, 452001', radiusKm: 35, unit: 'Km', status: 'Active' },
-    { id: 'ZN-2', name: 'Bhopal AIIMS & City Zone', location: 'Bhopal, Madhya Pradesh', pincode: '462001', keywords: 'bhopal, aiims, habibganj, mp nagar, 462, 462001', radiusKm: 40, unit: 'Km', status: 'Active' },
-    { id: 'ZN-3', name: 'Ujjain City & Highway Zone', location: 'Ujjain, Madhya Pradesh', pincode: '456001', keywords: 'ujjain, dewas, mahakal, 456, 456001', radiusKm: 30, unit: 'Km', status: 'Active' },
+    { id: 'ZN-BBSR', name: 'Bhubaneswar 20 KM Service Zone', location: 'Bhubaneswar, Odisha', pincode: '751001', lat: 20.2961, lng: 85.8245, keywords: 'bhubaneswar, patia, kalinga, khandagiri, nayapalli, saheed nagar, rasulgarh, 751', radiusKm: 20, unit: 'Km', status: 'Active' },
+    { id: 'ZN-1', name: 'Indore 20 KM Service Zone', location: 'Indore, Madhya Pradesh', pincode: '452001', lat: 22.7196, lng: 75.8577, keywords: 'indore, vijay nagar, rajwada, palasia, bombay hospital, 452', radiusKm: 20, unit: 'Km', status: 'Active' },
   ],
   strictAreaOrderFilter: false,
   addonAndSpecialPricing: {
@@ -349,43 +450,95 @@ export function isDriverBlocked(driver) {
   return s === 'blocked' || meta.blocked === true
 }
 
-export function checkAreaAllowed(pickup, drop, config) {
-  if (!config?.strictAreaOrderFilter) return { allowed: true, matchedZone: null }
+/**
+ * Strict 20 KM (or Admin-configured radius) Haversine City Center Check.
+ * BOTH Pickup AND Drop locations must lie inside the active city radius.
+ */
+export function checkAreaAllowed(pickup, drop, config, opts = {}) {
+  if (!config?.strictAreaOrderFilter) return { allowed: true, matchedZone: null, message: '' }
+  const activeLocs = (config.serviceLocations || []).filter(
+    (l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions')
+  )
   const activeZones = (config.geofencingZones || []).filter((z) => z.status === 'Active')
-  const activeLocs = (config.serviceLocations || []).filter((l) => l.status === 'Active')
-  if (activeZones.length === 0 && activeLocs.length === 0) {
-    return { allowed: true, matchedZone: null }
+  const candidateCenters = [
+    ...activeLocs.map((l) => ({
+      ...l,
+      lat: l.lat ?? resolvePlaceLatLng(l.name)?.lat,
+      lng: l.lng ?? resolvePlaceLatLng(l.name)?.lng,
+      radiusKm: Number(l.radiusKm || DEFAULT_SERVICE_RADIUS_KM),
+    })),
+    ...activeZones.map((z) => ({
+      ...z,
+      lat: z.lat ?? resolvePlaceLatLng(z.location || z.name)?.lat,
+      lng: z.lng ?? resolvePlaceLatLng(z.location || z.name)?.lng,
+      radiusKm: Number(z.radiusKm || DEFAULT_SERVICE_RADIUS_KM),
+    })),
+  ].filter((c) => Number.isFinite(Number(c.lat)) && Number.isFinite(Number(c.lng)))
+
+  if (candidateCenters.length === 0) {
+    return { allowed: true, matchedZone: null, message: '' }
   }
 
-  const text = `${pickup || ''} ${drop || ''}`.toLowerCase()
+  const pCoords = resolvePlaceLatLng(pickup, opts?.pickupCoords)
+  const dCoords = resolvePlaceLatLng(drop, opts?.dropCoords)
+  const pText = String(pickup || '').toLowerCase()
+  const dText = String(drop || '').toLowerCase()
 
-  // Match against Geofencing Zones (keywords, location, name, pincode)
-  for (const zone of activeZones) {
-    const rawTokens = [zone.keywords, zone.location, zone.name, zone.pincode]
+  let closest = null
+
+  for (const center of candidateCenters) {
+    const rKm = Math.max(1, Number(center.radiusKm || DEFAULT_SERVICE_RADIUS_KM))
+    const pDist = pCoords ? haversineKm(center, pCoords) : null
+    const dDist = dCoords ? haversineKm(center, dCoords) : null
+
+    if (pDist != null && dDist != null) {
+      if (!closest || Math.max(pDist, dDist) < closest.maxDist) {
+        closest = { center, pDist, dDist, maxDist: Math.max(pDist, dDist), radiusKm: rKm }
+      }
+      if (pDist <= rKm && dDist <= rKm) {
+        return {
+          allowed: true,
+          matchedZone: center,
+          pickupDistKm: pDist,
+          dropDistKm: dDist,
+          radiusKm: rKm,
+          message: '',
+        }
+      }
+      continue
+    }
+
+    // Fallback when coordinates cannot be resolved from typed free text:
+    // require BOTH pickup and drop text to explicitly match the zone's city/keywords.
+    const tokens = [center.location, center.name, center.pincode, center.keywords]
       .filter(Boolean)
       .join(',')
-    const tokens = rawTokens
       .split(',')
       .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length >= 2 && t !== 'india' && t !== 'india (all regions)')
-    if (tokens.some((tok) => text.includes(tok))) {
-      return { allowed: true, matchedZone: zone }
+      .filter((t) => t.length >= 3 && t !== 'india')
+    const pOk = pDist != null ? pDist <= rKm : tokens.some((tok) => pText.includes(tok))
+    const dOk = dDist != null ? dDist <= rKm : !dText || tokens.some((tok) => dText.includes(tok))
+    if (pOk && dOk) {
+      return {
+        allowed: true,
+        matchedZone: center,
+        pickupDistKm: pDist,
+        dropDistKm: dDist,
+        radiusKm: rKm,
+        message: '',
+      }
     }
   }
 
-  // Also match against Admin Service Locations (city/area name & pincode)
-  for (const loc of activeLocs) {
-    const rawTokens = [loc.name, loc.pincode].filter(Boolean).join(',')
-    const tokens = rawTokens
-      .split(',')
-      .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length >= 2 && t !== 'india' && t !== 'india (all regions)')
-    if (tokens.some((tok) => text.includes(tok))) {
-      return { allowed: true, matchedZone: loc }
-    }
+  return {
+    allowed: false,
+    matchedZone: null,
+    nearestCity: closest?.center?.name || activeLocs[0]?.name || '',
+    pickupDistKm: closest?.pDist ?? null,
+    dropDistKm: closest?.dDist ?? null,
+    radiusKm: closest?.radiusKm || DEFAULT_SERVICE_RADIUS_KM,
+    message: 'ORDER NOT SERVICE AVAILABLE',
   }
-
-  return { allowed: false, matchedZone: null }
 }
 
 export function getDriverApprovalStatus(driver) {
