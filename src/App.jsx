@@ -153,6 +153,13 @@ export function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   )
 
+  const showToast = React.useCallback((message, type = 'success') => {
+    setToast({ message, type, id: Date.now() })
+    setTimeout(() => {
+      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
+    }, 3000)
+  }, [])
+
   // Keep tripHistoryRef + closedTripIdsRef always fresh (prevents stale closure bringing back completed trips!)
   useEffect(() => {
     tripHistoryRef.current = state.tripHistory || []
@@ -199,7 +206,7 @@ export function App() {
         showToast(`Booking ${openBookingId} declined.`, 'info')
       } else {
         setDismissedPopupIds((prev) => prev.filter((id) => id !== openBookingId))
-        navigateTab('home')
+        setState((prev) => ({ ...prev, activeTab: 'home' }))
       }
       params.delete('openBooking')
       params.delete('notifAction')
@@ -222,7 +229,7 @@ export function App() {
           }))
         } else {
           setDismissedPopupIds((prev) => prev.filter((id) => id !== msg.bookingId))
-          navigateTab('home')
+          setState((prev) => ({ ...prev, activeTab: 'home' }))
         }
       }
     }
@@ -230,14 +237,7 @@ export function App() {
     return () => {
       navigator.serviceWorker?.removeEventListener?.('message', onSwMessage)
     }
-  }, [state.screen])
-
-  const showToast = React.useCallback((message, type = 'success') => {
-    setToast({ message, type, id: Date.now() })
-    setTimeout(() => {
-      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
-    }, 3000)
-  }, [])
+  }, [state.screen, showToast])
 
   // Enforce verified Supabase Auth Driver session on mount (no unauthenticated auto-entry)
   useEffect(() => {
