@@ -1,18 +1,21 @@
 import React, { useState } from 'react'
 import {
   ArrowLeft,
+  BedDouble,
   Box,
   Check,
+  CheckCircle2,
   Clock,
   Download,
   FileText,
   KeyRound,
+  MapPin,
   MessageCircle,
   Minus,
-  Navigation,
   Phone,
   PhoneCall,
   Plus,
+  Send,
   Share2,
   ShieldAlert,
   ShieldCheck,
@@ -31,9 +34,11 @@ import {
   downloadTripInvoice,
   shareTripInvoice,
 } from '../lib/invoiceUtils'
+import { appendBookingChatMessage } from '../lib/supabaseClient'
 import { checkAreaAllowed } from '../admin/adminConfig'
 import {
   AMBULANCE_CATALOG,
+  getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
   RENTAL_TIME_SLOTS,
   SOS_NUMBER,
@@ -42,6 +47,7 @@ import {
 export function BookAmbulanceScreen({
   state,
   adminConfig,
+  bookedVehicleNames = [],
   showRouteMap = false,
   onBack,
   onUpdateField,
@@ -250,51 +256,86 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* Vehicle Options List */}
+      {/* Vehicle Options List with Full Medical Specs & Availability */}
       <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
         {vehicles.map((veh) => {
           const selected = chosenVehicle?.id === veh.id
           const price = getVehiclePrice(veh)
+          const specs = getVehicleMedicalSpecs(veh)
+          const isBooked = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
           return (
             <button
               key={veh.id}
               type="button"
               onClick={() => onSelectVehicle(veh.id)}
-              className={`w-full min-w-0 p-3 sm:p-3.5 flex items-center justify-between gap-2 sm:gap-3 text-left transition cursor-pointer ${
+              className={`w-full min-w-0 p-3 sm:p-3.5 flex flex-col gap-2 text-left transition cursor-pointer ${
                 selected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
               }`}
             >
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                <div className="w-12 h-10 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
-                  <AmbulanceIllustration className="w-12 h-8 sm:w-16 sm:h-10" />
+              <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="w-12 h-10 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+                    <AmbulanceIllustration className="w-12 h-8 sm:w-16 sm:h-10" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-display font-bold text-xs sm:text-sm text-slate-900 truncate max-w-full">
+                        {veh.name}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold shrink-0 ${
+                          isBooked
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {isBooked ? 'Busy • Next Driver' : 'Available'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                      Model: {specs.model} • {specs.patientCapacity}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {cat === 'Rental'
+                        ? `${state.rentalHours} hrs (${state.rentalHours * 10} km) • ${specs.driverInfo}`
+                        : `Est. ${veh.distanceKm} km (${veh.etaMin} min) • ${specs.driverInfo}`}
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-display font-bold text-xs sm:text-sm text-slate-900 truncate max-w-full">
-                      {veh.name}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[9px] sm:text-[10px] font-bold shrink-0">
-                      {veh.category}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                    {cat === 'Rental'
-                      ? `${state.rentalHours} hrs (${state.rentalHours * 10} km) • ${veh.desc}`
-                      : `${veh.etaMin} min • ${veh.distanceKm} km • ${veh.desc}`}
-                  </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
+                    ₹{price.toLocaleString('en-IN')}
+                  </span>
+                  <span
+                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                      selected ? 'border-green-600 bg-green-600' : 'border-slate-300'
+                    }`}
+                  >
+                    {selected && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white" />}
+                  </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
-                  ₹{price.toLocaleString('en-IN')}
-                </span>
-                <span
-                  className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                    selected ? 'border-green-600 bg-green-600' : 'border-slate-300'
-                  }`}
-                >
-                  {selected && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white" />}
+              <div className="flex flex-wrap gap-1 text-[10px] font-bold">
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{specs.acType}</span>
+                {specs.hasOxygen && (
+                  <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700">Oxygen</span>
+                )}
+                {specs.hasICU && (
+                  <span className="px-2 py-0.5 rounded bg-red-50 text-red-700">ICU</span>
+                )}
+                {specs.hasVentilator && (
+                  <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700">Ventilator</span>
+                )}
+                {specs.hasCardiacMonitor && (
+                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800">Cardiac Monitor</span>
+                )}
+                {specs.hasNICU && (
+                  <span className="px-2 py-0.5 rounded bg-pink-50 text-pink-700">NICU Incubator</span>
+                )}
+                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 truncate max-w-full">
+                  Equip: {specs.equipment.slice(0, 3).join(', ')}
                 </span>
               </div>
             </button>
@@ -574,8 +615,8 @@ export function BookAmbulanceScreen({
 export function LiveTrackingScreen({
   booking,
   completedBooking,
-  onAdvanceStage,
-  onCompleteRide,
+  linkedBedRequest = null,
+  customerName = 'Customer',
   onSubmitRating,
   onCancelBooking,
   onCallDriver,
@@ -586,9 +627,8 @@ export function LiveTrackingScreen({
   const [billNotice, setBillNotice] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatMsg, setChatMsg] = useState('')
-  const [chatLog, setChatLog] = useState([
-    { from: 'driver', text: 'I am on the way to your pickup location with siren priority.' },
-  ])
+  const [localSentMsgs, setLocalSentMsgs] = useState([])
+  const [routeMetrics, setRouteMetrics] = useState(null)
 
   if (!booking && completedBooking) {
     const inv = buildTripInvoiceData(completedBooking)
@@ -773,238 +813,400 @@ export function LiveTrackingScreen({
     )
   }
 
-  const stage = booking.stage
+  const stage = booking.stage || 'searching'
+  const isDriverAssigned = Boolean(
+    booking.driverAssigned ||
+      (booking.driverId && booking.driverId !== 'PENDING') ||
+      stage !== 'searching'
+  )
   const mapProgress =
-    stage === 'searching' ? 0.08 : stage === 'on_way' ? 0.52 : stage === 'arrived' ? 0.92 : 0.72
-
-  const bannerTitle =
     stage === 'searching'
-      ? 'Finding your ambulance...'
+      ? 0.08
       : stage === 'on_way'
-      ? 'Your ambulance is on the way'
+      ? 0.42
+      : stage === 'arrived' || stage === 'otp_verified'
+      ? 0.04
+      : 0.72
+
+  const currentStatusText =
+    stage === 'searching'
+      ? 'Searching Nearest Available Ambulance...'
+      : stage === 'on_way'
+      ? 'Driver Accepted Your Booking • Driver is Coming'
       : stage === 'arrived'
-      ? 'Driver has arrived'
-      : 'En route to Hospital'
+      ? 'Driver Reached Pickup Location'
+      : stage === 'otp_verified'
+      ? 'OTP Verified • Driver Starting Trip'
+      : 'Trip Started (Ongoing to Destination)'
+
+  const drvToPickupKm = routeMetrics?.driverToPickupKm ?? Number(booking.driverDistanceKm || 1.4)
+  const drvEtaMin = routeMetrics?.driverToPickupEtaMin ?? Number(booking.etaMin || 5)
+  const totalTripKm = routeMetrics?.pickupToDropKm ?? Number(booking.distanceKm || 3.5)
+
+  const mergedChat = (() => {
+    const map = new Map()
+    for (const m of [...(booking.chatMessages || []), ...localSentMsgs]) {
+      if (m?.id) map.set(m.id, m)
+    }
+    return Array.from(map.values()).sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0))
+  })()
+
+  const handleSendCustomerChat = async () => {
+    if (!chatMsg.trim()) return
+    const text = chatMsg.trim()
+    setChatMsg('')
+    const res = await appendBookingChatMessage(booking.id, {
+      from: 'customer',
+      senderName: customerName,
+      text,
+    })
+    if (Array.isArray(res?.chatMessages)) {
+      setLocalSentMsgs(res.chatMessages)
+    }
+  }
+
+  const timelineSteps = [
+    { key: 'assigned', label: 'Driver Assigned', done: isDriverAssigned },
+    { key: 'accepted', label: 'Driver Accepted', done: isDriverAssigned },
+    {
+      key: 'coming',
+      label: 'Driver is Coming',
+      done: isDriverAssigned && ['on_way', 'arrived', 'otp_verified', 'in_trip'].includes(stage),
+    },
+    {
+      key: 'arrived',
+      label: 'Reached Pickup',
+      done: ['arrived', 'otp_verified', 'in_trip'].includes(stage),
+    },
+    { key: 'started', label: 'Trip Started', done: stage === 'in_trip' },
+    { key: 'completed', label: 'Trip Completed', done: stage === 'completed' },
+  ]
+
+  const bedStatusLabel = linkedBedRequest
+    ? linkedBedRequest.otpVerified || linkedBedRequest.status === 'Admitted'
+      ? 'Bed Confirmed'
+      : linkedBedRequest.status === 'Accepted'
+      ? 'Accepted'
+      : linkedBedRequest.status === 'Rejected'
+      ? 'Rejected'
+      : 'Pending'
+    : null
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      {/* Top Status Pill + SOS */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">
           <span className="w-2.5 h-2.5 rounded-full bg-green-600 animate-pulse" />
-          {bannerTitle}
+          <span>{currentStatusText}</span>
         </div>
-        <button
-          type="button"
-          onClick={onOpenSos}
-          className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
-        >
-          <ShieldAlert className="w-3.5 h-3.5" />
-          SOS {SOS_NUMBER}
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-mono font-bold">
+            {booking.id}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenSos}
+            className="px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold flex items-center gap-1 cursor-pointer"
+          >
+            <ShieldAlert className="w-3.5 h-3.5" />
+            SOS {SOS_NUMBER}
+          </button>
+        </div>
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 px-2.5 sm:px-4 py-3 grid grid-cols-4 gap-1 text-center text-[10px] sm:text-xs font-bold">
-        {[
-          { key: 'searching', label: 'Booked' },
-          { key: 'on_way', label: 'On Way' },
-          { key: 'arrived', label: 'Arrived' },
-          { key: 'in_trip', label: 'On Trip' },
-        ].map((step, idx) => {
-          const order = ['searching', 'on_way', 'arrived', 'in_trip']
-          const done = order.indexOf(stage) >= idx
-          return (
-            <div key={step.key} className="flex flex-col sm:flex-row items-center justify-center gap-1">
-              <span
-                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${
-                  done ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'
-                }`}
-              >
-                {done ? '✓' : idx + 1}
-              </span>
-              <span className={`truncate max-w-full ${done ? 'text-slate-900' : 'text-slate-400'}`}>
-                {step.label}
-              </span>
+      {/* Linked Hospital Bed + Ambulance Dual Live Status Banner */}
+      {linkedBedRequest && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <BedDouble className="w-4 h-4 text-blue-700 shrink-0" />
+            <div className="min-w-0">
+              <div className="font-extrabold text-blue-950 truncate">
+                Linked Hospital Bed: {linkedBedRequest.acceptedHospitalName || linkedBedRequest.targetHospitalName}
+              </div>
+              <div className="text-[11px] text-blue-700">
+                Bed ID: {linkedBedRequest.id} • Hospital OTP: <strong>{linkedBedRequest.admissionOtp}</strong>
+              </div>
             </div>
-          )
-        })}
+          </div>
+          <span
+            className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+              bedStatusLabel === 'Bed Confirmed' || bedStatusLabel === 'Accepted'
+                ? 'bg-emerald-600 text-white'
+                : bedStatusLabel === 'Rejected'
+                ? 'bg-rose-600 text-white'
+                : 'bg-amber-400 text-slate-950'
+            }`}
+          >
+            Bed: {bedStatusLabel}
+          </span>
+        </div>
+      )}
+
+      {/* 6-Stage Ola/Uber Booking Status Timeline */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-3 py-3 grid grid-cols-3 sm:grid-cols-6 gap-2 text-center text-[10px] font-bold">
+        {timelineSteps.map((step, idx) => (
+          <div key={step.key} className="flex flex-col items-center gap-1">
+            <span
+              className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] shrink-0 ${
+                step.done ? 'bg-green-600 text-white' : 'bg-slate-200 text-slate-500'
+              }`}
+            >
+              {step.done ? '✓' : idx + 1}
+            </span>
+            <span className={`leading-tight ${step.done ? 'text-slate-900' : 'text-slate-400'}`}>
+              {step.label}
+            </span>
+          </div>
+        ))}
       </div>
 
+      {/* Top Live Google Map + Below Driver Panel (Ola/Uber Layout) */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
         <GoogleLiveAmbulanceMap
           pickup={booking.pickup}
           drop={booking.drop}
           fromCoordsOverride={booking.pickupCoords}
           toCoordsOverride={booking.dropCoords}
+          driverLiveCoords={booking.driverLiveCoords || null}
+          showNearbySwarm={stage === 'searching'}
+          onRouteMetrics={setRouteMetrics}
           animateLoop={stage === 'searching'}
           progress={mapProgress}
-          heightClass="h-60 sm:h-72"
+          heightClass="h-64 sm:h-76"
         />
 
-        <div className="px-4 py-2.5 bg-slate-50 border-y border-slate-100 flex items-center justify-between text-xs">
-          <div className="font-bold text-slate-800">
-            {stage === 'searching'
-              ? 'Matching nearest ambulance...'
-              : stage === 'on_way'
-              ? `Arriving in ${booking.etaMin} min (${booking.distanceKm} km)`
-              : stage === 'arrived'
-              ? 'Ambulance is waiting at pickup point'
-              : `Dropping at ${booking.drop}`}
+        {/* Google Maps Distance & Live ETA Bar */}
+        <div className="px-4 py-2.5 bg-slate-900 text-white grid grid-cols-3 gap-2 text-center text-[11px]">
+          <div>
+            <div className="text-slate-400 text-[10px]">Driver to Pickup</div>
+            <div className="font-extrabold text-lime-300">
+              {stage === 'in_trip' ? 'Picked Up' : `${drvToPickupKm} km`}
+            </div>
           </div>
-          <span className="text-green-700 font-bold text-[11px]">Live GPS Active</span>
+          <div className="border-x border-slate-700">
+            <div className="text-slate-400 text-[10px]">Pickup → Destination</div>
+            <div className="font-extrabold text-white">{totalTripKm} km</div>
+          </div>
+          <div>
+            <div className="text-slate-400 text-[10px]">Driver ETA</div>
+            <div className="font-extrabold text-emerald-400">
+              {stage === 'arrived' || stage === 'otp_verified'
+                ? 'At Pickup'
+                : stage === 'in_trip'
+                ? `${Math.max(2, Math.round(totalTripKm * 2.2))} min to Drop`
+                : `${drvEtaMin} min`}
+            </div>
+          </div>
         </div>
 
-        <div className="px-4 py-3 bg-amber-50/80 border-b border-amber-100 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-            <KeyRound className="w-4 h-4 text-amber-600" />
-            <span>Share OTP with Driver at Pickup</span>
-          </div>
-          <span className="px-3 py-1 rounded-lg bg-slate-900 text-lime-300 font-display font-extrabold tracking-widest text-sm">
-            {booking.otp}
-          </span>
-        </div>
-
-        <div className="p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <DriverAvatar name={booking.driverName} size="md" />
+        {/* Customer-Only 4-Digit Pickup OTP Banner */}
+        {stage !== 'in_trip' ? (
+          <div className="px-4 py-3 bg-amber-50/90 border-b border-amber-200 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+              <KeyRound className="w-4 h-4 text-amber-600 shrink-0" />
               <div>
-                <div className="font-display font-bold text-base text-slate-900">
-                  {booking.driverName}
-                </div>
-                <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                  <span>{booking.driverRating}</span>
-                  <span className="text-slate-400">(124 Trips)</span>
-                </div>
-                <div className="text-[11px] font-bold text-slate-700 mt-0.5">
-                  {booking.vehicleName} • {booking.vehicleNumber}
-                </div>
-                <div className="text-[11px] font-bold text-green-700 mt-0.5 inline-flex items-center gap-1">
-                  <ShieldCheck className="w-3 h-3" />
-                  Virtual No: {maskPhoneToVirtual(booking.driverPhone || '8658941501')} (Personal Private)
-                </div>
+                <span>Your Pickup Start OTP</span>
+                <span className="block text-[10px] font-semibold text-amber-700">
+                  Share with Driver ONLY when ambulance reaches pickup
+                </span>
               </div>
             </div>
+            <span className="px-3 py-1 rounded-lg bg-slate-900 text-lime-300 font-display font-extrabold tracking-widest text-sm">
+              {booking.otp}
+            </span>
+          </div>
+        ) : (
+          <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between text-xs font-extrabold text-emerald-800">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              OTP Verified • Trip Started (Ongoing)
+            </span>
+            <span>Fare: ₹{Number(booking.fare || 0).toLocaleString('en-IN')}</span>
+          </div>
+        )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  onCallDriver(
-                    maskPhoneToVirtual(booking.driverPhone || '8658941501'),
-                    `${booking.driverName} (Virtual Bridge)`
-                  )
-                }
-                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-green-50 text-slate-800 hover:text-green-700 flex items-center justify-center border border-slate-200 cursor-pointer"
-                title="Call Driver via Masked Virtual Number"
-              >
-                <PhoneCall className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setChatOpen((v) => !v)}
-                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-blue-700 flex items-center justify-center border border-slate-200 cursor-pointer"
-                title="Message Driver"
-              >
-                <MessageCircle className="w-4 h-4" />
-              </button>
+        {/* Bottom Professional Ola/Uber Driver Details Panel */}
+        <div className="p-4 space-y-4">
+          {isDriverAssigned ? (
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                {booking.driverPhoto ? (
+                  <img
+                    src={booking.driverPhoto}
+                    alt={booking.driverName}
+                    className="w-14 h-14 rounded-2xl object-cover border-2 border-emerald-500 shrink-0"
+                  />
+                ) : (
+                  <DriverAvatar name={booking.driverName} size="md" />
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-display font-extrabold text-base text-slate-900 truncate">
+                      {booking.driverName}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                      Confirmed Driver
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mt-0.5">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span>{booking.driverRating || 4.9}</span>
+                    <span className="text-slate-400">
+                      • {booking.driverTripsCount || 128} Trips Completed
+                    </span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-800 mt-1">
+                    {booking.vehicleModel || booking.vehicleName} •{' '}
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-slate-950 font-mono">
+                      {booking.vehicleNumber}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-bold text-green-700 mt-1 inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Virtual No: {maskPhoneToVirtual(booking.driverPhone || '8658941501')}
+                  </div>
+                  {booking.driverLiveCoords?.lat && (
+                    <div className="text-[10px] font-semibold text-blue-700 mt-0.5">
+                      Driver Live GPS: {booking.driverLiveCoords.lat.toFixed(4)},{' '}
+                      {booking.driverLiveCoords.lng.toFixed(4)}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onCallDriver(
+                      maskPhoneToVirtual(booking.driverPhone || '8658941501'),
+                      `${booking.driverName} (Virtual Number)`
+                    )
+                  }
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Call Driver via Masked Virtual Number"
+                >
+                  <PhoneCall className="w-3.5 h-3.5" />
+                  Call
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatOpen((v) => !v)}
+                  className="relative px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Live Chat with Driver"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Chat
+                  {mergedChat.length > 0 && (
+                    <span className="px-1.5 rounded-full bg-lime-300 text-slate-950 text-[10px] font-extrabold">
+                      {mergedChat.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-display font-bold text-sm text-slate-900">
+                  Notifying Nearby Available Drivers...
+                </div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  As soon as a driver accepts, their photo, vehicle number, live GPS &amp; chat will appear here.
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold shrink-0">
+                Pending
+              </span>
+            </div>
+          )}
+
+          {/* Pickup & Destination Summary (Synchronized with Driver App) */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-xs">
+            <div className="flex items-start gap-2">
+              <MapPin className="w-4 h-4 text-green-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Pickup Location
+                </span>
+                <span className="font-bold text-slate-900">{booking.pickup}</span>
+              </div>
+            </div>
+            <div className="flex items-start gap-2">
+              <MapPin className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                  Destination Location
+                </span>
+                <span className="font-bold text-slate-900">{booking.drop}</span>
+              </div>
             </div>
           </div>
 
+          {/* Real-Time Synchronized Live Chat Drawer */}
           {chatOpen && (
-            <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
-              <div className="max-h-28 overflow-y-auto space-y-1.5 text-xs">
-                {chatLog.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className={`px-2.5 py-1.5 rounded-lg max-w-[85%] ${
-                      m.from === 'user'
-                        ? 'bg-green-600 text-white ml-auto'
-                        : 'bg-white border border-slate-200 text-slate-800'
-                    }`}
-                  >
-                    {m.text}
+            <div className="bg-slate-50 rounded-2xl p-3.5 border border-blue-200 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-extrabold text-blue-950">
+                <span>Live Chat with {isDriverAssigned ? booking.driverName : 'Driver Desk'}</span>
+                <span className="text-[10px] text-blue-600">Synced • ID {booking.id}</span>
+              </div>
+              <div className="max-h-36 overflow-y-auto space-y-1.5 text-xs">
+                {mergedChat.length === 0 ? (
+                  <div className="text-slate-400 text-[11px] py-2">
+                    Send a message to coordinate pickup landmark or patient needs...
                   </div>
-                ))}
+                ) : (
+                  mergedChat.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`px-3 py-1.5 rounded-xl max-w-[85%] ${
+                        m.from === 'customer'
+                          ? 'bg-[#16A34A] text-white ml-auto'
+                          : 'bg-white border border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      <div>{m.text}</div>
+                      <div className="text-[9px] opacity-75 mt-0.5">
+                        {m.senderName} • {m.time}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
               <div className="flex gap-1.5">
                 <input
                   value={chatMsg}
                   onChange={(e) => setChatMsg(e.target.value)}
-                  placeholder="Message driver..."
-                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white outline-none"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      handleSendCustomerChat()
+                    }
+                  }}
+                  placeholder="Type live message to driver..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white outline-none focus:border-blue-500"
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!chatMsg.trim()) return
-                    setChatLog((prev) => [
-                      ...prev,
-                      { from: 'user', text: chatMsg.trim() },
-                      { from: 'driver', text: 'Noted! Reaching in a couple of minutes.' },
-                    ])
-                    setChatMsg('')
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                  onClick={handleSendCustomerChat}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  Send
+                  <Send className="w-3.5 h-3.5" /> Send
                 </button>
               </div>
             </div>
           )}
 
-          <div className="space-y-2">
-            {stage === 'searching' && (
-              <button
-                type="button"
-                onClick={() => onAdvanceStage('on_way')}
-                className="w-full py-3 rounded-full bg-[#16A34A] text-white font-bold text-sm cursor-pointer"
-              >
-                Assign Driver Immediately →
-              </button>
-            )}
-
-            {stage === 'on_way' && (
-              <button
-                type="button"
-                onClick={() => onAdvanceStage('arrived')}
-                className="w-full py-3.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
-              >
-                Driver Arrived at Pickup →
-              </button>
-            )}
-
-            {stage === 'arrived' && (
-              <button
-                type="button"
-                onClick={() => onAdvanceStage('in_trip')}
-                className="w-full py-3.5 rounded-full bg-[#111827] hover:bg-black text-white font-bold text-sm cursor-pointer"
-              >
-                Start Ride (OTP {booking.otp} Verified)
-              </button>
-            )}
-
-            {stage === 'in_trip' && (
-              <button
-                type="button"
-                onClick={() => onCompleteRide(booking)}
-                className="w-full py-3.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Navigation className="w-4 h-4" />
-                Reached Hospital • Complete Ride (₹{booking.fare})
-              </button>
-            )}
-
-            {stage !== 'in_trip' && (
-              <button
-                type="button"
-                onClick={() => onCancelBooking(booking)}
-                className="w-full py-2.5 rounded-full border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs cursor-pointer"
-              >
-                Cancel Booking
-              </button>
-            )}
-          </div>
+          {stage !== 'in_trip' && (
+            <button
+              type="button"
+              onClick={() => onCancelBooking(booking)}
+              className="w-full py-2.5 rounded-full border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs cursor-pointer"
+            >
+              Cancel Booking
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -58,7 +58,7 @@ const KNOWN_PLACE_COORDS = [
   { match: 'amri', lat: 20.2611, lng: 85.7815 },
 ]
 
-function parseOrLookupLocalCoords(label, fallback) {
+export function parseOrLookupLocalCoords(label, fallback = { lat: 22.7196, lng: 75.8577 }) {
   const s = String(label || '').trim()
   const coordMatch = s.match(/(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/)
   if (coordMatch) {
@@ -86,7 +86,7 @@ function latLngToWorld(lat, lng, zoom) {
   return { x, y }
 }
 
-function calcRoadKm(a, b) {
+export function calcRoadKm(a, b) {
   const R = 6371
   const dLat = ((b.lat - a.lat) * Math.PI) / 180
   const dLng = ((b.lng - a.lng) * Math.PI) / 180
@@ -138,6 +138,9 @@ export function GoogleLiveAmbulanceMap({
   drop = 'Bombay Hospital, Indore',
   fromCoordsOverride = null,
   toCoordsOverride = null,
+  driverLiveCoords = null,
+  showNearbySwarm = true,
+  onRouteMetrics = null,
   animateLoop = true,
   progress = 0.45,
   heightClass = 'h-56 sm:h-64',
@@ -149,6 +152,7 @@ export function GoogleLiveAmbulanceMap({
   const [sdkReady, setSdkReady] = useState(false)
   const [googleRouteStats, setGoogleRouteStats] = useState(null)
   const gMapDivRef = useRef(null)
+  const gLiveDriverMarkerRef = useRef(null)
   const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
 
   useEffect(() => {
@@ -207,34 +211,57 @@ export function GoogleLiveAmbulanceMap({
           title: pickup || 'Pickup (FROM)',
         })
 
-        // 7 always-visible patrolling Ambulance markers near Customer FROM
         const ambIcon = {
           url: AMBULANCE_MARKER_SVG,
-          scaledSize: new g.maps.Size(34, 24),
-          anchor: new g.maps.Point(17, 12),
+          scaledSize: new g.maps.Size(36, 26),
+          anchor: new g.maps.Point(18, 13),
         }
-        const nearbyMarkers = NEARBY_FROM_AMBULANCES.map((a, idx) => {
-          const baseDLat = a.dy * -0.00018
-          const baseDLng = a.dx * 0.00018
-          const marker = new g.maps.Marker({
-            position: { lat: fromCoords.lat + baseDLat, lng: fromCoords.lng + baseDLng },
+
+        // Dedicated live assigned Driver marker when tracking an active booking
+        if (!showNearbySwarm) {
+          const initPos =
+            driverLiveCoords?.lat && driverLiveCoords?.lng
+              ? { lat: driverLiveCoords.lat, lng: driverLiveCoords.lng }
+              : {
+                  lat: fromCoords.lat + (toCoords.lat - fromCoords.lat) * Math.max(0, Math.min(1, progress)),
+                  lng: fromCoords.lng + (toCoords.lng - fromCoords.lng) * Math.max(0, Math.min(1, progress)),
+                }
+          gLiveDriverMarkerRef.current = new g.maps.Marker({
+            position: initPos,
             map,
             icon: ambIcon,
-            title: `Ambulance ${idx + 1} (Nearby FROM)`,
+            title: 'Assigned Live Ambulance',
+            zIndex: 999,
           })
-          return { a, baseDLat, baseDLng, marker }
-        })
+        }
+
+        // 7 patrolling Ambulance markers near Customer FROM (only while browsing/searching)
+        const nearbyMarkers = showNearbySwarm
+          ? NEARBY_FROM_AMBULANCES.map((a, idx) => {
+              const baseDLat = a.dy * -0.00018
+              const baseDLng = a.dx * 0.00018
+              const marker = new g.maps.Marker({
+                position: { lat: fromCoords.lat + baseDLat, lng: fromCoords.lng + baseDLng },
+                map,
+                icon: ambIcon,
+                title: `Ambulance ${idx + 1} (Nearby FROM)`,
+              })
+              return { a, baseDLat, baseDLng, marker }
+            })
+          : []
 
         let step = 0
-        patrolTimer = window.setInterval(() => {
-          step = (step + 1) % 10000
-          nearbyMarkers.forEach(({ a, baseDLat, baseDLng, marker }) => {
-            marker.setPosition({
-              lat: fromCoords.lat + baseDLat + Math.cos(step * a.speed + a.phase) * 0.0009,
-              lng: fromCoords.lng + baseDLng + Math.sin(step * a.speed + a.phase) * 0.0009,
+        if (nearbyMarkers.length > 0) {
+          patrolTimer = window.setInterval(() => {
+            step = (step + 1) % 10000
+            nearbyMarkers.forEach(({ a, baseDLat, baseDLng, marker }) => {
+              marker.setPosition({
+                lat: fromCoords.lat + baseDLat + Math.cos(step * a.speed + a.phase) * 0.0009,
+                lng: fromCoords.lng + baseDLng + Math.sin(step * a.speed + a.phase) * 0.0009,
+              })
             })
-          })
-        }, 550)
+          }, 550)
+        }
 
         if (hasDrop) {
           const dropMarker = new g.maps.Marker({
@@ -285,9 +312,52 @@ export function GoogleLiveAmbulanceMap({
     })
     return () => {
       active = false
+      gLiveDriverMarkerRef.current = null
       if (patrolTimer) window.clearInterval(patrolTimer)
     }
-  }, [apiKey, fromCoords.lat, fromCoords.lng, toCoords.lat, toCoords.lng, pickup, drop, hasDrop])
+  }, [apiKey, fromCoords.lat, fromCoords.lng, toCoords.lat, toCoords.lng, pickup, drop, hasDrop, showNearbySwarm])
+
+  // Smoothly update assigned Driver's live marker position & report distance/ETA metrics
+  useEffect(() => {
+    const activeDrvPos =
+      driverLiveCoords?.lat && driverLiveCoords?.lng
+        ? { lat: Number(driverLiveCoords.lat), lng: Number(driverLiveCoords.lng) }
+        : {
+            lat: fromCoords.lat + (toCoords.lat - fromCoords.lat) * Math.max(0, Math.min(1, progress)),
+            lng: fromCoords.lng + (toCoords.lng - fromCoords.lng) * Math.max(0, Math.min(1, progress)),
+          }
+    if (gLiveDriverMarkerRef.current) {
+      try {
+        gLiveDriverMarkerRef.current.setPosition(activeDrvPos)
+      } catch {
+        // ignore
+      }
+    }
+    if (typeof onRouteMetrics === 'function') {
+      const drvToPickupKm = calcRoadKm(activeDrvPos, fromCoords)
+      const drvToPickupEtaMin = Math.max(1, Math.round(drvToPickupKm * 2.4))
+      const totalTripKm = googleRouteStats?.km || (hasDrop ? calcRoadKm(fromCoords, toCoords) : 0)
+      const totalTripMin = googleRouteStats?.min || Math.max(4, Math.round(totalTripKm * 2.6))
+      onRouteMetrics({
+        driverToPickupKm: drvToPickupKm,
+        driverToPickupEtaMin: drvToPickupEtaMin,
+        pickupToDropKm: totalTripKm,
+        pickupToDropMin: totalTripMin,
+      })
+    }
+  }, [
+    driverLiveCoords?.lat,
+    driverLiveCoords?.lng,
+    progress,
+    fromCoords.lat,
+    fromCoords.lng,
+    toCoords.lat,
+    toCoords.lng,
+    googleRouteStats?.km,
+    googleRouteStats?.min,
+    hasDrop,
+    onRouteMetrics,
+  ])
 
   useEffect(() => {
     const patrolTimer = window.setInterval(() => {
@@ -1066,6 +1136,315 @@ export function CityMap({
           GPS Active • {pickup}
         </div>
       )}
+    </div>
+  )
+}
+
+const DARK_GOOGLE_MAP_STYLES = [
+  { elementType: 'geometry', stylers: [{ color: '#1b2838' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#cbd5e1' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#0f172a' }] },
+  { featureType: 'administrative.locality', elementType: 'labels.text.fill', stylers: [{ color: '#f8fafc' }] },
+  { featureType: 'poi', elementType: 'labels.text.fill', stylers: [{ color: '#f59e0b' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#162836' }] },
+  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#2b3d54' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#1e293b' }] },
+  { featureType: 'road.highway', elementType: 'geometry', stylers: [{ color: '#3b5372' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#0f172a' }] },
+]
+
+/**
+ * Dark-Theme Google Map for Driver Home Screen (matching Screenshot 1) with live Ambulance marker,
+ * pulsing blue GPS circle, recenter button, and bottom floating KPI cards.
+ */
+export function DriverDarkHomeMap({
+  coords,
+  fallbackPlace = 'Indore, Madhya Pradesh',
+  todayEarnings = 0,
+  ridesCompleted = 0,
+  vehiclesAvailable = 1,
+  onDetectGps,
+  onOpenEarnings,
+  onOpenTrips,
+  onOpenVehicle,
+}) {
+  const mapRef = useRef(null)
+  const gMapObjRef = useRef(null)
+  const markerRef = useRef(null)
+  const circleRef = useRef(null)
+  const [sdkReady, setSdkReady] = useState(false)
+  const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
+
+  const center = useMemo(() => {
+    if (coords?.lat && coords?.lng) return { lat: Number(coords.lat), lng: Number(coords.lng) }
+    return parseOrLookupLocalCoords(fallbackPlace, { lat: 20.2961, lng: 85.8245 })
+  }, [coords?.lat, coords?.lng, fallbackPlace])
+
+  useEffect(() => {
+    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    window.addEventListener('saiseva_gmap_key_updated', refresh)
+    if (!getGoogleMapsApiKey()) {
+      syncGoogleMapsKeyFromSupabase().then((k) => {
+        if (k) setApiKey(k)
+      })
+    }
+    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+  }, [])
+
+  useEffect(() => {
+    if (!apiKey) return
+    let active = true
+    loadGoogleMapsSdk(apiKey).then((g) => {
+      if (!active || !g?.maps || !mapRef.current) return
+      try {
+        const map = new g.maps.Map(mapRef.current, {
+          center,
+          zoom: 15,
+          styles: DARK_GOOGLE_MAP_STYLES,
+          disableDefaultUI: true,
+          zoomControl: false,
+          gestureHandling: 'cooperative',
+        })
+        gMapObjRef.current = map
+        circleRef.current = new g.maps.Circle({
+          strokeColor: '#60A5FA',
+          strokeOpacity: 0.45,
+          strokeWeight: 1.5,
+          fillColor: '#3B82F6',
+          fillOpacity: 0.22,
+          map,
+          center,
+          radius: 170,
+        })
+        markerRef.current = new g.maps.Marker({
+          position: center,
+          map,
+          icon: {
+            url: AMBULANCE_MARKER_SVG,
+            scaledSize: new g.maps.Size(44, 30),
+            anchor: new g.maps.Point(22, 15),
+          },
+          title: 'Your Live Ambulance GPS',
+        })
+        setSdkReady(true)
+      } catch {
+        setSdkReady(false)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [apiKey])
+
+  useEffect(() => {
+    if (gMapObjRef.current && markerRef.current) {
+      markerRef.current.setPosition(center)
+      circleRef.current?.setCenter(center)
+      gMapObjRef.current.panTo(center)
+    }
+  }, [center.lat, center.lng])
+
+  return (
+    <div className="relative w-full h-[430px] sm:h-[470px] rounded-3xl overflow-hidden border border-slate-800 bg-[#1b2838] shadow-xl select-none">
+      {/* Official Google Dark Map Canvas */}
+      <div ref={mapRef} className="absolute inset-0 w-full h-full" />
+
+      {/* Fallback Dark Road Grid if Google SDK key is loading */}
+      {!sdkReady && (
+        <div className="absolute inset-0 bg-[#1b2838] flex items-center justify-center">
+          <svg viewBox="0 0 400 420" className="w-full h-full opacity-80">
+            <path
+              d="M0 90 L400 130 M40 0 L130 420 M240 0 L190 420 M0 260 L400 220 M0 350 L400 330 M310 0 L360 420"
+              stroke="#2e4460"
+              strokeWidth="8"
+              fill="none"
+            />
+            <path
+              d="M80 0 L40 420 M0 180 L400 175 M140 80 L310 290 M60 310 L350 90"
+              stroke="#24374e"
+              strokeWidth="3"
+              fill="none"
+            />
+          </svg>
+          <div className="absolute flex flex-col items-center">
+            <div className="w-24 h-24 rounded-full bg-blue-500/20 border border-blue-400/40 flex items-center justify-center animate-pulse">
+              <div className="flex flex-col items-center">
+                <AmbulanceIllustration className="w-14 h-9 drop-shadow-lg" sirenOn />
+                <span className="w-3.5 h-3.5 rounded-full bg-blue-500 border-2 border-white shadow -mt-1" />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Top-Right Recenter GPS Button */}
+      <button
+        type="button"
+        onClick={() => {
+          onDetectGps?.()
+          if (gMapObjRef.current) gMapObjRef.current.panTo(center)
+        }}
+        className="absolute top-4 right-4 z-20 w-11 h-11 rounded-xl bg-slate-200/95 hover:bg-white text-slate-800 shadow-lg flex items-center justify-center cursor-pointer"
+        title="Center on Current GPS"
+      >
+        <Crosshair className="w-5 h-5" />
+      </button>
+
+      {/* Bottom 3 White Floating Summary Cards (Matching Screenshot 1) */}
+      <div className="absolute inset-x-3 bottom-4 z-20 grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenEarnings}
+          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
+        >
+          <div className="text-blue-600 font-extrabold text-xs">₹</div>
+          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
+            ₹{Number(todayEarnings || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+            Today Earnings
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTrips}
+          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
+        >
+          <Navigation className="w-4 h-4 text-[#0B5ED7] mx-auto" />
+          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
+            {ridesCompleted}
+          </div>
+          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+            Rides Completed
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenVehicle}
+          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
+        >
+          <MapPin className="w-4 h-4 text-[#0B5ED7] mx-auto" />
+          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
+            {vehiclesAvailable}
+          </div>
+          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+            Vehicles Available
+          </div>
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Interactive Google Map for Admin Panel -> Fair & Location Lock:
+ * Visualizes locked service areas + radius circles & lets Admin click on Google Map to pick/lock a zone.
+ */
+export function AdminLockZoneGoogleMap({ locations = [], defaultRadiusKm = 35, onPickLocation }) {
+  const mapDivRef = useRef(null)
+  const [sdkReady, setSdkReady] = useState(false)
+  const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
+
+  useEffect(() => {
+    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    window.addEventListener('saiseva_gmap_key_updated', refresh)
+    if (!getGoogleMapsApiKey()) {
+      syncGoogleMapsKeyFromSupabase().then((k) => {
+        if (k) setApiKey(k)
+      })
+    }
+    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+  }, [])
+
+  const resolvedZones = useMemo(
+    () =>
+      (locations || []).map((loc) => {
+        const c =
+          loc.lat && loc.lng
+            ? { lat: Number(loc.lat), lng: Number(loc.lng) }
+            : parseOrLookupLocalCoords(`${loc.name || ''} ${loc.pincode || ''}`, {
+                lat: 20.2961,
+                lng: 85.8245,
+              })
+        return {
+          ...loc,
+          lat: c.lat,
+          lng: c.lng,
+          radiusKm: Number(loc.radiusKm || defaultRadiusKm || 35),
+        }
+      }),
+    [locations, defaultRadiusKm]
+  )
+
+  useEffect(() => {
+    if (!apiKey) return
+    let active = true
+    loadGoogleMapsSdk(apiKey).then((g) => {
+      if (!active || !g?.maps || !mapDivRef.current) return
+      try {
+        const primary = resolvedZones[0] || { lat: 20.2961, lng: 85.8245 }
+        const map = new g.maps.Map(mapDivRef.current, {
+          center: { lat: primary.lat, lng: primary.lng },
+          zoom: resolvedZones.length > 0 ? 11 : 5,
+          mapTypeControl: false,
+          streetViewControl: false,
+        })
+
+        const bounds = new g.maps.LatLngBounds()
+        resolvedZones.forEach((z) => {
+          const activeZone = z.status !== 'Inactive'
+          const pos = { lat: z.lat, lng: z.lng }
+          bounds.extend(pos)
+          new g.maps.Marker({
+            position: pos,
+            map,
+            title: `${z.name} (${z.radiusKm} km Lock)`,
+          })
+          new g.maps.Circle({
+            map,
+            center: pos,
+            radius: z.radiusKm * 1000,
+            strokeColor: activeZone ? '#16A34A' : '#94A3B8',
+            strokeOpacity: 0.85,
+            strokeWeight: 2,
+            fillColor: activeZone ? '#22C55E' : '#CBD5E1',
+            fillOpacity: 0.18,
+          })
+        })
+        if (resolvedZones.length > 1) {
+          map.fitBounds(bounds, 40)
+        }
+
+        map.addListener('click', (ev) => {
+          const lat = Number(ev.latLng.lat().toFixed(5))
+          const lng = Number(ev.latLng.lng().toFixed(5))
+          onPickLocation?.({ lat, lng })
+        })
+
+        setSdkReady(true)
+      } catch {
+        setSdkReady(false)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [apiKey, resolvedZones])
+
+  return (
+    <div className="relative w-full h-72 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+      <div ref={mapDivRef} className="w-full h-full" />
+      {!sdkReady && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-xs font-bold text-slate-600 bg-slate-100 p-4 text-center">
+          <MapPin className="w-6 h-6 text-blue-600 mb-1" />
+          <span>Google Map Zone Viewer ({resolvedZones.length} Locked Location{resolvedZones.length === 1 ? '' : 's'})</span>
+        </div>
+      )}
+      <div className="absolute bottom-2.5 left-2.5 z-10 px-3 py-1.5 rounded-xl bg-slate-900/85 text-white text-[11px] font-bold shadow">
+        Tip: Click anywhere on Google Map to auto-fill Area &amp; Pincode for Location Lock
+      </div>
     </div>
   )
 }

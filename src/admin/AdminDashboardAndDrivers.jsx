@@ -134,6 +134,8 @@ export function AdminDashboardView({
   customers,
   customerBookings,
   driverTrips,
+  hospitals = [],
+  hospitalRequests = [],
   config,
   onNavigate,
   onResolveSos,
@@ -310,6 +312,210 @@ export function AdminDashboardView({
           </button>
         </div>
       </div>
+
+      {/* Live Real-Time Bed Applications, Ambulance Fleet & Driver Booking Assignment Control */}
+      {(() => {
+        const bedOnlyReqs = (hospitalRequests || []).filter((r) => r.kind !== 'Ambulance Order')
+        const pendingBeds = bedOnlyReqs.filter((r) => r.status === 'Waiting' || r.status === 'Pending')
+        const acceptedBeds = bedOnlyReqs.filter(
+          (r) =>
+            r.status === 'Accepted' ||
+            r.status === 'Admitted' ||
+            r.status === 'Bed Confirmed' ||
+            r.otpVerified
+        )
+        const rejectedBeds = bedOnlyReqs.filter((r) => r.status === 'Rejected')
+
+        const ambulanceBookings = (customerBookings || []).filter(
+          (b) => !b.kind || b.kind === 'Ambulance' || b.kind === 'Hospital Ambulance'
+        )
+        const activeAssignedBookings = ambulanceBookings.filter((b) => {
+          const st = String(b.status || '').trim()
+          const stg = String(b.stage || '').trim()
+          return (
+            b.driver_id &&
+            b.driver_id !== 'PENDING' &&
+            !['Completed', 'Cancelled', 'Rejected'].includes(st) &&
+            !['completed', 'cancelled'].includes(stg)
+          )
+        })
+        const bookedDriverIds = new Set(activeAssignedBookings.map((b) => String(b.driver_id)))
+        const bookedVehSet = new Set(
+          activeAssignedBookings
+            .map((b) => String(b.vehicle_number || b.vehicle_name || '').toLowerCase())
+            .filter(Boolean)
+        )
+        const fleetPool =
+          drivers.length > 0
+            ? drivers.map((d) => ({
+                id: d.id,
+                driverName: d.name,
+                vehicleName: d.vehicle_name || 'Ambulance',
+                vehicleNumber: d.vehicle_number || d.id,
+                isBooked:
+                  bookedDriverIds.has(String(d.id)) ||
+                  (d.vehicle_number && bookedVehSet.has(String(d.vehicle_number).toLowerCase())),
+              }))
+            : (config.fleetVehicles || []).slice(0, 12).map((fv) => ({
+                id: fv.id,
+                driverName: fv.assignedDriver || 'Fleet Partner',
+                vehicleName: fv.vehicleName,
+                vehicleNumber: fv.vehicleNumber,
+                isBooked: bookedVehSet.has(String(fv.vehicleNumber).toLowerCase()),
+              }))
+        const availableVehicles = fleetPool.filter((v) => !v.isBooked)
+        const bookedVehicles = fleetPool.filter((v) => v.isBooked)
+
+        return (
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display font-bold text-base text-slate-900">
+                  Real-Time Hospital Bed &amp; Ambulance Live Control
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Live Bed Applications, Available/Booked Vehicles, Hospital Beds &amp; Active Driver Locks
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold">
+                Real-Time Sync Active
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                <div className="text-[10px] font-bold text-blue-700">Bed Applications</div>
+                <div className="text-xl font-extrabold text-blue-950 mt-0.5">{bedOnlyReqs.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                <div className="text-[10px] font-bold text-amber-700">Beds Pending</div>
+                <div className="text-xl font-extrabold text-amber-900 mt-0.5">{pendingBeds.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div className="text-[10px] font-bold text-emerald-700">Beds Accepted</div>
+                <div className="text-xl font-extrabold text-emerald-900 mt-0.5">{acceptedBeds.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                <div className="text-[10px] font-bold text-rose-700">Beds Rejected</div>
+                <div className="text-xl font-extrabold text-rose-900 mt-0.5">{rejectedBeds.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                <div className="text-[10px] font-bold text-indigo-700">Ambulance Bookings</div>
+                <div className="text-xl font-extrabold text-indigo-950 mt-0.5">{ambulanceBookings.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-teal-50 border border-teal-200">
+                <div className="text-[10px] font-bold text-teal-700">Vehicles Available</div>
+                <div className="text-xl font-extrabold text-teal-900 mt-0.5">{availableVehicles.length}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-purple-50 border border-purple-200">
+                <div className="text-[10px] font-bold text-purple-700">Vehicles Booked</div>
+                <div className="text-xl font-extrabold text-purple-900 mt-0.5">{bookedVehicles.length}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+              {/* Available vs Booked Vehicles */}
+              <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div className="font-extrabold text-slate-800 flex items-center justify-between">
+                  <span>Live Vehicles Availability</span>
+                  <span className="text-[10px] text-emerald-700">
+                    {availableVehicles.length} Free / {bookedVehicles.length} Booked
+                  </span>
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                  {fleetPool.slice(0, 10).map((v) => (
+                    <div key={v.id} className="py-1.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{v.vehicleName}</div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {v.vehicleNumber} • {v.driverName}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+                          v.isBooked
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {v.isBooked ? 'Booked' : 'Available'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Hospital-Wise Available Beds */}
+              <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div className="font-extrabold text-slate-800 flex items-center justify-between">
+                  <span>Hospital Bed Availability</span>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('hospitals_manage')}
+                    className="text-[10px] text-blue-700 hover:underline cursor-pointer"
+                  >
+                    Manage →
+                  </button>
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                  {(hospitals || []).slice(0, 8).map((h) => {
+                    const totalBeds =
+                      Number(h.icuBeds || 0) +
+                      Number(h.oxygenBeds || 0) +
+                      Number(h.generalBeds || 0)
+                    return (
+                      <div key={h.id} className="py-1.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 truncate">{h.name}</div>
+                          <div className="text-[10px] text-slate-500">
+                            ICU: {h.icuBeds} • O₂: {h.oxygenBeds} • Gen: {h.generalBeds}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 text-[10px] font-extrabold shrink-0">
+                          {totalBeds} Beds
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Active Driver -> Booking Assignment */}
+              <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
+                <div className="font-extrabold text-slate-800 flex items-center justify-between">
+                  <span>Driver → Active Booking Lock</span>
+                  <span className="text-[10px] text-purple-700">
+                    {activeAssignedBookings.length} Active
+                  </span>
+                </div>
+                <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                  {activeAssignedBookings.length === 0 ? (
+                    <div className="py-6 text-center text-slate-400 text-[11px]">
+                      All online drivers are currently free &amp; available.
+                    </div>
+                  ) : (
+                    activeAssignedBookings.map((b) => (
+                      <div key={b.id} className="py-1.5 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 truncate">
+                            {b.driver_name} ({b.vehicle_number || b.driver_id})
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                            {b.status}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {b.id}: {b.pickup} → {b.drop_location}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Drivers Waiting For Approval Quick Queue on Overview */}
       {pendingDrivers.length > 0 && (
@@ -849,18 +1055,25 @@ export function AdminDriversSection({
     vehicleNumber: '',
     vehicleBrand: 'Maruti Suzuki',
     vehicleModel: 'Eeco Ambulance',
+    commissionMode: 'both',
+    commissionFixed: 50,
+    commissionPct: 10,
     enabledServices: { mini_ambulance: true },
   })
   const [blockModalDriver, setBlockModalDriver] = useState(null)
   const [blockReason, setBlockReason] = useState('Monthly recharge pending — please recharge to continue')
 
   const openVehicleModal = (drv) => {
+    const meta = getDriverMeta(drv)
     setVehicleModalDriver(drv)
     setVehicleDraft({
       vehicleName: drv.vehicle_name || 'Mini / BLS Ambulance',
       vehicleNumber: drv.vehicle_number || '',
       vehicleBrand: drv.vehicle_brand || 'Maruti Suzuki',
       vehicleModel: drv.vehicle_model || 'Eeco Ambulance',
+      commissionMode: meta.commissionMode || 'both',
+      commissionFixed: Number(meta.commissionFixed ?? 50),
+      commissionPct: Number(meta.commissionPct ?? 10),
       enabledServices: drv.enabled_services || { mini_ambulance: true },
     })
   }
@@ -1888,6 +2101,16 @@ export function AdminDriversSection({
                         <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
                           No: {d.vehicle_number || 'Not Set'}
                         </div>
+                        {(meta.commissionFixed !== undefined || meta.commissionPct !== undefined) && (
+                          <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                            Comm:{' '}
+                            {meta.commissionMode === 'fixed'
+                              ? `₹${meta.commissionFixed ?? 50}`
+                              : meta.commissionMode === 'percent'
+                              ? `${meta.commissionPct ?? 10}%`
+                              : `₹${meta.commissionFixed ?? 50} + ${meta.commissionPct ?? 10}%`}
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => openVehicleModal(d)}
@@ -2420,6 +2643,76 @@ export function AdminDriversSection({
                   onChange={(e) => setVehicleDraft((p) => ({ ...p, vehicleModel: e.target.value }))}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300"
                 />
+              </div>
+            </div>
+
+            {/* Fixed Amount (₹) & Percentage (%) Commission System for This Driver / Gadi */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-extrabold text-emerald-950">
+                  Driver Commission System (Fixed ₹ &amp; Percentage %)
+                </span>
+                <div className="flex gap-1">
+                  {[
+                    ['fixed', 'Fixed (₹)'],
+                    ['percent', 'Percent (%)'],
+                    ['both', 'Fixed + %'],
+                  ].map(([mKey, mLbl]) => (
+                    <button
+                      key={mKey}
+                      type="button"
+                      onClick={() => setVehicleDraft((p) => ({ ...p, commissionMode: mKey }))}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        vehicleDraft.commissionMode === mKey
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-white text-slate-700 border border-slate-200'
+                      }`}
+                    >
+                      {mLbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {vehicleDraft.commissionMode !== 'percent' && (
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Fixed Commission Amount (₹ per Ride)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={vehicleDraft.commissionFixed ?? 50}
+                      onChange={(e) =>
+                        setVehicleDraft((p) => ({
+                          ...p,
+                          commissionFixed: Number(e.target.value || 0),
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-bold"
+                    />
+                  </div>
+                )}
+                {vehicleDraft.commissionMode !== 'fixed' && (
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Commission Percentage (% per Ride)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={vehicleDraft.commissionPct ?? 10}
+                      onChange={(e) =>
+                        setVehicleDraft((p) => ({
+                          ...p,
+                          commissionPct: Number(e.target.value || 0),
+                        }))
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-bold"
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

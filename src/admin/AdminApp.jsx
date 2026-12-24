@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Bell,
   Building2,
-  Cog,
   Database,
   KeyRound,
   LayoutDashboard,
@@ -163,6 +162,9 @@ export default function AdminApp() {
         fetchAllSupabaseData(true)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_transactions' }, () => {
+        fetchAllSupabaseData(true)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, () => {
         fetchAllSupabaseData(true)
       })
       .subscribe()
@@ -438,16 +440,39 @@ export default function AdminApp() {
   }
 
   const handleAssignDriverVehicle = async (driver, draft) => {
+    const existingDocs = driver.documents || {}
+    const commMode = draft.commissionMode || 'both'
+    const commFixed = Math.max(0, Number(draft.commissionFixed ?? 50))
+    const commPct = Math.max(0, Number(draft.commissionPct ?? 10))
+    const updatedDocs = {
+      ...existingDocs,
+      _adminMeta: {
+        ...(existingDocs._adminMeta || {}),
+        commissionMode: commMode,
+        commissionFixed: commFixed,
+        commissionPct: commPct,
+      },
+    }
     const patch = {
       vehicle_name: draft.vehicleName,
       vehicle_number: draft.vehicleNumber.trim() || driver.vehicle_number,
       vehicle_brand: draft.vehicleBrand,
       vehicle_model: draft.vehicleModel,
       enabled_services: draft.enabledServices || {},
+      documents: updatedDocs,
       updated_at: new Date().toISOString(),
     }
     setDrivers((prev) => prev.map((d) => (d.id === driver.id ? { ...d, ...patch } : d)))
-    showToast(`Assigned ${patch.vehicle_name} (${patch.vehicle_number}) to ${driver.name}`, 'success')
+    showToast(
+      `Assigned ${patch.vehicle_name} (${patch.vehicle_number}) with Commission (${
+        commMode === 'fixed'
+          ? `₹${commFixed}`
+          : commMode === 'percent'
+          ? `${commPct}%`
+          : `₹${commFixed} + ${commPct}%`
+      }) to ${driver.name}`,
+      'success'
+    )
     const { error } = await supabase.from('drivers').update(patch).eq('id', driver.id)
     if (error) {
       showToast('Saved locally (Supabase sync delayed)', 'info')
@@ -743,31 +768,17 @@ export default function AdminApp() {
         ],
       },
       {
-        id: 'pricing',
-        defaultView: 'fare_manager',
-        label: '6. Fare & Settings',
-        icon: Cog,
-        tabs: [
-          { id: 'fare_manager', label: 'Vehicle Fares' },
-          { id: 'gadi_number_fare', label: 'Gadi Number Price + Dist/Comm' },
-          { id: 'set_price', label: 'Extra Charges (O2 / Shift / Rental)' },
-          { id: 'vehicle_types', label: 'Vehicle Types' },
-          { id: 'config_settings', label: 'System & Referral Settings' },
-          { id: 'master_rental_packages', label: 'Rental Packages' },
-          { id: 'master_driver_docs', label: 'Driver Docs Rules' },
-          { id: 'admins_list', label: 'Admin Password & Roles' },
-          { id: 'reports', label: 'Reports' },
-        ],
-      },
-      {
         id: 'fair_location',
         defaultView: 'location_fare_lock',
-        label: '7. Fair & Location Lock',
+        label: '6. Fair & Location Lock',
         icon: MapPin,
         tabs: [
-          { id: 'location_fare_lock', label: 'Location & Service Unable Lock' },
+          { id: 'location_fare_lock', label: 'Location Lock + Google Map' },
           { id: 'gadi_number_fare', label: 'Gadi Number Fare (035r51)' },
+          { id: 'fare_manager', label: 'Vehicle Fares' },
+          { id: 'set_price', label: 'Extra Charges (O2 / Shift / Rental)' },
           { id: 'service_locations', label: 'Service Locations Map' },
+          { id: 'admins_list', label: 'Admin Password & Roles' },
         ],
       },
     ]
@@ -1075,6 +1086,8 @@ export default function AdminApp() {
                 customers={customers}
                 customerBookings={customerBookings}
                 driverTrips={driverTrips}
+                hospitals={hospitals}
+                hospitalRequests={hospitalRequests}
                 config={config}
                 onNavigate={(viewId) => selectNavView(viewId)}
                 onResolveSos={(alertId) =>

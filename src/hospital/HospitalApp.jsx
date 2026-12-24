@@ -266,7 +266,7 @@ export default function HospitalApp() {
     () =>
       requests.filter(
         (r) =>
-          (r.status === 'Accepted' || r.status === 'Admitted') &&
+          (r.status === 'Accepted' || r.status === 'Admitted' || r.status === 'Bed Confirmed') &&
           r.acceptedHospitalId === currentHospitalId
       ),
     [requests, currentHospitalId]
@@ -534,6 +534,37 @@ export default function HospitalApp() {
       `OTP Verified! Patient Admitted & Commission ₹${feeDeduction} wallet se settle ho gaya.`,
       'success'
     )
+  }
+
+  const handleRejectBedRequest = async (req) => {
+    syncGuardTsRef.current = Date.now()
+    stopHospitalRingtone()
+    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
+    const now = Date.now()
+    const nextReqs = requests.map((r) =>
+      r.id === req.id
+        ? {
+            ...r,
+            status: 'Rejected',
+            rejectedHospitalId: currentHospital.id,
+            rejectedHospitalName: currentHospital.name,
+            updatedAt: now,
+          }
+        : r
+    )
+    setRequests(nextReqs)
+    await saveHospitalRequests(nextReqs)
+    if (req.kind !== 'Ambulance Order') {
+      await supabase
+        .from('customer_bookings')
+        .update({
+          status: 'Rejected',
+          driver_name: `${currentHospital.name} (Rejected)`,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', req.bookingId || req.id)
+    }
+    showToast(`Request ${req.id} marked Rejected. Customer notified instantly.`, 'info')
   }
 
   const handleManualForward = async (req) => {
@@ -1098,10 +1129,17 @@ export default function HospitalApp() {
               <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
                 <button
                   type="button"
+                  onClick={() => handleRejectBedRequest(req)}
+                  className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <X className="w-4 h-4" /> Reject
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleManualForward(req)}
                   className="px-4 py-2.5 rounded-xl bg-rose-50 border border-rose-300 hover:bg-rose-100 text-rose-700 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Forward className="w-4 h-4" /> Reject / Forward Next
+                  <Forward className="w-4 h-4" /> Forward Next
                 </button>
                 <button
                   type="button"
@@ -1334,7 +1372,8 @@ export default function HospitalApp() {
               acceptedByMe.map((req) => {
                 const pendingFee =
                   req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
-                const isAdmitted = req.otpVerified || req.status === 'Admitted'
+                const isAdmitted =
+                  req.otpVerified || req.status === 'Admitted' || req.status === 'Bed Confirmed'
                 return (
                   <div
                     key={req.id}
@@ -1353,7 +1392,7 @@ export default function HospitalApp() {
                               isAdmitted ? 'bg-emerald-600' : 'bg-amber-600'
                             }`}
                           >
-                            {isAdmitted ? 'Admitted (OTP Matched)' : 'Accepted • Waiting OTP'}
+                            {isAdmitted ? 'Bed Confirmed (OTP Matched)' : 'Accepted • Waiting OTP'}
                           </span>
                         </div>
                         <div className="text-slate-600">

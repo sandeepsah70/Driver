@@ -1,15 +1,18 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
+  CheckCircle2,
   Download,
-  ExternalLink,
   KeyRound,
   MapPin,
+  MessageCircle,
   Navigation,
   Phone,
   PhoneCall,
   Route,
+  Send,
   Share2,
   ShieldAlert,
   Siren,
@@ -17,13 +20,94 @@ import {
   User,
 } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
-import { CityMap } from './CityMap'
+import { GoogleLiveAmbulanceMap, parseOrLookupLocalCoords } from './CityMap'
 import { buildInvoiceText, downloadTripInvoice, shareTripInvoice } from '../lib/invoiceUtils'
+import {
+  appendBookingChatMessage,
+  fetchBookingTelemetry,
+  upsertBookingTelemetry,
+} from '../lib/supabaseClient'
 
-function buildGoogleMapsUrl(pickup, drop) {
-  const origin = encodeURIComponent(pickup || '')
-  const dest = encodeURIComponent(drop || '')
-  return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}&travelmode=driving`
+/**
+ * Interactive Slide-to-Start-Trip Slider:
+ * Unlocked ONLY after Customer OTP is verified on the server.
+ */
+function StartTripSlider({ onSlideConfirm, disabled = false }) {
+  const trackRef = useRef(null)
+  const draggingRef = useRef(false)
+  const confirmedRef = useRef(false)
+  const [dragPct, setDragPct] = useState(0)
+  const [confirmed, setConfirmed] = useState(false)
+
+  const updateFromClientX = (clientX) => {
+    if (!trackRef.current || confirmedRef.current || disabled) return
+    const rect = trackRef.current.getBoundingClientRect()
+    const thumbW = 48
+    const maxTravel = Math.max(1, rect.width - thumbW - 8)
+    const raw = clientX - rect.left - thumbW / 2 - 4
+    const pct = Math.max(0, Math.min(100, (raw / maxTravel) * 100))
+    setDragPct(pct)
+    if (pct >= 84 && !confirmedRef.current) {
+      confirmedRef.current = true
+      draggingRef.current = false
+      setConfirmed(true)
+      setDragPct(100)
+      onSlideConfirm?.()
+    }
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      onPointerMove={(e) => {
+        if (draggingRef.current) updateFromClientX(e.clientX)
+      }}
+      onPointerUp={() => {
+        if (!confirmedRef.current) setDragPct(0)
+        draggingRef.current = false
+      }}
+      onPointerCancel={() => {
+        if (!confirmedRef.current) setDragPct(0)
+        draggingRef.current = false
+      }}
+      className="relative w-full h-14 rounded-2xl bg-emerald-950 border-2 border-emerald-500 overflow-hidden select-none touch-none shadow-md flex items-center"
+    >
+      <div
+        className="absolute inset-y-0 left-0 bg-emerald-600/45 transition-all duration-75"
+        style={{ width: `${Math.max(14, dragPct)}%` }}
+      />
+      <div className="relative z-10 w-full text-center font-display font-extrabold text-xs sm:text-sm text-lime-200 tracking-wide pointer-events-none">
+        {confirmed ? 'Starting Trip (Ongoing)...' : 'Slide to Start Trip →'}
+      </div>
+      <button
+        type="button"
+        aria-label="Slide to Start Trip"
+        onPointerDown={(e) => {
+          if (disabled || confirmedRef.current) return
+          try {
+            e.currentTarget.setPointerCapture?.(e.pointerId)
+          } catch {
+            // ignore synthetic pointer events
+          }
+          draggingRef.current = true
+        }}
+        onClick={() => {
+          if (!disabled && !confirmedRef.current && dragPct >= 50) {
+            confirmedRef.current = true
+            setConfirmed(true)
+            setDragPct(100)
+            onSlideConfirm?.()
+          }
+        }}
+        style={{
+          left: `calc(4px + ${(dragPct / 100).toFixed(4)} * (100% - 56px))`,
+        }}
+        className="absolute top-1 bottom-1 w-12 rounded-xl bg-[#16A34A] hover:bg-emerald-500 text-white shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing z-20"
+      >
+        {confirmed ? <Check className="w-5 h-5 stroke-[3]" /> : <ArrowRight className="w-5 h-5" />}
+      </button>
+    </div>
+  )
 }
 
 export function InquiryDetailsScreen({
@@ -55,14 +139,11 @@ export function InquiryDetailsScreen({
           onClick={onBack}
           className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 hover:text-slate-950 cursor-pointer"
         >
-          <ArrowLeft className="w-4 h-4" /> Inquiry Details
+          <ArrowLeft className="w-4 h-4" /> Booking Details
         </button>
-        <div className="flex items-center gap-2">
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1">
-            <KeyRound className="w-3 h-3" /> OTP: {inquiry.otp}
-          </span>
-          <span className="text-xs font-bold text-slate-500">{inquiry.id}</span>
-        </div>
+        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          ID: {inquiry.id}
+        </span>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
@@ -116,23 +197,13 @@ export function InquiryDetailsScreen({
                   Freezer Box
                 </span>
               )}
-              {Number(inquiry.rentalHours || 0) > 0 && (
-                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-bold">
-                  {inquiry.rentalHours}h Rental
-                </span>
-              )}
-              {inquiry.patientAge && (
-                <span className="px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-[11px] font-bold">
-                  Age {inquiry.patientAge} {inquiry.disease ? `• ${inquiry.disease}` : ''}
-                </span>
-              )}
             </div>
           </div>
 
           <div className="flex items-start gap-3">
             <MapPin className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-semibold text-slate-400">Pickup</div>
+              <div className="text-xs font-semibold text-slate-400">Customer Pickup Location</div>
               <div className="text-sm font-bold text-slate-900">{inquiry.pickup}</div>
             </div>
           </div>
@@ -140,43 +211,32 @@ export function InquiryDetailsScreen({
           <div className="flex items-start gap-3">
             <MapPin className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-semibold text-slate-400">Drop</div>
+              <div className="text-xs font-semibold text-slate-400">Customer Destination Location</div>
               <div className="text-sm font-bold text-slate-900">{inquiry.drop}</div>
             </div>
           </div>
 
           <div className="flex items-center justify-between bg-slate-50 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-700">
-            <span>Distance: {inquiry.distanceKm} km</span>
+            <span>Total Distance: {inquiry.distanceKm} km</span>
             <span>Est. Time: {inquiry.etaMin} min</span>
             <span className="text-green-700 text-sm">₹{inquiry.fare}</span>
           </div>
         </div>
 
-        {/* Virtual Number Box */}
+        {/* Masked Virtual Number Box */}
         <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 flex items-center justify-between">
           <div>
-            <div className="text-[11px] font-semibold text-slate-400">Virtual Number</div>
+            <div className="text-[11px] font-semibold text-slate-400">Customer Virtual Number</div>
             <div className="text-sm font-bold text-slate-900">{inquiry.virtualNumber}</div>
           </div>
-          <div className="flex items-center gap-2">
-            <a
-              href={buildGoogleMapsUrl(inquiry.pickup, inquiry.drop)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              Google Maps
-            </a>
-            <button
-              type="button"
-              onClick={() => onCall(inquiry.virtualNumber, inquiry.patientName)}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              Call
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => onCall(inquiry.virtualNumber, inquiry.patientName)}
+            className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Phone className="w-3.5 h-3.5" />
+            Call Customer
+          </button>
         </div>
 
         <div className="grid grid-cols-2 gap-3 pt-1">
@@ -193,7 +253,7 @@ export function InquiryDetailsScreen({
             className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
           >
             <Navigation className="w-4 h-4" />
-            Accept & Verify OTP
+            Accept Booking
           </button>
         </div>
       </div>
@@ -203,28 +263,109 @@ export function InquiryDetailsScreen({
 
 export function ActiveNavigationScreen({
   trip,
-  vehicleOdometer: _vehicleOdometer,
+  driverName = 'Verified Driver',
+  liveCoords = null,
   sirenActive,
   onToggleSiren,
-  onVerifyStartTrip,
+  onMarkArrived,
+  onVerifyOtp,
+  onSlideStartTrip,
+  onCancelTrip,
   onEndTrip,
   onCall,
   onOpenSos,
   onBackHome,
-  showToast,
 }) {
   const [viewMode, setViewMode] = useState('map') // 'map' | 'details'
-  const [progress, setProgress] = useState(0.18)
+  const [progress, setProgress] = useState(() => (trip?.tripStarted ? 0.35 : 0.14))
   const [otpInput, setOtpInput] = useState('')
+  const [verifyingOtp, setVerifyingOtp] = useState(false)
+  const [otpError, setOtpError] = useState('')
+  const [chatOpen, setChatOpen] = useState(false)
+  const [chatText, setChatText] = useState('')
+  const [chatMessages, setChatMessages] = useState([])
+  const [routeMetrics, setRouteMetrics] = useState(null)
 
-  // Smooth simulated GPS movement along the route once OTP is verified
+  const fromCoords = parseOrLookupLocalCoords(trip?.pickup, { lat: 22.7196, lng: 75.8577 })
+  const toCoords = parseOrLookupLocalCoords(trip?.drop, { lat: 22.7533, lng: 75.8937 })
+
+  // Smooth GPS movement along route & real-time telemetry broadcast to Customer Google Map
   useEffect(() => {
-    if (!trip?.otpVerified) return
-    const timer = setInterval(() => {
-      setProgress((p) => (p >= 0.96 ? 0.96 : +(p + 0.015).toFixed(3)))
-    }, 900)
-    return () => clearInterval(timer)
-  }, [trip?.otpVerified])
+    if (!trip?.id) return
+    const timer = window.setInterval(() => {
+      setProgress((prev) => {
+        if (trip.tripStarted) {
+          return prev >= 0.96 ? 0.96 : +(prev + 0.02).toFixed(3)
+        }
+        if (trip.arrivedAtPickup || trip.otpVerified) {
+          return 0.02
+        }
+        return prev >= 0.18 ? 0.04 : +(prev + 0.02).toFixed(3)
+      })
+    }, 1800)
+    return () => window.clearInterval(timer)
+  }, [trip?.id, trip?.tripStarted, trip?.arrivedAtPickup, trip?.otpVerified])
+
+  const computedDriverCoords = trip
+    ? trip.tripStarted
+      ? {
+          lat: Number((fromCoords.lat + (toCoords.lat - fromCoords.lat) * progress).toFixed(6)),
+          lng: Number((fromCoords.lng + (toCoords.lng - fromCoords.lng) * progress).toFixed(6)),
+        }
+      : trip.arrivedAtPickup || trip.otpVerified
+      ? { lat: fromCoords.lat, lng: fromCoords.lng }
+      : liveCoords?.lat && liveCoords?.lng
+      ? liveCoords
+      : {
+          lat: Number((fromCoords.lat - 0.008 * (1 - progress * 4)).toFixed(6)),
+          lng: Number((fromCoords.lng - 0.006 * (1 - progress * 4)).toFixed(6)),
+        }
+    : null
+
+  // Push Driver's live GPS & pull Customer Live Chat in real time (poll + BroadcastChannel + storage)
+  useEffect(() => {
+    if (!trip?.id) return
+    let active = true
+    const pullChatOnly = async () => {
+      const tel = await fetchBookingTelemetry(trip.id)
+      if (active && Array.isArray(tel?.chatMessages)) {
+        setChatMessages(tel.chatMessages)
+      }
+    }
+    const syncTelemetry = async () => {
+      if (computedDriverCoords) {
+        await upsertBookingTelemetry(trip.id, {
+          driverCoords: computedDriverCoords,
+        })
+      }
+      await pullChatOnly()
+    }
+    syncTelemetry()
+    const poll = window.setInterval(syncTelemetry, 2500)
+    let bc = null
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        bc = new BroadcastChannel('sai_seva_orders_channel')
+        bc.onmessage = (ev) => {
+          if (ev?.data?.type === 'BOOKING_TELEMETRY' && ev?.data?.id === trip.id) {
+            pullChatOnly()
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    const onStorage = (e) => {
+      if (e.key === 'sai_seva_booking_live_telemetry_v1') pullChatOnly()
+    }
+    window.addEventListener('storage', onStorage)
+    return () => {
+      active = false
+      window.clearInterval(poll)
+      window.removeEventListener('storage', onStorage)
+      if (bc) bc.close()
+    }
+  }, [trip?.id, computedDriverCoords?.lat, computedDriverCoords?.lng])
 
   if (!trip) {
     return (
@@ -240,17 +381,48 @@ export function ActiveNavigationScreen({
     )
   }
 
-  const remainingKm = Math.max(0.1, trip.distanceKm * (1 - progress)).toFixed(1)
-  const remainingMin = Math.max(1, Math.round(trip.etaMin * (1 - progress)))
+  const totalDistanceKm = routeMetrics?.pickupToDropKm || trip.distanceKm
+  const remainingKm = trip.tripStarted
+    ? Math.max(0.2, totalDistanceKm * (1 - progress)).toFixed(1)
+    : (routeMetrics?.driverToPickupKm || 1.2).toFixed(1)
 
-  const handleVerifySubmit = (e) => {
+  const handleOtpSubmit = async (e) => {
     e.preventDefault()
-    if (otpInput.trim() !== String(trip.otp)) {
-      showToast(`Invalid OTP! Please enter patient OTP (${trip.otp})`, 'error')
-      return
+    setOtpError('')
+    setVerifyingOtp(true)
+    try {
+      const res = await onVerifyOtp(otpInput.trim())
+      if (res && res.ok === false) {
+        setOtpError(res.error || 'Invalid OTP! Trip cannot start.')
+      } else {
+        setOtpInput('')
+      }
+    } finally {
+      setVerifyingOtp(false)
     }
-    onVerifyStartTrip()
   }
+
+  const handleSendChat = async () => {
+    if (!chatText.trim()) return
+    const text = chatText.trim()
+    setChatText('')
+    const updated = await appendBookingChatMessage(trip.id, {
+      from: 'driver',
+      senderName: driverName,
+      text,
+    })
+    if (Array.isArray(updated?.chatMessages)) {
+      setChatMessages(updated.chatMessages)
+    }
+  }
+
+  const statusBadgeText = trip.tripStarted
+    ? 'ONGOING • TRIP STARTED'
+    : trip.otpVerified
+    ? 'OTP VERIFIED • SLIDE TO START'
+    : trip.arrivedAtPickup
+    ? 'REACHED PICKUP LOCATION'
+    : 'DRIVER EN ROUTE TO PICKUP'
 
   return (
     <div className="space-y-3">
@@ -259,7 +431,7 @@ export function ActiveNavigationScreen({
         <div className="flex items-center gap-2">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#16A34A] text-white text-xs font-extrabold tracking-wide shadow-sm">
             <span className="w-2 h-2 rounded-full bg-lime-300 animate-ping" />
-            {trip.otpVerified ? 'ON TRIP' : 'PICKUP & OTP'}
+            {statusBadgeText}
           </div>
           <button
             type="button"
@@ -279,7 +451,7 @@ export function ActiveNavigationScreen({
               viewMode === 'map' ? 'bg-slate-900 text-white' : 'text-slate-600'
             }`}
           >
-            Map Navigation
+            Live Google Map
           </button>
           <button
             type="button"
@@ -288,207 +460,285 @@ export function ActiveNavigationScreen({
               viewMode === 'details' ? 'bg-slate-900 text-white' : 'text-slate-600'
             }`}
           >
-            Active Details
+            Booking Details
           </button>
         </div>
       </div>
 
-      {/* OTP + Start Odometer Verification Gate before Trip Starts */}
-      {!trip.otpVerified && (
+      {/* Step 1: Mark Reached Pickup Location */}
+      {!trip.arrivedAtPickup && !trip.otpVerified && !trip.tripStarted && (
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-bold text-blue-950">
+            Driving to Customer Pickup ({remainingKm} km away)
+          </div>
+          <button
+            type="button"
+            onClick={onMarkArrived}
+            className="px-4 py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-extrabold cursor-pointer"
+          >
+            Reached Pickup Location
+          </button>
+        </div>
+      )}
+
+      {/* Step 2: Secure Customer OTP Verification (No OTP shown/leaked to Driver!) */}
+      {!trip.otpVerified && !trip.tripStarted && (
         <form
-          onSubmit={handleVerifySubmit}
-          className="bg-white rounded-2xl border-2 border-amber-400 p-4 sm:p-5 shadow-md space-y-3.5"
+          onSubmit={handleOtpSubmit}
+          className="bg-white rounded-2xl border-2 border-emerald-500 p-4 sm:p-5 shadow-md space-y-3"
         >
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                <KeyRound className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-display font-bold text-sm text-slate-900">
-                  Verify Start OTP
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  Ask {trip.patientName} for the 4-digit pickup OTP to begin trip
-                </p>
-              </div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
             </div>
-            <button
-              type="button"
-              onClick={() => setOtpInput(String(trip.otp))}
-              className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 hover:bg-amber-100 cursor-pointer"
-            >
-              Demo OTP: {trip.otp} (Auto-fill)
-            </button>
+            <div>
+              <h3 className="font-display font-bold text-sm text-slate-900">
+                Customer Pickup OTP Verification
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Ask {trip.patientName} for their 4-digit OTP (visible only on Customer App)
+              </p>
+            </div>
           </div>
 
-          <div>
-            <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-              4-Digit Start OTP *
-            </label>
+          <div className="flex gap-2">
             <input
               type="text"
+              inputMode="numeric"
               maxLength={4}
               value={otpInput}
-              onChange={(e) => setOtpInput(e.target.value)}
-              placeholder="Enter 4-digit OTP"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.4em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
+              onChange={(e) => {
+                setOtpError('')
+                setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+              }}
+              placeholder="Enter 4-digit Customer OTP"
+              className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
             />
-          </div>
-
-          <div className="flex flex-wrap gap-2">
             <button
               type="submit"
-              className="flex-1 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm shadow-xs cursor-pointer"
+              disabled={verifyingOtp}
+              className="px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0"
             >
-              Verify OTP &amp; Start Trip
+              {verifyingOtp ? 'Checking...' : 'Verify OTP'}
             </button>
-            <a
-              href={buildGoogleMapsUrl('Current Location', trip.pickup)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5"
-            >
-              <ExternalLink className="w-4 h-4" />
-              Pickup on Google Maps
-            </a>
           </div>
+
+          {otpError && (
+            <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+              {otpError}
+            </div>
+          )}
         </form>
+      )}
+
+      {/* Step 3: Start Trip Slider — Appears ONLY After OTP Is Verified */}
+      {trip.otpVerified && !trip.tripStarted && (
+        <div className="bg-white rounded-2xl border-2 border-emerald-500 p-4 shadow-md space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <span>Customer OTP Verified! Slide below to start trip:</span>
+          </div>
+          <StartTripSlider onSlideConfirm={onSlideStartTrip} />
+        </div>
       )}
 
       {viewMode === 'map' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <CityMap
-            mode="navigation"
+          <GoogleLiveAmbulanceMap
             pickup={trip.pickup}
             drop={trip.drop}
+            driverLiveCoords={computedDriverCoords}
+            showNearbySwarm={false}
+            animateLoop={false}
             progress={progress}
-            sirenActive={sirenActive}
-            onToggleSiren={onToggleSiren}
-            heightClass="h-72 sm:h-80"
+            onRouteMetrics={setRouteMetrics}
+            heightClass="h-68 sm:h-76"
           />
 
-          {/* Google Maps External Launch Bar + Route Progress */}
-          <div className="px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
-            <div className="flex items-center gap-2 flex-1 min-w-[180px] text-[11px] font-semibold text-slate-500">
-              <span>Route</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.02"
-                value={progress}
-                onChange={(e) => setProgress(parseFloat(e.target.value))}
-                className="flex-1 accent-green-600 cursor-pointer"
-              />
-              <span className="text-green-700 font-bold">{remainingKm} km left</span>
-            </div>
-
-            <a
-              href={buildGoogleMapsUrl(trip.pickup, trip.drop)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold inline-flex items-center gap-1.5 shadow-2xs"
-            >
-              <Navigation className="w-3.5 h-3.5" />
-              Navigate on Google Maps
-              <ExternalLink className="w-3 h-3" />
-            </a>
+          <div className="px-4 py-2.5 bg-slate-50 border-y border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+            <span>Total Distance: {totalDistanceKm} km</span>
+            <span className="text-green-700">
+              {trip.tripStarted ? `${remainingKm} km to Destination` : `${remainingKm} km to Pickup`}
+            </span>
+            <span>Fare: ₹{trip.fare}</span>
           </div>
 
           {/* Bottom Patient / Trip Card */}
-          <div className="p-4 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 border border-slate-200">
+          <div className="p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-700 border border-slate-200 shrink-0">
                   <User className="w-5 h-5" />
                 </div>
-                <div>
-                  <div className="font-display font-bold text-base text-slate-900 flex items-center gap-2">
-                    <span>{trip.patientName}</span>
-                    {trip.bookingType === 'Outstation' && (
-                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
-                        OUTSTATION
-                      </span>
-                    )}
+                <div className="min-w-0">
+                  <div className="font-display font-bold text-base text-slate-900 truncate">
+                    {trip.patientName}
                   </div>
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                     <span>{trip.rating}</span>
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span className="text-slate-400">• {trip.serviceType}</span>
+                    <span className="text-slate-400 truncate">• {trip.serviceType}</span>
+                  </div>
+                  <div className="text-[11px] font-bold text-emerald-700">
+                    Virtual No: {trip.virtualNumber}
                   </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => onCall(trip.virtualNumber, trip.patientName)}
-                className="w-11 h-11 rounded-full bg-slate-100 hover:bg-green-50 text-slate-800 hover:text-green-700 flex items-center justify-center border border-slate-200 cursor-pointer"
-                title="Call patient contact"
-              >
-                <PhoneCall className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setChatOpen((v) => !v)}
+                  className="relative w-10 h-10 rounded-full bg-blue-50 hover:bg-blue-100 text-blue-700 flex items-center justify-center border border-blue-200 cursor-pointer"
+                  title="Live Chat with Customer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  {chatMessages.length > 0 && (
+                    <span className="absolute -top-1 -right-1 px-1.5 rounded-full bg-blue-600 text-white text-[9px] font-extrabold">
+                      {chatMessages.length}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCall(trip.virtualNumber, trip.patientName)}
+                  className="w-10 h-10 rounded-full bg-emerald-50 hover:bg-emerald-100 text-green-700 flex items-center justify-center border border-emerald-200 cursor-pointer"
+                  title="Call customer via virtual number"
+                >
+                  <PhoneCall className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+
+            {chatOpen && (
+              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-2">
+                <div className="text-[11px] font-extrabold text-slate-600">
+                  Live Chat with {trip.patientName} (ID: {trip.id})
+                </div>
+                <div className="max-h-32 overflow-y-auto space-y-1.5 text-xs">
+                  {chatMessages.length === 0 ? (
+                    <div className="text-slate-400 text-[11px]">
+                      Send a quick message to update customer...
+                    </div>
+                  ) : (
+                    chatMessages.map((m) => (
+                      <div
+                        key={m.id}
+                        className={`px-2.5 py-1.5 rounded-lg max-w-[85%] ${
+                          m.from === 'driver'
+                            ? 'bg-emerald-600 text-white ml-auto'
+                            : 'bg-white border border-slate-200 text-slate-800'
+                        }`}
+                      >
+                        <div>{m.text}</div>
+                        <div className="text-[9px] opacity-75 mt-0.5">{m.time}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    value={chatText}
+                    onChange={(e) => setChatText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        handleSendChat()
+                      }
+                    }}
+                    placeholder="Type message to customer..."
+                    className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendChat}
+                    className="px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Send
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="bg-slate-50 rounded-xl p-3 space-y-2 border border-slate-100">
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-slate-800">
-                <span className="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0" />
-                <span>Pickup: {trip.pickup}</span>
+              <div className="flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-slate-800">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-600 shrink-0 mt-1.5" />
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Customer Pickup Location
+                  </span>
+                  <span>{trip.pickup}</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-slate-800">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0" />
-                <span>Drop: {trip.drop}</span>
+              <div className="flex items-start gap-2.5 text-xs sm:text-sm font-semibold text-slate-800">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600 shrink-0 mt-1.5" />
+                <div>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Customer Destination Location
+                  </span>
+                  <span>{trip.drop}</span>
+                </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onEndTrip(trip)}
-              disabled={!trip.otpVerified}
-              className={`w-full py-3.5 rounded-xl font-bold text-base shadow-sm flex items-center justify-center gap-2 ${
-                trip.otpVerified
-                  ? 'bg-[#16A34A] hover:bg-[#15803D] text-white cursor-pointer'
-                  : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              <span className="w-3.5 h-3.5 rounded-xs bg-current inline-block" />
-              {trip.otpVerified ? 'End Ride / Complete Trip' : 'Verify Start OTP First'}
-            </button>
+            {/* Step 4: Complete Trip button shown ONLY once Trip is Started (Ongoing) */}
+            {trip.tripStarted ? (
+              <button
+                type="button"
+                onClick={() => onEndTrip(trip)}
+                className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                Complete Trip • ₹{trip.fare}
+              </button>
+            ) : (
+              onCancelTrip && (
+                <button
+                  type="button"
+                  onClick={() => onCancelTrip(trip)}
+                  className="w-full py-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs cursor-pointer"
+                >
+                  Cancel Booking (Unlock Driver)
+                </button>
+              )
+            )}
           </div>
         </div>
       ) : (
-        /* Active Details View */
+        /* Booking Details View */
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
           <div className="flex justify-center">
             <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
               <span className="w-2.5 h-2.5 rounded-full bg-green-600 animate-pulse" />
-              {trip.otpVerified ? 'On Trip In Progress' : 'Waiting for OTP Verification'}
+              {statusBadgeText}
             </span>
           </div>
 
           <div className="flex justify-center">
-            <AmbulanceIllustration className="w-60 h-32" sirenOn={sirenActive} />
+            <AmbulanceIllustration className="w-56 h-28" sirenOn={sirenActive} />
           </div>
 
-          <div className="space-y-3 border-t border-slate-100 pt-3">
+          <div className="space-y-3 border-t border-slate-100 pt-3 text-xs sm:text-sm">
             <div className="flex items-start gap-3">
-              <MapPin className="w-5 h-5 text-slate-800 shrink-0 mt-0.5" />
+              <MapPin className="w-5 h-5 text-green-600 shrink-0 mt-0.5" />
               <div>
-                <div className="text-sm font-bold text-slate-900">
-                  Pickup: {remainingKm} km ({remainingMin} min)
-                </div>
-                <div className="text-xs text-slate-500">{trip.pickup}</div>
+                <div className="font-bold text-slate-900">Pickup Location</div>
+                <div className="text-slate-600">{trip.pickup}</div>
               </div>
             </div>
 
             <div className="flex items-start gap-3">
               <MapPin className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div>
-                <div className="text-sm font-bold text-slate-900">Drop: {trip.drop}</div>
-                <div className="text-xs text-slate-500">
-                  Fare: ₹{trip.fare} • {trip.serviceType}
-                </div>
+                <div className="font-bold text-slate-900">Destination Location</div>
+                <div className="text-slate-600">{trip.drop}</div>
               </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap justify-between gap-2 font-bold text-slate-800">
+              <span>Booking ID: {trip.id}</span>
+              <span>Total Distance: {totalDistanceKm} km</span>
+              <span className="text-green-700">Fare: ₹{trip.fare}</span>
             </div>
           </div>
 
@@ -511,33 +761,19 @@ export function ActiveNavigationScreen({
               className="py-3 rounded-xl bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Phone className="w-4 h-4" />
-              Call Patient
+              Call Customer
             </button>
           </div>
 
-          <a
-            href={buildGoogleMapsUrl(trip.pickup, trip.drop)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-2"
-          >
-            <Navigation className="w-4 h-4" />
-            Open Turn-by-Turn in Google Maps
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-
-          <button
-            type="button"
-            onClick={() => onEndTrip(trip)}
-            disabled={!trip.otpVerified}
-            className={`w-full py-3.5 rounded-xl font-bold text-sm shadow-sm ${
-              trip.otpVerified
-                ? 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
-                : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-            }`}
-          >
-            {trip.otpVerified ? 'End Trip & Generate Bill' : 'Verify Start OTP First'}
-          </button>
+          {trip.tripStarted && (
+            <button
+              type="button"
+              onClick={() => onEndTrip(trip)}
+              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm shadow-sm cursor-pointer"
+            >
+              Complete Trip &amp; Generate Bill
+            </button>
+          )}
         </div>
       )}
     </div>

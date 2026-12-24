@@ -34,7 +34,9 @@ import {
 } from '../lib/supabaseClient'
 import {
   AMBULANCE_CATALOG,
+  getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
+  HOSPITAL_ALL_11_AMBULANCES,
   HOSPITALS_LIST,
   REHAB_CENTERS_LIST,
   SOS_NUMBER,
@@ -668,7 +670,13 @@ export function CustomerHomeScreen({
   )
 }
 
-export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospitals }) {
+export function BedBookingScreen({
+  onBack,
+  onConfirmBed,
+  showToast,
+  dynamicHospitals,
+  bookedVehicleNames = [],
+}) {
   const [facilityKind, setFacilityKind] = useState(null) // null | 'hospital' | 'rehab'
   const [query, setQuery] = useState('')
   const [selectedPlace, setSelectedPlace] = useState(null)
@@ -679,6 +687,7 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
   const [docFileDataUrl, setDocFileDataUrl] = useState('')
   const [docFileType, setDocFileType] = useState('')
   const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
+  const [selectedHospitalVehicleId, setSelectedHospitalVehicleId] = useState('bls_eeco')
   const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | 'book_ambulance' | null
 
   const liveHospitals =
@@ -825,11 +834,31 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
                       {hosp.distanceKm} km • {hosp.area}
                     </div>
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          Number(hosp.icuBeds || 0) +
+                            Number(hosp.oxygenBeds || 0) +
+                            Number(hosp.generalBeds || 0) >
+                          0
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-700'
+                        }`}
+                      >
+                        {Number(hosp.icuBeds || 0) +
+                          Number(hosp.oxygenBeds || 0) +
+                          Number(hosp.generalBeds || 0) >
+                        0
+                          ? 'Beds Available (Instant)'
+                          : 'Beds Full'}
+                      </span>
                       <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-bold">
                         ICU: {hosp.icuBeds}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
                         O₂: {hosp.oxygenBeds}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-bold">
+                        Gen: {hosp.generalBeds ?? 10}
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold inline-flex items-center gap-0.5">
                         <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" /> {hosp.rating}
@@ -1025,6 +1054,90 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
               </div>
             </div>
 
+            {/* All 11 Hospital Ambulance Categories with Complete Medical Specs */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
+                <span>Select Ambulance (If Booking Bed + Ambulance Together)</span>
+                <span className="text-[10px] text-emerald-700 font-extrabold">All 11 Types</span>
+              </label>
+              <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
+                {HOSPITAL_ALL_11_AMBULANCES.map((veh) => {
+                  const specs = getVehicleMedicalSpecs(veh)
+                  const isPicked = selectedHospitalVehicleId === veh.id
+                  const isBusy = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
+                  return (
+                    <button
+                      key={veh.id}
+                      type="button"
+                      onClick={() => setSelectedHospitalVehicleId(veh.id)}
+                      className={`w-full p-2.5 rounded-xl border text-left transition cursor-pointer space-y-1.5 ${
+                        isPicked
+                          ? 'border-2 border-green-600 bg-emerald-50/50'
+                          : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <AmbulanceIllustration className="w-10 h-6 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 truncate">
+                              {veh.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 truncate">
+                              {specs.model} • {specs.patientCapacity}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-xs font-extrabold text-slate-900">
+                            ₹{Number(veh.price).toLocaleString('en-IN')}
+                          </div>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                              isBusy
+                                ? 'bg-rose-100 text-rose-700'
+                                : 'bg-emerald-100 text-emerald-800'
+                            }`}
+                          >
+                            {isBusy ? 'Unavailable' : 'Available'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1 text-[9px] font-bold">
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
+                          {specs.acType}
+                        </span>
+                        {specs.hasOxygen && (
+                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">O₂</span>
+                        )}
+                        {specs.hasICU && (
+                          <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700">ICU</span>
+                        )}
+                        {specs.hasVentilator && (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">
+                            Ventilator
+                          </span>
+                        )}
+                        {specs.hasCardiacMonitor && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
+                            Cardiac
+                          </span>
+                        )}
+                        {specs.hasNICU && (
+                          <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700">
+                            NICU
+                          </span>
+                        )}
+                        <span className="text-slate-500">
+                          • {selectedPlace.distanceKm || veh.distanceKm} km • {specs.driverInfo}
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
@@ -1100,6 +1213,9 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
                 type="button"
                 onClick={() => {
                   const action = pendingAction
+                  const chosenAmb =
+                    HOSPITAL_ALL_11_AMBULANCES.find((v) => v.id === selectedHospitalVehicleId) ||
+                    HOSPITAL_ALL_11_AMBULANCES[0]
                   setPendingAction(null)
                   onConfirmBed({
                     hospital: selectedPlace,
@@ -1112,6 +1228,7 @@ export function BedBookingScreen({ onBack, onConfirmBed, showToast, dynamicHospi
                     docFileType,
                     paymentScheme,
                     goToAmbulance: action === 'book_ambulance',
+                    linkedVehicle: action === 'book_ambulance' ? chosenAmb : null,
                   })
                   setSelectedPlace(null)
                   setPatientName('')

@@ -106,12 +106,14 @@ export function CustomerBookingsScreen({
         {list.map((b) => {
           const liveReq = hospitalRequests.find((r) => r.bookingId === b.id || r.id === b.id)
           const displayStatus = liveReq
-            ? liveReq.status === 'Admitted' || liveReq.otpVerified
-              ? `Admitted • ${liveReq.acceptedHospitalName || liveReq.targetHospitalName}`
+            ? liveReq.status === 'Admitted' || liveReq.status === 'Bed Confirmed' || liveReq.otpVerified
+              ? `Bed Confirmed • ${liveReq.acceptedHospitalName || liveReq.targetHospitalName}`
               : liveReq.status === 'Accepted'
-              ? `Accepted by ${liveReq.acceptedHospitalName}`
+              ? `Accepted • ${liveReq.acceptedHospitalName}`
+              : liveReq.status === 'Rejected'
+              ? `Rejected • ${liveReq.rejectedHospitalName || liveReq.targetHospitalName || ''}`
               : liveReq.status === 'Waiting'
-              ? `Calling ${liveReq.targetHospitalName}...`
+              ? `Pending • ${liveReq.targetHospitalName}`
               : liveReq.status
             : b.status
 
@@ -154,9 +156,10 @@ export function CustomerBookingsScreen({
                     className={`text-[11px] font-bold mt-0.5 ${
                       displayStatus.includes('Completed') ||
                       displayStatus.includes('Accepted') ||
+                      displayStatus.includes('Bed Confirmed') ||
                       displayStatus.includes('Admitted')
                         ? 'text-green-600'
-                        : displayStatus.includes('Calling')
+                        : displayStatus.includes('Pending') || displayStatus.includes('Calling')
                         ? 'text-amber-600'
                         : 'text-red-500'
                     }`}

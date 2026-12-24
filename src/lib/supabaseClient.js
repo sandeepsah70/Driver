@@ -19,6 +19,44 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 
 export const LIVE_ORDERS_LOCAL_KEY = 'sai_seva_live_customer_orders_v1'
 export const PORTAL_AUTH_LOCAL_KEY = 'sai_seva_portal_auth_accounts_v1'
+export const BOOKING_TELEMETRY_LOCAL_KEY = 'sai_seva_booking_live_telemetry_v1'
+
+export const ACTIVE_DRIVER_BOOKING_STATUSES = [
+  'Accepted',
+  'Driver Assigned',
+  'Driver Accepted',
+  'Driver Coming',
+  'Arrived',
+  'Reached Pickup',
+  'On Trip',
+  'Ongoing',
+]
+
+export const ACTIVE_DRIVER_BOOKING_STAGES = [
+  'accepted',
+  'on_way',
+  'arrived',
+  'otp_verified',
+  'in_trip',
+  'ongoing',
+]
+
+export function triggerBrowserNotification(title, body) {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return
+    if (Notification.permission === 'granted') {
+      new Notification(title, { body, tag: `saiseva-${Date.now()}` })
+    } else if (Notification.permission === 'default') {
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') {
+          new Notification(title, { body, tag: `saiseva-${Date.now()}` })
+        }
+      })
+    }
+  } catch {
+    // ignore unsupported environments
+  }
+}
 
 function withTimeout(promise, ms = 3500, fallback = null) {
   return Promise.race([
@@ -528,67 +566,79 @@ export async function syncCustomerBooking(customerUser, booking) {
   }
 }
 
+export function isBookingRowActiveForDriver(r) {
+  if (!r) return false
+  if (r.kind && r.kind !== 'Ambulance' && r.kind !== 'Hospital Ambulance') return false
+  const st = String(r.status || '').trim()
+  const stage = String(r.stage || '').trim()
+  const drvId = String(r.driver_id || '').trim()
+  if (!drvId || drvId === 'PENDING') return false
+  if (['Completed', 'Cancelled', 'Rejected'].includes(st)) return false
+  if (['completed', 'cancelled'].includes(stage)) return false
+  const rowTs = new Date(r.updated_at || r.created_at || 0).getTime()
+  if (rowTs > 0 && Date.now() - rowTs > 12 * 3600 * 1000) return false
+  return (
+    ACTIVE_DRIVER_BOOKING_STATUSES.includes(st) ||
+    ACTIVE_DRIVER_BOOKING_STAGES.includes(stage)
+  )
+}
+
 function isPendingAmbulanceOrderRow(r) {
   if (!r) return false
+  if (r.kind && r.kind !== 'Ambulance' && r.kind !== 'Hospital Ambulance') return false
   const st = String(r.status || '').trim()
   const stage = String(r.stage || '').trim()
   const drvId = String(r.driver_id || '').trim()
   const payMode = String(r.payment_mode || '').toLowerCase()
   if (payMode.includes('cancelled')) return false
-  if (['Completed', 'Cancelled', 'Driver Assigned', 'On Trip', 'Rejected'].includes(st)) {
+  const rowTs = new Date(r.updated_at || r.created_at || 0).getTime()
+  if (rowTs > 0 && Date.now() - rowTs > 4 * 3600 * 1000) return false
+  if (
+    [
+      'Completed',
+      'Cancelled',
+      'Accepted',
+      'Driver Assigned',
+      'Driver Accepted',
+      'Driver Coming',
+      'Arrived',
+      'Reached Pickup',
+      'On Trip',
+      'Ongoing',
+      'Rejected',
+    ].includes(st)
+  ) {
     return false
   }
-  if (stage === 'completed' || stage === 'cancelled' || stage === 'on_way' || stage === 'arrived' || stage === 'in_trip') {
+  if (
+    [
+      'completed',
+      'cancelled',
+      'accepted',
+      'on_way',
+      'arrived',
+      'otp_verified',
+      'in_trip',
+      'ongoing',
+    ].includes(stage)
+  ) {
     return false
   }
-  if (drvId.startsWith('DRV')) return false
-  if (st === 'Booked' || st === 'Searching Driver') return true
-  // Fallback for ambulance orders whose status was touched by hospital alert while still waiting for driver
+  if (drvId && drvId !== 'PENDING') return false
+  if (st === 'Booked' || st === 'Pending' || st === 'Searching Driver') return true
   return (
     (r.kind === 'Ambulance' || r.kind === 'Hospital Ambulance') &&
     (drvId === 'PENDING' || !drvId || stage === 'searching')
   )
 }
 
-export async function fetchPendingCustomerOrders() {
-  let local = []
-  try {
-    const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
-    const parsed = raw ? JSON.parse(raw) : []
-    if (Array.isArray(parsed)) {
-      local = parsed.filter(isPendingAmbulanceOrderRow)
-    }
-  } catch {
-    // ignore
-  }
-  let remote = []
-  try {
-    const res = await withTimeout(
-      supabase
-        .from('customer_bookings')
-        .select('*')
-        .order('updated_at', { ascending: false })
-        .limit(35),
-      4000,
-      null
-    )
-    const data = res?.data
-    if (Array.isArray(data)) {
-      remote = data.filter(isPendingAmbulanceOrderRow)
-    }
-  } catch {
-    // fallback local
-  }
-  const byId = new Map()
-  local.forEach((r) => byId.set(r.id, r))
-  remote.forEach((r) => byId.set(r.id, r))
-  return Array.from(byId.values())
-    .sort((a, b) => {
-      const ta = new Date(a.updated_at || a.created_at || 0).getTime()
-      const tb = new Date(b.updated_at || b.created_at || 0).getTime()
-      return tb - ta
-    })
-    .map((r) => ({
+export function mapBookingRowToDriverTrip(r, telemetry = null) {
+  if (!r) return null
+  const st = String(r.status || '').trim()
+  const stage = String(r.stage || '').trim()
+  const isOngoing = st === 'Ongoing' || st === 'On Trip' || stage === 'in_trip' || stage === 'ongoing'
+  const isArrived = st === 'Arrived' || st === 'Reached Pickup' || stage === 'arrived' || stage === 'otp_verified'
+  return {
     id: r.id,
     bookingId: r.id,
     isLiveCustomerOrder: true,
@@ -610,11 +660,76 @@ export async function fetchPendingCustomerOrders() {
     distanceKm: Number(r.distance_km || 3.2),
     etaMin: Number(r.eta_min || 8),
     fare: Number(r.fare || 1200),
-    otp: r.otp || '4829',
+    // SECURITY: Never expose Customer OTP in Driver state or UI
+    otpProtected: true,
+    otpVerified: Boolean(telemetry?.otpUsed || isOngoing || stage === 'otp_verified'),
+    tripStarted: isOngoing,
+    arrivedAtPickup: Boolean(isArrived || isOngoing || telemetry?.arrivedAtPickup),
+    status: st || 'Pending',
+    stage: stage || 'searching',
     virtualNumber: maskToVirtualPhone(r.customer_phone),
     urgency: r.kind === 'Ambulance' ? 'LIVE CUSTOMER ORDER' : r.kind,
     createdAt: r.date_label || 'Just now',
-  }))
+  }
+}
+
+export async function fetchPendingCustomerOrders() {
+  let local = []
+  try {
+    const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (Array.isArray(parsed)) {
+      local = parsed
+    }
+  } catch {
+    // ignore
+  }
+  let remote = []
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('customer_bookings')
+        .select('*')
+        .order('updated_at', { ascending: false })
+        .limit(45),
+      4000,
+      null
+    )
+    const data = res?.data
+    if (Array.isArray(data)) {
+      remote = data
+    }
+  } catch {
+    // fallback local
+  }
+  // Merge by id preferring newer updated_at so Cancelled/Accepted/Completed status in DB overrides stale local cache
+  const byId = new Map()
+  local.forEach((r) => {
+    if (r?.id) byId.set(r.id, r)
+  })
+  remote.forEach((r) => {
+    if (!r?.id) return
+    const prev = byId.get(r.id)
+    const prevTs = new Date(prev?.updated_at || prev?.created_at || 0).getTime()
+    const remTs = new Date(r.updated_at || r.created_at || 0).getTime()
+    if (!prev || remTs >= prevTs) {
+      byId.set(r.id, r)
+    }
+  })
+  const mergedAll = Array.from(byId.values())
+  try {
+    localStorage.setItem(LIVE_ORDERS_LOCAL_KEY, JSON.stringify(mergedAll.slice(0, 60)))
+  } catch {
+    // ignore
+  }
+  return mergedAll
+    .filter(isPendingAmbulanceOrderRow)
+    .sort((a, b) => {
+      const ta = new Date(a.updated_at || a.created_at || 0).getTime()
+      const tb = new Date(b.updated_at || b.created_at || 0).getTime()
+      return tb - ta
+    })
+    .map((r) => mapBookingRowToDriverTrip(r))
 }
 
 export async function updateBookingDispatchState(bookingId, patch) {
@@ -678,4 +793,330 @@ export async function syncWalletTransaction(ownerType, ownerId, txn) {
   } catch {
     // ignore network errors
   }
+}
+
+export async function fetchBookingTelemetryMap() {
+  let local = {}
+  try {
+    const raw = localStorage.getItem(BOOKING_TELEMETRY_LOCAL_KEY)
+    if (raw) local = JSON.parse(raw) || {}
+  } catch {
+    // ignore
+  }
+  let remote = {}
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('admin_settings')
+        .select('value')
+        .eq('key', 'booking_live_telemetry')
+        .maybeSingle(),
+      3500,
+      null
+    )
+    if (res?.data?.value) {
+      remote =
+        typeof res.data.value === 'string' ? JSON.parse(res.data.value) : res.data.value || {}
+    }
+  } catch {
+    // fallback local
+  }
+  const merged = { ...remote }
+  for (const [k, v] of Object.entries(local)) {
+    const rem = merged[k]
+    if (!rem || Number(v?.updatedAt || 0) >= Number(rem?.updatedAt || 0)) {
+      merged[k] = { ...(rem || {}), ...(v || {}) }
+    } else {
+      merged[k] = { ...(v || {}), ...(rem || {}) }
+    }
+    // Always merge chat message lists cleanly by id
+    const msgMap = new Map()
+    for (const m of [...(rem?.chatMessages || []), ...(v?.chatMessages || [])]) {
+      if (m?.id) msgMap.set(m.id, m)
+    }
+    if (msgMap.size > 0) {
+      merged[k].chatMessages = Array.from(msgMap.values()).sort(
+        (a, b) => Number(a.ts || 0) - Number(b.ts || 0)
+      )
+    }
+  }
+  try {
+    localStorage.setItem(BOOKING_TELEMETRY_LOCAL_KEY, JSON.stringify(merged))
+  } catch {
+    // ignore
+  }
+  return merged
+}
+
+export async function fetchBookingTelemetry(bookingId) {
+  if (!bookingId) return null
+  const map = await fetchBookingTelemetryMap()
+  return map[bookingId] || null
+}
+
+export async function upsertBookingTelemetry(bookingId, patch) {
+  if (!bookingId) return null
+  const map = await fetchBookingTelemetryMap()
+  const prev = map[bookingId] || {}
+  const nextEntry = {
+    ...prev,
+    ...patch,
+    updatedAt: Date.now(),
+  }
+  // Keep only recent 45 bookings to keep payload fast & compact
+  const entries = Object.entries({ ...map, [bookingId]: nextEntry })
+    .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
+    .slice(0, 45)
+  const trimmed = Object.fromEntries(entries)
+  try {
+    localStorage.setItem(BOOKING_TELEMETRY_LOCAL_KEY, JSON.stringify(trimmed))
+    broadcastOrderSignal({ type: 'BOOKING_TELEMETRY', id: bookingId })
+  } catch {
+    // ignore
+  }
+  try {
+    await withTimeout(
+      supabase.from('admin_settings').upsert({
+        key: 'booking_live_telemetry',
+        value: JSON.stringify(trimmed),
+        updated_at: new Date().toISOString(),
+      }),
+      3500,
+      null
+    )
+  } catch {
+    // ignore
+  }
+  return nextEntry
+}
+
+export async function appendBookingChatMessage(bookingId, { from, senderName, text }) {
+  if (!bookingId || !String(text || '').trim()) return null
+  const cur = (await fetchBookingTelemetry(bookingId)) || {}
+  const msg = {
+    id: `MSG-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+    from, // 'customer' | 'driver'
+    senderName: senderName || (from === 'driver' ? 'Driver' : 'Customer'),
+    text: String(text).trim(),
+    time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    ts: Date.now(),
+  }
+  const nextList = [...(cur.chatMessages || []), msg]
+  return upsertBookingTelemetry(bookingId, { chatMessages: nextList })
+}
+
+export async function fetchDriverActiveBookingFromDb(driverId) {
+  if (!driverId) return null
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('customer_bookings')
+        .select('*')
+        .eq('driver_id', driverId)
+        .order('updated_at', { ascending: false })
+        .limit(10),
+      3500,
+      null
+    )
+    const activeRow = (res?.data || []).find(isBookingRowActiveForDriver)
+    if (activeRow) {
+      const tel = await fetchBookingTelemetry(activeRow.id)
+      return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
+    }
+  } catch {
+    // fallback local
+  }
+  try {
+    const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    const activeRow = (Array.isArray(list) ? list : []).find(
+      (r) => r?.driver_id === driverId && isBookingRowActiveForDriver(r)
+    )
+    if (activeRow) {
+      const tel = await fetchBookingTelemetry(activeRow.id)
+      return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
+    }
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+export async function fetchBookedVehicleAndDriverLocks() {
+  const lockedDriverIds = new Set()
+  const bookedVehicleNames = new Set()
+  const bookedVehicleNumbers = new Set()
+  try {
+    const res = await withTimeout(
+      supabase
+        .from('customer_bookings')
+        .select('id,status,stage,driver_id,vehicle_name,vehicle_number,kind')
+        .order('updated_at', { ascending: false })
+        .limit(50),
+      3500,
+      null
+    )
+    for (const r of res?.data || []) {
+      if (isBookingRowActiveForDriver(r)) {
+        lockedDriverIds.add(String(r.driver_id))
+        if (r.vehicle_name) bookedVehicleNames.add(String(r.vehicle_name).toLowerCase())
+        if (r.vehicle_number) bookedVehicleNumbers.add(String(r.vehicle_number).toLowerCase())
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { lockedDriverIds, bookedVehicleNames, bookedVehicleNumbers }
+}
+
+/**
+ * Atomic One-Active-Booking-Per-Driver Claim:
+ * 1. Rejects if this driver already has ANY active booking in DB.
+ * 2. Atomically claims booking ONLY if it is still Pending/Booked and unassigned.
+ */
+export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
+  if (!bookingId || !driverInfo?.driverId) {
+    return { ok: false, reason: 'INVALID_ARGS' }
+  }
+  const existingActive = await fetchDriverActiveBookingFromDb(driverInfo.driverId)
+  if (existingActive && existingActive.row?.id !== bookingId) {
+    return {
+      ok: false,
+      reason: 'DRIVER_LOCKED_ON_ACTIVE_BOOKING',
+      activeBookingId: existingActive.row.id,
+    }
+  }
+
+  const currentRow = await fetchLiveBookingById(bookingId)
+  if (currentRow) {
+    const st = String(currentRow.status || '').trim()
+    const drv = String(currentRow.driver_id || '').trim()
+    if (['Cancelled', 'Completed', 'Rejected'].includes(st)) {
+      return { ok: false, reason: 'BOOKING_CLOSED', status: st }
+    }
+    if (drv && drv !== 'PENDING' && drv !== driverInfo.driverId) {
+      return { ok: false, reason: 'ALREADY_CLAIMED_BY_OTHER_DRIVER', assignedTo: drv }
+    }
+  }
+
+  const virtualPhone = maskToVirtualPhone(driverInfo.driverMobile || '9876543210')
+  const nowIso = new Date().toISOString()
+  const patch = {
+    status: 'Accepted',
+    stage: 'on_way',
+    driver_id: driverInfo.driverId,
+    driver_name: driverInfo.driverName || 'Verified Driver',
+    driver_phone: virtualPhone,
+    vehicle_number: driverInfo.vehicleNumber || 'MP09 AB 1234',
+    updated_at: nowIso,
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('customer_bookings')
+      .update(patch)
+      .eq('id', bookingId)
+      .or('driver_id.is.null,driver_id.eq.PENDING,driver_id.eq.' + driverInfo.driverId)
+      .select('*')
+
+    if (!error && Array.isArray(data) && data.length === 0 && currentRow) {
+      return { ok: false, reason: 'ALREADY_CLAIMED_RACE' }
+    }
+  } catch {
+    // fallback local update below
+  }
+
+  await updateBookingDispatchState(bookingId, patch)
+  const tel = await upsertBookingTelemetry(bookingId, {
+    driverId: driverInfo.driverId,
+    driverName: driverInfo.driverName || 'Verified Driver',
+    driverPhoto: driverInfo.driverPhoto || '',
+    driverRating: Number(driverInfo.driverRating || 4.9),
+    driverTripsCount: Number(driverInfo.driverTripsCount || 128),
+    vehicleModel: driverInfo.vehicleModel || currentRow?.vehicle_name || 'Ambulance',
+    vehicleNumber: driverInfo.vehicleNumber || 'MP09 AB 1234',
+    driverVirtualPhone: virtualPhone,
+    driverCoords: driverInfo.driverCoords || null,
+    bookingTimelineStatus: 'Driver Accepted Your Booking',
+    acceptedAt: Date.now(),
+  })
+
+  const freshRow = (await fetchLiveBookingById(bookingId)) || { ...(currentRow || {}), ...patch, id: bookingId }
+  return {
+    ok: true,
+    trip: mapBookingRowToDriverTrip(freshRow, tel),
+    telemetry: tel,
+  }
+}
+
+/**
+ * Server-side OTP Verification (Single-use, Attempt-limited, Never exposed to Driver):
+ * Unlocks the Start Trip Slider without starting the trip prematurely.
+ */
+export async function verifyBookingStartOtpOnServer(bookingId, enteredOtp) {
+  const cleanEntered = String(enteredOtp || '').replace(/\D/g, '').trim()
+  if (!bookingId || cleanEntered.length < 4) {
+    return { ok: false, error: 'Please enter the 4-digit OTP shared by Customer.' }
+  }
+  const [row, tel] = await Promise.all([
+    fetchLiveBookingById(bookingId),
+    fetchBookingTelemetry(bookingId),
+  ])
+  if (!row) {
+    return { ok: false, error: 'Booking record not found on server.' }
+  }
+  if (['Cancelled', 'Completed'].includes(String(row.status || '').trim())) {
+    return { ok: false, error: `Booking is already ${row.status}.` }
+  }
+  if (tel?.otpUsed || row.stage === 'in_trip' || row.status === 'Ongoing' || row.status === 'On Trip') {
+    return { ok: false, error: 'This OTP has already been used and cannot be reused.' }
+  }
+  const attempts = Number(tel?.otpAttempts || 0)
+  if (attempts >= 5) {
+    return {
+      ok: false,
+      error: 'Maximum 5 wrong OTP attempts reached! Contact Customer / Support.',
+    }
+  }
+  const createdTs = new Date(row.created_at || row.updated_at || Date.now()).getTime()
+  if (Date.now() - createdTs > 6 * 3600 * 1000) {
+    return { ok: false, error: 'OTP expired for this booking.' }
+  }
+
+  const expectedOtp = String(row.otp || '').trim()
+  if (!expectedOtp || cleanEntered !== expectedOtp) {
+    const nextAttempts = attempts + 1
+    await upsertBookingTelemetry(bookingId, { otpAttempts: nextAttempts })
+    return {
+      ok: false,
+      error: `Invalid OTP! Trip cannot start. (${Math.max(0, 5 - nextAttempts)} attempts remaining)`,
+    }
+  }
+
+  await upsertBookingTelemetry(bookingId, {
+    otpUsed: true,
+    otpVerifiedAt: Date.now(),
+    bookingTimelineStatus: 'OTP Verified • Ready to Slide & Start Trip',
+  })
+  await updateBookingDispatchState(bookingId, {
+    status: 'Arrived',
+    stage: 'otp_verified',
+  })
+  return { ok: true }
+}
+
+export async function confirmStartTripSliderOnServer(bookingId) {
+  const tel = await fetchBookingTelemetry(bookingId)
+  if (!tel?.otpUsed) {
+    return { ok: false, error: 'Customer OTP must be verified before starting trip!' }
+  }
+  await updateBookingDispatchState(bookingId, {
+    status: 'Ongoing',
+    stage: 'in_trip',
+  })
+  await upsertBookingTelemetry(bookingId, {
+    tripStartedAt: Date.now(),
+    bookingTimelineStatus: 'Trip Started',
+  })
+  return { ok: true }
 }

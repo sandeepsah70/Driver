@@ -7,7 +7,8 @@ import {
   Search,
   Send,
 } from 'lucide-react'
-import { CityMap } from '../components/CityMap'
+import { AdminLockZoneGoogleMap } from '../components/CityMap'
+import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { checkAreaAllowed, formatINR, PERMISSION_KEYS } from './adminConfig'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 
@@ -2944,7 +2945,7 @@ export function AdminTripsAndUsersSection({
     )
   }
 
-  // Option 7: Fair & Location Lock (Bookings ONLY inside added locations; outside = Service Not Available)
+  // Option 6: Fair & Location Lock with Interactive Google Map
   if (subView === 'location_fare_lock') {
     const strictOn = !!config.strictAreaOrderFilter
     const locs = (config.serviceLocations || []).filter(
@@ -2956,10 +2957,10 @@ export function AdminTripsAndUsersSection({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display font-bold text-base text-slate-800">
-                7. Service Area Lock &amp; Fair Locations
+                6. Fair &amp; Location Lock (Live Google Map Zone Control)
               </h2>
               <p className="text-xs text-slate-500">
-                Yahan location add karne par Customer sirf usi location se booking kar payega — bahar se karne par &ldquo;Service Not Available&rdquo; show hoga
+                Google Map par click karein ya location add karein — Customer sirf locked locations ke andar hi booking kar payega
               </p>
             </div>
             <label
@@ -2989,7 +2990,24 @@ export function AdminTripsAndUsersSection({
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+          {/* Interactive Google Map Showing Locked Service Zones & Click-to-Pick Location */}
+          <AdminLockZoneGoogleMap
+            locations={locs}
+            defaultRadiusKm={Number(newLocRadius || 35)}
+            onPickLocation={async ({ lat, lng }) => {
+              const label = await reverseGeocodeIndia(lat, lng)
+              const pinMatch = String(label || '').match(/\b\d{6}\b/)
+              setNewLocName(
+                String(label || `${lat}, ${lng}`)
+                  .replace(/\b\d{6}\b/g, '')
+                  .replace(/,\s*,/g, ',')
+                  .trim()
+              )
+              if (pinMatch) setNewLocPincode(pinMatch[0])
+            }}
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
             <input
               value={newLocName}
               onChange={(e) => setNewLocName(e.target.value)}
@@ -3000,6 +3018,16 @@ export function AdminTripsAndUsersSection({
               value={newLocPincode}
               onChange={(e) => setNewLocPincode(e.target.value)}
               placeholder="Pincode (e.g. 751019)"
+              className="px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
+            />
+            <input
+              type="number"
+              min="2"
+              max="300"
+              value={newLocRadius}
+              onChange={(e) => setNewLocRadius(e.target.value)}
+              placeholder="Radius (KM)"
+              title="Lock Radius in KM"
               className="px-3 py-2.5 rounded-lg border border-slate-300 font-semibold"
             />
             <button

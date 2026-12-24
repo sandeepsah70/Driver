@@ -239,10 +239,10 @@ export const INITIAL_TRANSACTIONS = [
 export const INITIAL_NOTIFICATIONS = [
   {
     id: 'NTF-1',
-    title: 'New Inquiry Received (OTP: 4829)',
-    subtitle: 'Mini Category Ambulance request at Civil Hospital, Indore',
-    time: '16 Dec, 10:20 AM',
-    read: false,
+    title: 'Welcome to Sai Seva Ambulance Partner',
+    subtitle: 'Stay Online to receive real-time emergency & hospital bookings',
+    time: 'Today',
+    read: true,
     targetTab: 'trips',
   },
   {
@@ -335,8 +335,8 @@ export const INITIAL_STATE = {
     active: true,
     validTill: '22 Dec 2026',
   },
-  availableInquiries: [SAMPLE_INQUIRIES[0], SAMPLE_INQUIRIES[1]],
-  selectedInquiry: SAMPLE_INQUIRIES[0],
+  availableInquiries: [],
+  selectedInquiry: null,
   activeTrip: null,
   lastCompletedTrip: null,
   tripHistory: INITIAL_TRIP_HISTORY,

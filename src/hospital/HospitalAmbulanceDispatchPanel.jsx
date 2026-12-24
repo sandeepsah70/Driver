@@ -16,12 +16,18 @@ import { checkAreaAllowed } from '../admin/adminConfig'
 import { AmbulanceIllustration } from '../components/BrandAssets'
 import { GoogleLiveAmbulanceMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
-import { AMBULANCE_CATALOG } from '../customer/customerData'
+import {
+  AMBULANCE_CATALOG,
+  getVehicleMedicalSpecs,
+  HOSPITAL_ALL_11_AMBULANCES,
+} from '../customer/customerData'
+import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { syncCustomerBooking } from '../lib/supabaseClient'
 
 const HOSPITAL_VEHICLE_CATEGORIES = [
+  { id: 'ALL_11', label: 'All 11 Types', icon: Siren },
   { id: 'BLS', label: 'BLS', icon: Ambulance },
-  { id: 'ICU', label: 'ICU', icon: HeartPulse },
+  { id: 'ICU', label: 'ICU / ALS', icon: HeartPulse },
   { id: 'Dead Body', label: 'Dead Body', icon: Truck },
   { id: 'Outstation', label: 'Outstation', icon: Navigation },
   { id: 'Rental', label: 'Rental', icon: Clock },
@@ -43,8 +49,8 @@ export function HospitalAmbulanceDispatchPanel({
   const [dropAddress, setDropAddress] = useState('')
   const [pickupCoords, setPickupCoords] = useState(null)
   const [dropCoords, setDropCoords] = useState(null)
-  const [category, setCategory] = useState('BLS')
-  const [selectedVehicleId, setSelectedVehicleId] = useState('bls_eeco')
+  const [category, setCategory] = useState('ALL_11')
+  const [selectedVehicleId, setSelectedVehicleId] = useState('norm_amb')
   const [rentalHours, setRentalHours] = useState(4)
   const [patientName, setPatientName] = useState('')
   const [patientPhone, setPatientPhone] = useState('')
@@ -57,7 +63,10 @@ export function HospitalAmbulanceDispatchPanel({
     .slice(0, 4)
 
   const vehicles = useMemo(() => {
-    const raw = AMBULANCE_CATALOG[category] || AMBULANCE_CATALOG.BLS
+    const raw =
+      category === 'ALL_11'
+        ? HOSPITAL_ALL_11_AMBULANCES
+        : AMBULANCE_CATALOG[category] || AMBULANCE_CATALOG.BLS
     const overrides = adminConfig?.vehicleFares || []
     const addonPricing = adminConfig?.addonAndSpecialPricing || {}
     const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
@@ -66,8 +75,9 @@ export function HospitalAmbulanceDispatchPanel({
 
     return raw
       .map((v) => {
+        const lookupId = v.sourceVehicleId || v.id
         const ov = overrides.find(
-          (f) => f.id === v.id || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
+          (f) => f.id === lookupId || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
         )
         if (ov && ov.active === false) return null
         const base = ov ? Number(ov.baseFare || v.price) : Number(v.price || 1200)
@@ -138,10 +148,14 @@ export function HospitalAmbulanceDispatchPanel({
       const otp = String(Math.floor(1000 + Math.random() * 9000))
       const cleanPatient = patientName.trim() || 'Hospital Patient'
       const cleanPhone = patientPhone.trim() || currentHospital.mobile
+      const pCoords = pickupCoords || parseOrLookupLocalCoords(pickupAddress, { lat: 22.7196, lng: 75.8577 })
+      const dCoords = dropCoords || parseOrLookupLocalCoords(dropAddress, { lat: 22.7533, lng: 75.8937 })
+      const syncedKm = calcRoadKm(pCoords, dCoords)
+      const effectiveCategory = category === 'ALL_11' ? activeVehicle.catalogCategory || 'BLS' : category
       const bookingObj = {
         id: orderId,
         kind: 'Hospital Ambulance',
-        category,
+        category: effectiveCategory,
         vehicleName: activeVehicle.name,
         pickup: pickupAddress.trim(),
         drop: dropAddress.trim(),
@@ -150,14 +164,14 @@ export function HospitalAmbulanceDispatchPanel({
         customerName: `${cleanPatient} (via ${currentHospital.name})`,
         customerPhone: cleanPhone,
         patientName: cleanPatient,
-        distanceKm: activeVehicle.distanceKm || 5.5,
+        distanceKm: syncedKm,
         etaMin: activeVehicle.etaMin || 6,
-        durationMin: category === 'Rental' ? rentalHours * 60 : (activeVehicle.etaMin || 6) + 12,
-        rentalHours: category === 'Rental' ? rentalHours : null,
+        durationMin: effectiveCategory === 'Rental' ? rentalHours * 60 : Math.max(10, Math.round(syncedKm * 2.5)),
+        rentalHours: effectiveCategory === 'Rental' ? rentalHours : null,
         fare: Number(activeVehicle.price || 1200),
         paymentMode: 'Hospital Desk',
         otp,
-        status: 'Booked',
+        status: 'Pending',
         stage: 'searching',
         driverId: 'PENDING',
         dateLabel: 'Today, Just now',
@@ -302,7 +316,7 @@ export function HospitalAmbulanceDispatchPanel({
 
         {/* Bottom Sheet: All Vehicle Categories + Vehicles List + Patient Info + Book Now */}
         <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-          <div className="grid grid-cols-5 gap-1.5">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
             {HOSPITAL_VEHICLE_CATEGORIES.map((catObj) => {
               const Icon = catObj.icon
               const active = category === catObj.id
@@ -312,8 +326,11 @@ export function HospitalAmbulanceDispatchPanel({
                   type="button"
                   onClick={() => {
                     setCategory(catObj.id)
-                    const first = (AMBULANCE_CATALOG[catObj.id] || [])[0]
-                    if (first) setSelectedVehicleId(first.id)
+                    const list =
+                      catObj.id === 'ALL_11'
+                        ? HOSPITAL_ALL_11_AMBULANCES
+                        : AMBULANCE_CATALOG[catObj.id] || []
+                    if (list[0]) setSelectedVehicleId(list[0].id)
                   }}
                   className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
                     active
@@ -352,41 +369,72 @@ export function HospitalAmbulanceDispatchPanel({
             </div>
           )}
 
-          <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
             {vehicles.map((veh) => {
               const isSelected = activeVehicle?.id === veh.id
+              const specs = getVehicleMedicalSpecs(veh)
               return (
                 <button
                   key={veh.id}
                   type="button"
                   onClick={() => setSelectedVehicleId(veh.id)}
-                  className={`w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+                  className={`w-full px-3 py-2.5 rounded-xl flex flex-col gap-1.5 text-left transition cursor-pointer ${
                     isSelected
                       ? 'border-2 border-[#1E73BE] bg-blue-50/35 shadow-2xs'
                       : 'border border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <AmbulanceIllustration className="w-11 h-7 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
-                        {veh.name}{' '}
-                        <span className="text-emerald-700 font-bold">
-                          ({veh.etaMin} min away)
-                        </span>
-                      </div>
-                      <div className="text-[11px] font-bold text-slate-500 truncate">
-                        Est. ₹{Number(veh.price).toLocaleString('en-IN')} • {veh.desc}
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <AmbulanceIllustration className="w-11 h-7 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate">
+                          {veh.name}{' '}
+                          <span className="text-emerald-700 font-bold">
+                            ({veh.etaMin} min away)
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold text-slate-500 truncate">
+                          Est. ₹{Number(veh.price).toLocaleString('en-IN')} • {specs.model} •{' '}
+                          {specs.patientCapacity}
+                        </div>
                       </div>
                     </div>
+                    {isSelected ? (
+                      <span className="w-5 h-5 rounded-full bg-[#1E73BE] text-white flex items-center justify-center shrink-0">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </span>
+                    ) : (
+                      <span className="w-5 h-5 rounded-full border-2 border-slate-300 shrink-0" />
+                    )}
                   </div>
-                  {isSelected ? (
-                    <span className="w-5 h-5 rounded-full bg-[#1E73BE] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <div className="flex flex-wrap gap-1 text-[9px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {specs.acType}
                     </span>
-                  ) : (
-                    <span className="w-5 h-5 rounded-full border-2 border-slate-300 shrink-0" />
-                  )}
+                    {specs.hasOxygen && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">Oxygen</span>
+                    )}
+                    {specs.hasICU && (
+                      <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700">ICU</span>
+                    )}
+                    {specs.hasVentilator && (
+                      <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">
+                        Ventilator
+                      </span>
+                    )}
+                    {specs.hasCardiacMonitor && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
+                        Cardiac
+                      </span>
+                    )}
+                    {specs.hasNICU && (
+                      <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700">NICU</span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      Available
+                    </span>
+                  </div>
                 </button>
               )
             })}

@@ -5,21 +5,18 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Crosshair,
-  ExternalLink,
-  KeyRound,
+  Lock,
   MapPin,
-  Navigation,
   Phone,
   Power,
   Route,
   ShieldAlert,
   Star,
-  Wallet,
   X,
 } from 'lucide-react'
 import { SERVICE_OPTIONS } from '../data/initialData'
 import { AmbulanceIllustration } from './BrandAssets'
+import { DriverDarkHomeMap } from './CityMap'
 
 export function HomeScreen({
   state,
@@ -36,37 +33,36 @@ export function HomeScreen({
 }) {
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
-  const [gpsLoading, setGpsLoading] = useState(false)
-  const [mapInteractive, setMapInteractive] = useState(false)
 
   const coords = liveCoords
 
   const detectCurrentLocation = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
-    setGpsLoading(true)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         onUpdateCoords?.({
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
         })
-        setGpsLoading(false)
       },
-      () => {
-        setGpsLoading(false)
-      },
+      () => {},
       { enableHighAccuracy: true, timeout: 8000 }
     )
   }
 
+  // One Active Booking Per Driver Lock: do not display new incoming inquiries while locked on an active trip
+  const isDriverLocked = Boolean(state.activeTrip)
   const topInquiry =
-    state.isOnline && state.availableInquiries.length > 0
+    !isDriverLocked && state.isOnline && state.availableInquiries.length > 0
       ? state.availableInquiries[0]
       : null
-  const extraLiveInquiries = state.isOnline
-    ? state.availableInquiries.slice(1).filter((i) => i.isLiveCustomerOrder).slice(0, 2)
-    : []
-  const waitingLiveOrdersCount = state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
+  const extraLiveInquiries =
+    !isDriverLocked && state.isOnline
+      ? state.availableInquiries.slice(1).filter((i) => i.isLiveCustomerOrder).slice(0, 2)
+      : []
+  const waitingLiveOrdersCount = !isDriverLocked
+    ? state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
+    : 0
 
   return (
     <div className="space-y-4">
@@ -91,21 +87,9 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Priority Incoming New Inquiry Card right at top of Home Page */}
+      {/* Priority Incoming New Inquiry Card right at top of Home Page (Only when Driver is UNLOCKED) */}
       {topInquiry && (
         <div className="bg-white rounded-2xl border-2 border-green-500 shadow-lg p-4 space-y-3 relative overflow-hidden">
-          {state.activeTrip && (
-            <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800 flex items-center justify-between gap-2">
-              <span>Previous trip open — tap Accept to switch or Open Trip to finish</span>
-              <button
-                type="button"
-                onClick={() => onNavigate('navigation')}
-                className="underline shrink-0 cursor-pointer"
-              >
-                Open Trip
-              </button>
-            </div>
-          )}
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 animate-pulse">
@@ -121,10 +105,6 @@ export function HomeScreen({
               >
                 {topInquiry.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} •{' '}
                 {topInquiry.serviceType}
-              </span>
-              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
-                <KeyRound className="w-3 h-3" />
-                OTP: {topInquiry.otp}
               </span>
             </div>
             <span className="text-lg font-extrabold text-green-700">₹{topInquiry.fare}</span>
@@ -207,7 +187,7 @@ export function HomeScreen({
           <div className="grid grid-cols-3 gap-2 pt-1">
             <button
               type="button"
-              onClick={() => onAcceptInquiry(topInquiry, { forceReplace: !!state.activeTrip })}
+              onClick={() => onAcceptInquiry(topInquiry)}
               className="col-span-1 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
             >
               <Check className="w-4 h-4" />
@@ -259,7 +239,7 @@ export function HomeScreen({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onAcceptInquiry(inq, { forceReplace: !!state.activeTrip })}
+                      onClick={() => onAcceptInquiry(inq)}
                       className="px-2.5 py-1.5 rounded-lg bg-[#16A34A] text-white text-[11px] font-bold cursor-pointer"
                     >
                       Accept
@@ -350,19 +330,16 @@ export function HomeScreen({
         </div>
       </div>
 
-      {/* Active Trip Alert Banner */}
+      {/* Clean Active Booking Lock Pill (Replaces removed dark VERIFY OTP TO START box) */}
       {state.activeTrip && (
-        <div className="bg-emerald-950 text-white rounded-2xl p-4 flex items-center justify-between gap-3 shadow-md border border-emerald-700">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-xl bg-green-600 flex items-center justify-center animate-pulse-ring shrink-0">
-              <Navigation className="w-5 h-5 text-white" />
-            </span>
-            <div>
-              <div className="text-xs font-bold text-lime-300 uppercase tracking-wider flex items-center gap-2">
-                <span>{state.activeTrip.otpVerified ? 'ON TRIP' : 'VERIFY OTP TO START'}</span>
-                <span>• {state.activeTrip.serviceType}</span>
+        <div className="bg-blue-50 border border-blue-300 text-blue-950 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Lock className="w-4 h-4 text-blue-700 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-blue-900 truncate">
+                Booking Locked • {state.activeTrip.tripStarted ? 'Trip Ongoing' : 'Active Customer Ride'}
               </div>
-              <div className="text-sm font-semibold truncate max-w-[210px] sm:max-w-xs">
+              <div className="text-[11px] text-blue-700 truncate">
                 {state.activeTrip.pickup} → {state.activeTrip.drop}
               </div>
             </div>
@@ -370,106 +347,25 @@ export function HomeScreen({
           <button
             type="button"
             onClick={() => onNavigate('navigation')}
-            className="px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-500 text-xs font-bold shrink-0 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer"
           >
-            Open Map
+            Continue Trip
           </button>
         </div>
       )}
 
-      {/* Today's Earnings Card (Odometer & Trip/Wallet/Help/Services tiles removed as requested) */}
-      <button
-        type="button"
-        onClick={() => onNavigate('incentives')}
-        className="w-full bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/90 shadow-2xs hover:border-green-400 transition flex items-center justify-between text-left cursor-pointer"
-      >
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-800">
-            <Wallet className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="text-xs sm:text-sm font-medium text-slate-500">{t.todaysEarnings}</div>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold text-slate-950 tracking-tight">
-              ₹{state.todayEarnings.toLocaleString('en-IN')}
-            </div>
-          </div>
-        </div>
-        <ChevronRight className="w-5 h-5 text-slate-400" />
-      </button>
-
-      {/* Current Location Google Map */}
-      {(() => {
-        const locationQuery = coords
-          ? `${coords.lat},${coords.lng}`
-          : state.goToAddress || 'Indore, Madhya Pradesh'
-        const mapEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
-          locationQuery
-        )}&t=&z=15&ie=UTF8&iwloc=&output=embed`
-        const openMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          locationQuery
-        )}`
-
-        return (
-          <div className="bg-white rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-2xs space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-green-600 animate-pulse" />
-                  <h3 className="font-display font-bold text-sm text-slate-900">
-                    Current Location
-                  </h3>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5 font-medium">
-                  {coords
-                    ? `Live GPS: ${coords.lat}, ${coords.lng}`
-                    : 'Indore, Madhya Pradesh (Tap Refresh GPS for live location)'}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={detectCurrentLocation}
-                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Crosshair className="w-3.5 h-3.5 text-lime-300" />
-                {gpsLoading ? 'Locating...' : 'Refresh GPS'}
-              </button>
-            </div>
-
-            <div className="relative w-full h-64 sm:h-72 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-              <iframe
-                title="Driver Current Location Google Map"
-                src={mapEmbedUrl}
-                className={`w-full h-full border-0 ${
-                  mapInteractive ? 'pointer-events-auto' : 'pointer-events-none'
-                }`}
-                referrerPolicy="no-referrer-when-downgrade"
-              />
-              <button
-                type="button"
-                onClick={() => setMapInteractive((v) => !v)}
-                className={`absolute bottom-3 left-3 px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold shadow-md border cursor-pointer ${
-                  mapInteractive
-                    ? 'bg-slate-900 text-lime-300 border-slate-700'
-                    : 'bg-white/95 text-slate-800 border-slate-200'
-                }`}
-              >
-                {mapInteractive ? 'Enable Page Scroll' : 'Tap to Move Map'}
-              </button>
-              <a
-                href={openMapsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="absolute bottom-3 right-3 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-lg flex items-center gap-1.5"
-              >
-                <Navigation className="w-3.5 h-3.5" />
-                Open in Google Maps
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-          </div>
-        )
-      })()}
+      {/* Dark-Theme Live Google Map with Ambulance Marker + Floating KPI Cards (Matching Screenshot 1) */}
+      <DriverDarkHomeMap
+        coords={coords}
+        fallbackPlace={state.goToAddress || 'Indore, Madhya Pradesh'}
+        todayEarnings={state.todayEarnings}
+        ridesCompleted={state.tripHistory.filter((h) => h.status === 'Completed').length}
+        vehiclesAvailable={state.activeTrip ? 0 : state.isOnline ? 1 : 0}
+        onDetectGps={detectCurrentLocation}
+        onOpenEarnings={() => onNavigate('wallet')}
+        onOpenTrips={() => onNavigate('trips')}
+        onOpenVehicle={() => onNavigate('documents')}
+      />
 
       {/* Go To Address Modal */}
       {goToModal && (
@@ -716,8 +612,8 @@ export function TripsScreen({
                 >
                   {inq.bookingType === 'Outstation' ? 'OUTSTATION' : 'LOCAL'} • {inq.serviceType}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold flex items-center gap-1">
-                  <KeyRound className="w-3 h-3" /> OTP: {inq.otp}
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                  Pending
                 </span>
               </div>
               <span className="font-display font-extrabold text-lg text-slate-900">
@@ -843,12 +739,12 @@ export function TripsScreen({
         </div>
       </div>
 
-      {/* Segmented Tabs: Live | Available | Outstation | History */}
+      {/* Segmented Tabs: Active | Pending | Outstation | History */}
       <div className="grid grid-cols-4 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
         {[
-          { id: 'live', label: `Live (${state.activeTrip ? 1 : 0})` },
-          { id: 'available', label: `All (${state.availableInquiries.length})` },
-          { id: 'outstation', label: `Outstation (${outstationInquiries.length})` },
+          { id: 'live', label: `Active (${state.activeTrip ? 1 : 0})` },
+          { id: 'available', label: `Pending (${state.activeTrip ? 0 : state.availableInquiries.length})` },
+          { id: 'outstation', label: `Outstation (${state.activeTrip ? 0 : outstationInquiries.length})` },
           { id: 'history', label: `History (${state.tripHistory.length})` },
         ].map((tab) => (
           <button
@@ -871,7 +767,13 @@ export function TripsScreen({
           <div className="bg-white rounded-2xl border-2 border-green-500 p-5 space-y-4 shadow-sm">
             <div className="flex items-center justify-between">
               <span className="px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs font-bold">
-                {state.activeTrip.otpVerified ? 'ON TRIP IN PROGRESS' : 'OTP & ODOMETER PENDING'}
+                {state.activeTrip.tripStarted
+                  ? 'ONGOING • TRIP STARTED'
+                  : state.activeTrip.otpVerified
+                  ? 'OTP VERIFIED • SLIDE TO START'
+                  : state.activeTrip.arrivedAtPickup
+                  ? 'ARRIVED AT PICKUP'
+                  : 'ACCEPTED • EN ROUTE TO PICKUP'}
               </span>
               <span className="font-bold text-slate-900">₹{state.activeTrip.fare}</span>
             </div>
@@ -882,13 +784,16 @@ export function TripsScreen({
               <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-red-600" /> {state.activeTrip.drop}
               </div>
+              <div className="text-xs font-semibold text-slate-500">
+                Total Distance: {state.activeTrip.distanceKm} km • Customer: {state.activeTrip.patientName}
+              </div>
             </div>
             <button
               type="button"
               onClick={onOpenNavigation}
               className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
             >
-              Open Live Navigation
+              Open Active Trip &amp; Live Map
             </button>
           </div>
         ) : (
@@ -896,22 +801,43 @@ export function TripsScreen({
             <div className="w-16 h-16 rounded-full bg-slate-100 mx-auto flex items-center justify-center text-slate-400">
               <Ambulance className="w-8 h-8" />
             </div>
-            <h3 className="font-display font-bold text-base text-slate-900">No Live Trips Yet</h3>
+            <h3 className="font-display font-bold text-base text-slate-900">No Active Booking</h3>
             <p className="text-xs text-slate-500 max-w-xs mx-auto">
-              Stay on duty, new emergency & outstation rides will pop up here.
+              You are unlocked and available! New pending customer bookings will appear automatically.
             </p>
             <button
               type="button"
               onClick={() => setSubTab('available')}
               className="px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold cursor-pointer"
             >
-              Check Available Inquiries
+              Check Pending Bookings
             </button>
           </div>
         ))}
 
-      {subTab === 'available' && renderInquiryList(state.availableInquiries)}
-      {subTab === 'outstation' && renderInquiryList(outstationInquiries)}
+      {(subTab === 'available' || subTab === 'outstation') &&
+        (state.activeTrip ? (
+          <div className="bg-blue-50 rounded-2xl border border-blue-200 p-6 text-center space-y-2.5">
+            <Lock className="w-8 h-8 text-blue-700 mx-auto" />
+            <h3 className="font-display font-bold text-sm text-blue-950">
+              Driver Account Locked on Active Booking ({state.activeTrip.id})
+            </h3>
+            <p className="text-xs text-blue-800 max-w-sm mx-auto">
+              One Active Booking Per Driver is active. Other customer bookings are routed to next available drivers until this trip is Completed or Cancelled.
+            </p>
+            <button
+              type="button"
+              onClick={onOpenNavigation}
+              className="px-4 py-2 rounded-xl bg-[#0B5ED7] text-white text-xs font-bold cursor-pointer"
+            >
+              Go to Active Booking
+            </button>
+          </div>
+        ) : subTab === 'available' ? (
+          renderInquiryList(state.availableInquiries)
+        ) : (
+          renderInquiryList(outstationInquiries)
+        ))}
 
       {subTab === 'history' && (
         <div className="space-y-3">
@@ -953,7 +879,13 @@ export function TripsScreen({
                         <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />
                       </span>
                     )}
-                    <span className="px-2.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[11px] font-bold">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                        trip.status === 'Cancelled'
+                          ? 'bg-red-100 text-red-700'
+                          : 'bg-green-100 text-green-700'
+                      }`}
+                    >
                       {trip.status}
                     </span>
                   </div>

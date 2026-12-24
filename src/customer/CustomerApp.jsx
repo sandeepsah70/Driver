@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
+import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import {
@@ -33,6 +34,8 @@ import {
   SOS_NUMBER,
 } from './customerData'
 import {
+  fetchBookedVehicleAndDriverLocks,
+  fetchBookingTelemetry,
   fetchLiveBookingById,
   getCustomerId,
   maskToVirtualPhone,
@@ -40,7 +43,9 @@ import {
   syncCustomerBooking,
   syncCustomerProfile,
   syncWalletTransaction,
+  triggerBrowserNotification,
   updateBookingDispatchState,
+  upsertBookingTelemetry,
 } from '../lib/supabaseClient'
 import {
   computeAutoForwardedRequests,
@@ -82,14 +87,27 @@ export default function CustomerApp() {
   const [hospitalRequests, setHospitalRequests] = useState([])
   const [adminConfig, setAdminConfig] = useState(DEFAULT_ADMIN_CONFIG)
   const [showBookRouteMap, setShowBookRouteMap] = useState(false)
+  const [bookedVehicleNames, setBookedVehicleNames] = useState([])
+  const notifiedBookingStageRef = React.useRef('')
+
+  const showToast = React.useCallback((message, type = 'success') => {
+    setToast({ message, type, id: Date.now() })
+    setTimeout(() => {
+      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
+    }, 3000)
+  }, [])
 
   useEffect(() => {
     const refreshHospitalData = async () => {
-      const [accts, reqs, cfgRes] = await Promise.all([
+      const [accts, reqs, cfgRes, locks] = await Promise.all([
         fetchHospitalAccounts(),
         fetchHospitalRequests(),
         supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+        fetchBookedVehicleAndDriverLocks(),
       ])
+      if (locks?.bookedVehicleNames) {
+        setBookedVehicleNames(Array.from(locks.bookedVehicleNames))
+      }
       if (cfgRes?.data?.value) {
         try {
           const parsed =
@@ -148,31 +166,57 @@ export default function CustomerApp() {
     if (!activeId) return
 
     const syncActive = async () => {
-      const row = await fetchLiveBookingById(activeId)
-      if (!row) return
+      const [row, tel] = await Promise.all([
+        fetchLiveBookingById(activeId),
+        fetchBookingTelemetry(activeId),
+      ])
+      if (!row && !tel) return
+      const st = String(row?.status || '').trim()
+      const stg = String(row?.stage || '').trim()
       const mappedStage =
-        row.stage === 'completed' || row.status === 'Completed'
+        stg === 'completed' || st === 'Completed'
           ? 'completed'
-          : row.stage === 'in_trip' || row.status === 'On Trip'
+          : stg === 'in_trip' || st === 'On Trip' || st === 'Ongoing'
           ? 'in_trip'
-          : row.stage === 'arrived'
+          : stg === 'otp_verified' || tel?.otpUsed
+          ? 'otp_verified'
+          : stg === 'arrived' || st === 'Arrived' || st === 'Reached Pickup'
           ? 'arrived'
-          : row.stage === 'on_way' || row.status === 'Driver Assigned'
+          : stg === 'on_way' || st === 'Accepted' || st === 'Driver Assigned'
           ? 'on_way'
           : null
 
       setState((prev) => {
         if (!prev.activeBooking || prev.activeBooking.id !== activeId) return prev
+        if (st === 'Cancelled' || stg === 'cancelled') {
+          const cancelled = {
+            ...prev.activeBooking,
+            status: 'Cancelled',
+            stage: 'cancelled',
+          }
+          return {
+            ...prev,
+            activeBooking: null,
+            bookings: [cancelled, ...prev.bookings.filter((b) => b.id !== cancelled.id)],
+          }
+        }
         if (mappedStage === 'completed') {
           const finished = {
             ...prev.activeBooking,
-            driverName: row.driver_name || prev.activeBooking.driverName,
-            driverPhone: maskToVirtualPhone(row.driver_phone || HELPLINE_NUMBER),
-            vehicleNumber: row.vehicle_number || prev.activeBooking.vehicleNumber,
-            fare: Number(row.fare || prev.activeBooking.fare),
+            driverName: tel?.driverName || row?.driver_name || prev.activeBooking.driverName,
+            driverPhone: maskToVirtualPhone(
+              tel?.driverVirtualPhone || row?.driver_phone || HELPLINE_NUMBER
+            ),
+            vehicleNumber: tel?.vehicleNumber || row?.vehicle_number || prev.activeBooking.vehicleNumber,
+            fare: Number(row?.fare || prev.activeBooking.fare),
             paymentMode: 'Paid via UPI',
             status: 'Completed',
             ratingGiven: null,
+          }
+          if (notifiedBookingStageRef.current !== `${activeId}:completed`) {
+            notifiedBookingStageRef.current = `${activeId}:completed`
+            showToast(`Trip Completed! Official Invoice ready for ${activeId}.`, 'success')
+            triggerBrowserNotification('Trip Completed!', `Your ride ${activeId} is complete.`)
           }
           return {
             ...prev,
@@ -181,33 +225,57 @@ export default function CustomerApp() {
             bookings: [finished, ...prev.bookings.filter((b) => b.id !== finished.id)],
           }
         }
-        const nextDriverName =
-          row.driver_name && row.driver_id !== 'PENDING'
-            ? row.driver_name
-            : prev.activeBooking.driverName
-        const nextVehicleNo =
-          row.vehicle_number && row.driver_id !== 'PENDING'
-            ? row.vehicle_number
-            : prev.activeBooking.vehicleNumber
+        const isAssignedNow = Boolean(
+          (row?.driver_id && row.driver_id !== 'PENDING') || tel?.driverId
+        )
+        const nextDriverName = isAssignedNow
+          ? tel?.driverName || row?.driver_name || prev.activeBooking.driverName
+          : prev.activeBooking.driverName
+        const nextVehicleNo = isAssignedNow
+          ? tel?.vehicleNumber || row?.vehicle_number || prev.activeBooking.vehicleNumber
+          : prev.activeBooking.vehicleNumber
         const nextStage = mappedStage || prev.activeBooking.stage
-        const nextPhone = maskToVirtualPhone(row.driver_phone || HELPLINE_NUMBER)
+        const nextPhone = maskToVirtualPhone(
+          tel?.driverVirtualPhone || row?.driver_phone || HELPLINE_NUMBER
+        )
 
-        if (
-          nextStage === prev.activeBooking.stage &&
-          nextDriverName === prev.activeBooking.driverName &&
-          nextVehicleNo === prev.activeBooking.vehicleNumber &&
-          nextPhone === prev.activeBooking.driverPhone
-        ) {
-          return prev
+        if (isAssignedNow && notifiedBookingStageRef.current !== `${activeId}:${nextStage}`) {
+          notifiedBookingStageRef.current = `${activeId}:${nextStage}`
+          const stageMsg =
+            nextStage === 'on_way'
+              ? `Driver Confirmed! ${nextDriverName} (${nextVehicleNo}) accepted your booking.`
+              : nextStage === 'arrived'
+              ? `${nextDriverName} reached your Pickup Location! Share OTP to start.`
+              : nextStage === 'in_trip'
+              ? `Trip Started (Ongoing) with ${nextDriverName}!`
+              : null
+          if (stageMsg) {
+            showToast(stageMsg, 'success')
+            triggerBrowserNotification('Sai Seva Ambulance Update', stageMsg)
+          }
         }
+
         return {
           ...prev,
           activeBooking: {
             ...prev.activeBooking,
             stage: nextStage,
+            driverAssigned: isAssignedNow,
+            driverId: tel?.driverId || row?.driver_id || prev.activeBooking.driverId,
             driverName: nextDriverName,
+            driverPhoto: tel?.driverPhoto || prev.activeBooking.driverPhoto || '',
+            driverRating: Number(tel?.driverRating || prev.activeBooking.driverRating || 4.9),
+            driverTripsCount: Number(
+              tel?.driverTripsCount || prev.activeBooking.driverTripsCount || 128
+            ),
+            vehicleModel:
+              tel?.vehicleModel || row?.vehicle_name || prev.activeBooking.vehicleName,
             vehicleNumber: nextVehicleNo,
             driverPhone: nextPhone,
+            driverLiveCoords: tel?.driverCoords || prev.activeBooking.driverLiveCoords || null,
+            chatMessages: Array.isArray(tel?.chatMessages)
+              ? tel.chatMessages
+              : prev.activeBooking.chatMessages || [],
           },
         }
       })
@@ -220,6 +288,11 @@ export default function CustomerApp() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'customer_bookings', filter: `id=eq.${activeId}` },
+        () => syncActive()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'admin_settings' },
         () => syncActive()
       )
       .subscribe()
@@ -279,13 +352,6 @@ export default function CustomerApp() {
       { enableHighAccuracy: true, timeout: 7000 }
     )
   }, [state.screen])
-
-  const showToast = (message, type = 'success') => {
-    setToast({ message, type, id: Date.now() })
-    setTimeout(() => {
-      setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
-    }, 3000)
-  }
 
   const navigate = (tab) => {
     setState((p) => ({ ...p, activeTab: tab }))
@@ -390,8 +456,10 @@ export default function CustomerApp() {
     )
   }
 
-  const handleConfirmBooking = (vehicle, totalFare) => {
-    const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
+  const handleConfirmBooking = (vehicle, totalFare, opts = {}) => {
+    const pickupAddr = opts.pickupOverride || state.pickupAddress
+    const dropAddr = opts.dropOverride || state.dropAddress
+    const areaCheck = checkAreaAllowed(pickupAddr, dropAddr, adminConfig)
     if (!areaCheck.allowed) {
       showToast(
         'Service Not Available in this location! Bookings allowed only in Admin Service Areas.',
@@ -400,43 +468,61 @@ export default function CustomerApp() {
       return
     }
     const otp = String(Math.floor(1000 + Math.random() * 9000))
-    const cat = state.selectedCategory || 'BLS'
+    const cat = opts.categoryOverride || state.selectedCategory || 'BLS'
     const bookingId = `AMB-${Math.floor(1000 + Math.random() * 9000)}`
+    const pCoords = state.pickupCoords || parseOrLookupLocalCoords(pickupAddr, { lat: 22.7196, lng: 75.8577 })
+    const dCoords = state.dropCoords || parseOrLookupLocalCoords(dropAddr, { lat: 22.7533, lng: 75.8937 })
+    const syncedDistanceKm =
+      cat === 'Rental'
+        ? (state.rentalHours || 2) * 10
+        : calcRoadKm(pCoords, dCoords)
+    const syncedEtaMin = Math.max(4, Math.round(syncedDistanceKm * 2.4))
+
     const booking = {
       id: bookingId,
       kind: 'Ambulance',
       category: cat,
       dateLabel: 'Today, Just now',
       vehicleName: vehicle.name,
-      pickup: state.pickupAddress,
-      drop: state.dropAddress,
+      vehicleModel: vehicle.model || vehicle.name,
+      pickup: pickupAddr,
+      drop: dropAddr,
       pickupCoords: state.pickupCoords || null,
       dropCoords: state.dropCoords || null,
-      distanceKm: vehicle.distanceKm,
-      etaMin: vehicle.etaMin,
-      durationMin: cat === 'Rental' ? state.rentalHours * 60 : vehicle.etaMin + 6,
+      distanceKm: syncedDistanceKm,
+      etaMin: vehicle.etaMin || syncedEtaMin,
+      durationMin: cat === 'Rental' ? state.rentalHours * 60 : syncedEtaMin + 6,
       rentalHours: cat === 'Rental' ? state.rentalHours : null,
       rentalStartTime: cat === 'Rental' ? state.rentalStartTime : null,
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
       patientAge: cat === 'ICU' ? state.addons.patientAge : null,
       freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
       deadBodySupport: cat === 'Outstation' ? state.addons.deadBodySupport : false,
-      customerName: state.user.name,
+      customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,
       fare: totalFare,
       otp,
+      status: 'Pending',
       stage: 'searching',
-      driverName: 'Matching Nearest Ambulance...',
-      driverRating: 4.8,
+      driverId: 'PENDING',
+      driverAssigned: false,
+      driverName: 'Searching Available Driver...',
+      driverRating: 4.9,
       driverPhone: maskToVirtualPhone(HELPLINE_NUMBER),
       vehicleNumber: 'Assigning...',
+      linkedBedId: opts.linkedBedId || state.pendingLinkedBedId || null,
     }
     setState((p) => ({
       ...p,
+      dropAddress: dropAddr,
+      pendingLinkedBedId: null,
       activeBooking: booking,
       lastCompletedBooking: null,
       activeTab: 'tracking',
     }))
+    if (booking.linkedBedId) {
+      upsertBookingTelemetry(bookingId, { linkedBedId: booking.linkedBedId })
+    }
     syncCustomerBooking(state.user, booking).then(() => {
       // Notify matching/nearest Hospital Desk at /customer/admin/hosptial/ too
       const dropLower = String(state.dropAddress || '').toLowerCase()
@@ -481,10 +567,13 @@ export default function CustomerApp() {
     docFileType,
     paymentScheme,
     goToAmbulance,
+    linkedVehicle,
   }) => {
     const admissionOtp = String(Math.floor(1000 + Math.random() * 9000))
+    const bedId = `BED-${Math.floor(1000 + Math.random() * 9000)}`
+    const hospDrop = `${hospital.name}, ${hospital.area}`
     const bedRecord = {
-      id: `BED-${Math.floor(1000 + Math.random() * 9000)}`,
+      id: bedId,
       kind: hospital.kind || 'Hospital Bed',
       dateLabel: 'Today, Just now',
       vehicleName: `${bedType} • ${patientName}`,
@@ -504,7 +593,7 @@ export default function CustomerApp() {
       durationMin: 10,
       fare: 0,
       paymentMode: paymentScheme,
-      status: 'Reserved',
+      status: 'Pending',
       driverName: 'Facility Desk',
       driverRating: hospital.rating,
       vehicleNumber: 'BED-RES',
@@ -513,10 +602,14 @@ export default function CustomerApp() {
     setState((p) => ({
       ...p,
       bookings: [bedRecord, ...p.bookings],
-      dropAddress: `${hospital.name}, ${hospital.area}`,
-      activeTab: goToAmbulance ? 'book' : 'bookings',
+      dropAddress: hospDrop,
+      pendingLinkedBedId: goToAmbulance ? bedId : null,
+      activeTab: goToAmbulance ? (linkedVehicle ? 'tracking' : 'book') : 'bookings',
     }))
-    window.history.pushState({ saiseva: true, screen: 'app', tab: goToAmbulance ? 'book' : 'bookings' }, '')
+    window.history.pushState(
+      { saiseva: true, screen: 'app', tab: goToAmbulance ? (linkedVehicle ? 'tracking' : 'book') : 'bookings' },
+      ''
+    )
     syncCustomerBooking(state.user, bedRecord).then(() => {
       dispatchHospitalBedRequest({
         booking: bedRecord,
@@ -526,12 +619,21 @@ export default function CustomerApp() {
       }).then((newReq) => {
         if (newReq?.id) {
           setHospitalRequests((prev) => [newReq, ...prev])
-          showToast(
-            goToAmbulance
-              ? `Bed request sent to ${hospital.name}! Hospital OTP: ${admissionOtp} • Select ambulance now.`
-              : `Bed request sent to ${hospital.name}! Hospital Admission OTP: ${admissionOtp}`,
-            'success'
-          )
+          if (goToAmbulance && linkedVehicle) {
+            handleConfirmBooking(linkedVehicle, Number(linkedVehicle.price || 1200), {
+              dropOverride: hospDrop,
+              categoryOverride: linkedVehicle.catalogCategory || 'BLS',
+              linkedBedId: bedId,
+              patientNameOverride: patientName || state.user.name,
+            })
+          } else {
+            showToast(
+              goToAmbulance
+                ? `Bed request sent instantly to ${hospital.name}! Hospital OTP: ${admissionOtp}`
+                : `Instant Bed Request sent to ${hospital.name}! Hospital OTP: ${admissionOtp}`,
+              'success'
+            )
+          }
         } else if (newReq?.error) {
           showToast(newReq.error, 'error')
         }
@@ -709,6 +811,7 @@ export default function CustomerApp() {
             <BookAmbulanceScreen
               state={state}
               adminConfig={adminConfig}
+              bookedVehicleNames={bookedVehicleNames}
               showRouteMap={showBookRouteMap}
               onBack={() => navigate('home')}
               onUpdateField={(field, val) => setState((p) => ({ ...p, [field]: val }))}
@@ -743,6 +846,7 @@ export default function CustomerApp() {
               onConfirmBed={handleConfirmBed}
               showToast={showToast}
               dynamicHospitals={hospitals}
+              bookedVehicleNames={bookedVehicleNames}
             />
           )}
 
@@ -750,42 +854,16 @@ export default function CustomerApp() {
             <LiveTrackingScreen
               booking={state.activeBooking}
               completedBooking={state.lastCompletedBooking}
-              onAdvanceStage={(nextStage) =>
-                setState((p) => ({
-                  ...p,
-                  activeBooking: p.activeBooking
-                    ? {
-                        ...p.activeBooking,
-                        stage: nextStage,
-                        driverName:
-                          p.activeBooking.driverName === 'Matching Nearest Ambulance...'
-                            ? 'Rohit Kumar'
-                            : p.activeBooking.driverName,
-                        vehicleNumber:
-                          p.activeBooking.vehicleNumber === 'Assigning...'
-                            ? 'MP09AB1234'
-                            : p.activeBooking.vehicleNumber,
-                      }
-                    : null,
-                }))
+              linkedBedRequest={
+                state.activeBooking?.linkedBedId
+                  ? hospitalRequests.find(
+                      (r) =>
+                        r.id === state.activeBooking.linkedBedId ||
+                        r.bookingId === state.activeBooking.linkedBedId
+                    ) || null
+                  : null
               }
-              onCompleteRide={(booking) => {
-                const finished = {
-                  ...booking,
-                  dateLabel: 'Today, Just now',
-                  paymentMode: 'Paid via UPI',
-                  status: 'Completed',
-                  ratingGiven: null,
-                }
-                setState((p) => ({
-                  ...p,
-                  activeBooking: null,
-                  lastCompletedBooking: finished,
-                  bookings: [finished, ...p.bookings],
-                }))
-                syncCustomerBooking(state.user, finished)
-                showToast(`Ride completed! ₹${booking.fare} paid via UPI.`, 'success')
-              }}
+              customerName={state.user?.name || 'Customer'}
               onSubmitRating={(bookingId, stars) => {
                 setState((p) => {
                   const rated = p.bookings.find((b) => b.id === bookingId)
@@ -812,7 +890,7 @@ export default function CustomerApp() {
                   ...p,
                   activeBooking: null,
                   lastCompletedBooking: null,
-                  bookings: [cancelled, ...p.bookings],
+                  bookings: [cancelled, ...p.bookings.filter((b) => b.id !== cancelled.id)],
                   activeTab: 'bookings',
                 }))
                 updateBookingDispatchState(booking.id, { status: 'Cancelled', stage: 'cancelled' })
