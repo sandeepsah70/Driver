@@ -184,9 +184,23 @@ export function App() {
     if (state.screen !== 'app') return
     const params = new URLSearchParams(window.location.search)
     const openBookingId = params.get('openBooking')
+    const notifAction = params.get('notifAction')
     if (openBookingId) {
-      setDismissedPopupIds((prev) => prev.filter((id) => id !== openBookingId))
-      navigateTab('home')
+      if (notifAction === 'reject') {
+        rejectedOrderIdsRef.current.add(openBookingId)
+        closedTripIdsRef.current.add(openBookingId)
+        addClosedOrderId(openBookingId)
+        stopOrderRingtone()
+        closeOrderNotification(openBookingId)
+        setState((prev) => ({
+          ...prev,
+          availableInquiries: prev.availableInquiries.filter((i) => i.id !== openBookingId),
+        }))
+        showToast(`Booking ${openBookingId} declined.`, 'info')
+      } else {
+        setDismissedPopupIds((prev) => prev.filter((id) => id !== openBookingId))
+        navigateTab('home')
+      }
       params.delete('openBooking')
       params.delete('notifAction')
       const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`
@@ -597,7 +611,14 @@ export function App() {
     }
     const ok = startOrderRingtone()
     setDriverAudioBlocked(!ok)
-    return () => stopOrderRingtone()
+    // Auto-stop continuous siren after 30s alert timeout if driver has not acted yet
+    const timeoutId = window.setTimeout(() => {
+      stopOrderRingtone()
+    }, 30000)
+    return () => {
+      window.clearTimeout(timeoutId)
+      stopOrderRingtone()
+    }
   }, [shouldPlaySiren])
 
   useEffect(() => {

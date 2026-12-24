@@ -574,6 +574,24 @@ export default function CustomerApp() {
       }))
       return
     }
+    // Best-effort background FCM/Web Push trigger via Supabase Edge Function (safe no-op if not deployed yet)
+    try {
+      supabase.functions
+        ?.invoke?.('send-order-push', {
+          body: {
+            bookingId: booking.id,
+            serviceType: booking.vehicleName || booking.category,
+            pickup: booking.pickup,
+            drop: booking.drop,
+            fare: booking.fare,
+            customerName: booking.customerName,
+            targetRole: 'driver',
+          },
+        })
+        ?.catch?.(() => {})
+    } catch {
+      // ignore if Edge Function is not deployed yet
+    }
     // Notify matching/nearest Hospital Desk at /customer/admin/hosptial/ too
     const dropLower = String(state.dropAddress || '').toLowerCase()
     const matchedHospital =
