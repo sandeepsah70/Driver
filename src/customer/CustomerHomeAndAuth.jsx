@@ -31,6 +31,9 @@ import { checkAreaAllowed } from '../admin/adminConfig'
 import {
   loginCustomerWithPassword,
   registerCustomerWithPassword,
+  requestPortalOtp,
+  resetPortalPasswordWithOtp,
+  verifyPortalOtp,
 } from '../lib/supabaseClient'
 import {
   AMBULANCE_CATALOG,
@@ -52,7 +55,7 @@ function CustomerAuthShell({ children }) {
   )
 }
 
-export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
+export function CustomerSplashScreen({ onGetStarted }) {
   return (
     <CustomerAuthShell>
       <div className="relative flex-1 flex flex-col justify-between bg-gradient-to-b from-white via-white to-lime-50/70 px-6 pt-14 pb-8 overflow-hidden">
@@ -89,16 +92,12 @@ export function CustomerSplashScreen({ onGetStarted, onQuickSkip }) {
             onClick={onGetStarted}
             className="w-full py-4 rounded-full bg-[#111827] hover:bg-black text-white font-bold text-base shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
           >
-            Get Started
+            Login / Sign Up
             <ArrowRight className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            onClick={onQuickSkip}
-            className="w-full py-2 text-xs font-bold text-green-700 hover:text-green-800 cursor-pointer"
-          >
-            Continue as Guest →
-          </button>
+          <p className="text-center text-[11px] font-semibold text-slate-500">
+            Secure OTP-verified Customer account required
+          </p>
         </div>
       </div>
     </CustomerAuthShell>
@@ -117,6 +116,19 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
   const [showPass, setShowPass] = useState(false)
   const [busy, setBusy] = useState(false)
 
+  // Mandatory 6-digit OTP verification state (signup activation)
+  const [otpPhase, setOtpPhase] = useState(null) // { phone10, otpPreview, pendingCustomer }
+  const [otpCode, setOtpCode] = useState('')
+
+  // Forgot / Reset password modal state
+  const [resetOpen, setResetOpen] = useState(false)
+  const [resetPhone, setResetPhone] = useState('')
+  const [resetOtpSent, setResetOtpSent] = useState(false)
+  const [resetOtpPreview, setResetOtpPreview] = useState('')
+  const [resetCode, setResetCode] = useState('')
+  const [resetNewPass, setResetNewPass] = useState('')
+  const [resetBusy, setResetBusy] = useState(false)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     const digits = mobile.replace(/\D/g, '').slice(-10)
@@ -124,8 +136,8 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
       showToast('Please enter a valid 10-digit Phone Number', 'error')
       return
     }
-    if (!password || password.length < 4) {
-      showToast('Please enter a Password (minimum 4 characters)', 'error')
+    if (!password || password.length < 6) {
+      showToast('Please enter a Password (minimum 6 characters)', 'error')
       return
     }
 
@@ -150,7 +162,17 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
         showToast(res.error || 'Could not complete customer signup', 'error')
         return
       }
-      showToast(`Account created & synced to Admin Panel! Welcome, ${res.customer.name}`, 'success')
+      if (res.needsOtpVerification) {
+        setOtpCode('')
+        setOtpPhase({
+          phone10: digits,
+          otpPreview: res.otpPreview || '',
+          pendingCustomer: res.customer || { name: name.trim(), mobile: digits, email: email.trim() },
+        })
+        showToast('OTP generated! Verify your mobile number to activate account.', 'info')
+        return
+      }
+      showToast(`Account created & verified! Welcome, ${res.customer.name}`, 'success')
       onLoginSuccess({
         id: res.customer.id,
         name: res.customer.name,
@@ -164,6 +186,17 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
     const res = await loginCustomerWithPassword(digits, password)
     setBusy(false)
     if (!res.ok) {
+      if (res.needsOtpVerification) {
+        const otpReq = await requestPortalOtp('customer', digits, 'signup')
+        setOtpCode('')
+        setOtpPhase({
+          phone10: digits,
+          otpPreview: otpReq?.otp_preview || res.otpPreview || '',
+          pendingCustomer: res.customer || { mobile: digits },
+        })
+        showToast('Please verify your mobile OTP to activate your account.', 'info')
+        return
+      }
       showToast(res.error || 'Invalid Phone Number or Password', 'error')
       return
     }
@@ -174,6 +207,167 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
       mobile: res.customer.mobile,
       email: res.customer.email || '',
     })
+  }
+
+  const handleVerifySignupOtp = async (e) => {
+    e.preventDefault()
+    if (!otpPhase?.phone10) return
+    const code = otpCode.replace(/\D/g, '').slice(0, 6)
+    if (code.length < 6) {
+      showToast('Enter the 6-digit OTP code', 'error')
+      return
+    }
+    setBusy(true)
+    const vRes = await verifyPortalOtp('customer', otpPhase.phone10, 'signup', code)
+    if (!vRes.ok) {
+      setBusy(false)
+      showToast(vRes.error || 'Invalid or expired OTP', 'error')
+      return
+    }
+    // Now complete authenticated login
+    const loginRes = await loginCustomerWithPassword(otpPhase.phone10, password)
+    setBusy(false)
+    if (!loginRes.ok) {
+      setOtpPhase(null)
+      setAuthTab('login')
+      showToast('Mobile verified! Please login with your phone & password.', 'success')
+      return
+    }
+    showToast(`Mobile verified! Welcome, ${loginRes.customer.name}`, 'success')
+    onLoginSuccess({
+      id: loginRes.customer.id,
+      name: loginRes.customer.name,
+      mobile: loginRes.customer.mobile,
+      email: loginRes.customer.email || '',
+    })
+  }
+
+  const handleResendOtp = async () => {
+    if (!otpPhase?.phone10) return
+    setBusy(true)
+    const r = await requestPortalOtp('customer', otpPhase.phone10, 'signup')
+    setBusy(false)
+    if (!r.ok) {
+      showToast(r.error || 'Could not resend OTP', 'error')
+      return
+    }
+    setOtpPhase((p) => (p ? { ...p, otpPreview: r.otp_preview || '' } : p))
+    showToast('New 6-digit OTP generated!', 'success')
+  }
+
+  const handleSendResetOtp = async () => {
+    const digits = resetPhone.replace(/\D/g, '').slice(-10)
+    if (digits.length < 10) {
+      showToast('Enter valid 10-digit registered mobile number', 'error')
+      return
+    }
+    setResetBusy(true)
+    const r = await requestPortalOtp('customer', digits, 'reset')
+    setResetBusy(false)
+    if (!r.ok) {
+      showToast(r.error || 'Mobile number not found or OTP failed', 'error')
+      return
+    }
+    setResetOtpSent(true)
+    setResetOtpPreview(r.otp_preview || '')
+    showToast('Reset OTP generated! Enter OTP & new password.', 'info')
+  }
+
+  const handleResetPasswordSubmit = async (e) => {
+    e.preventDefault()
+    const digits = resetPhone.replace(/\D/g, '').slice(-10)
+    if (resetCode.replace(/\D/g, '').length < 6) {
+      showToast('Enter the 6-digit OTP', 'error')
+      return
+    }
+    if (!resetNewPass || resetNewPass.length < 6) {
+      showToast('New password must be at least 6 characters', 'error')
+      return
+    }
+    setResetBusy(true)
+    const res = await resetPortalPasswordWithOtp('customer', digits, resetCode.trim(), resetNewPass)
+    setResetBusy(false)
+    if (!res.ok) {
+      showToast(res.error || 'Could not reset password', 'error')
+      return
+    }
+    setResetOpen(false)
+    setResetOtpSent(false)
+    setResetCode('')
+    setResetNewPass('')
+    setMobile(digits)
+    setPassword('')
+    setAuthTab('login')
+    showToast('Password reset successful! Login with your new password.', 'success')
+  }
+
+  if (otpPhase) {
+    return (
+      <CustomerAuthShell>
+        <div className="flex-1 flex flex-col px-6 pt-5 pb-8">
+          <button
+            type="button"
+            onClick={() => setOtpPhase(null)}
+            className="w-9 h-9 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+
+          <div className="flex flex-col items-center text-center mt-4 mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-green-700 flex items-center justify-center mb-3">
+              <ShieldCheck className="w-8 h-8" />
+            </div>
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              Verify Mobile OTP
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Mandatory OTP verification for +91 {otpPhase.phone10}
+            </p>
+          </div>
+
+          {otpPhase.otpPreview && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-center space-y-1">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                In-App Server OTP (No SMS Gateway Configured)
+              </div>
+              <div className="font-mono text-2xl font-extrabold tracking-[0.3em] text-slate-900">
+                {otpPhase.otpPreview}
+              </div>
+              <div className="text-[10px] text-amber-700">
+                Stored hashed in Supabase • Valid 10 min • Single use
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleVerifySignupOtp} className="space-y-4">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter 6-digit OTP"
+              className="w-full px-4 py-3.5 rounded-xl border border-slate-300 text-center tracking-[0.35em] font-mono text-lg font-extrabold outline-none focus:border-green-600"
+            />
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer disabled:opacity-60"
+            >
+              {busy ? 'Verifying...' : 'Verify OTP & Activate Account'}
+            </button>
+            <button
+              type="button"
+              onClick={handleResendOtp}
+              disabled={busy}
+              className="w-full py-2 text-xs font-bold text-green-700 hover:underline cursor-pointer"
+            >
+              Resend OTP
+            </button>
+          </form>
+        </div>
+      </CustomerAuthShell>
+    )
   }
 
   return (
@@ -194,8 +388,8 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
           </h2>
           <p className="text-xs font-medium text-slate-500 mt-1">
             {authTab === 'login'
-              ? 'Login with your Phone Number & Password'
-              : 'Create account • Synced directly to Admin Panel'}
+              ? 'Login with your Registered Phone & Password'
+              : 'Create OTP-verified account • Supabase Auth Secured'}
           </p>
         </div>
 
@@ -273,16 +467,31 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
           )}
 
           <div>
-            <label className="text-xs font-bold text-slate-600 ml-1 block mb-1">
-              Password *
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-bold text-slate-600 ml-1">
+                Password *
+              </label>
+              {authTab === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetPhone(mobile.replace(/\D/g, '').slice(-10))
+                    setResetOtpSent(false)
+                    setResetOpen(true)
+                  }}
+                  className="text-[11px] font-bold text-green-700 hover:underline cursor-pointer"
+                >
+                  Forgot Password?
+                </button>
+              )}
+            </div>
             <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 bg-white focus-within:border-green-600">
               <Lock className="w-4 h-4 text-slate-500 shrink-0" />
               <input
                 type={showPass ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={authTab === 'signup' ? 'Create password (min 4 chars)' : 'Enter password'}
+                placeholder={authTab === 'signup' ? 'Create password (min 6 chars)' : 'Enter password'}
                 className="w-full text-sm font-semibold text-slate-900 outline-none"
               />
               <button
@@ -321,8 +530,8 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
             {busy
               ? 'Please wait...'
               : authTab === 'login'
-              ? 'Login & Continue'
-              : 'Sign Up & Sync Account'}
+              ? 'Login Securely'
+              : 'Sign Up & Verify OTP'}
           </button>
 
           {authTab === 'login' && (
@@ -343,6 +552,81 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
           24×7 Helpline: {HELPLINE_NUMBER} • Emergency SOS: {SOS_NUMBER}
         </div>
       </div>
+
+      {resetOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-base text-slate-900">
+                Reset Customer Password
+              </h3>
+              <button
+                type="button"
+                onClick={() => setResetOpen(false)}
+                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+
+            {!resetOtpSent ? (
+              <div className="space-y-3">
+                <input
+                  type="tel"
+                  value={resetPhone}
+                  onChange={(e) => setResetPhone(e.target.value)}
+                  placeholder="Registered 10-digit mobile number"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:border-green-600"
+                />
+                <button
+                  type="button"
+                  onClick={handleSendResetOtp}
+                  disabled={resetBusy}
+                  className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {resetBusy ? 'Sending...' : 'Send Reset OTP'}
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleResetPasswordSubmit} className="space-y-3">
+                {resetOtpPreview && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-center">
+                    <div className="text-[10px] font-bold text-amber-800 uppercase">
+                      In-App Server OTP
+                    </div>
+                    <div className="font-mono text-lg font-extrabold tracking-widest text-slate-900">
+                      {resetOtpPreview}
+                    </div>
+                  </div>
+                )}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="6-digit OTP"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center font-mono font-bold tracking-widest outline-none focus:border-green-600"
+                />
+                <input
+                  type="password"
+                  value={resetNewPass}
+                  onChange={(e) => setResetNewPass(e.target.value)}
+                  placeholder="New Password (min 6 chars)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:border-green-600"
+                />
+                <button
+                  type="submit"
+                  disabled={resetBusy}
+                  className="w-full py-2.5 rounded-xl bg-[#16A34A] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {resetBusy ? 'Updating...' : 'Verify OTP & Update Password'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </CustomerAuthShell>
   )
 }
@@ -355,7 +639,7 @@ export function CustomerHomeScreen({
   onDetectGps,
   onUpdateLocations,
 }) {
-  const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'outstation' | 'rental'
+  const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'rental'
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig)
   const activeLocNames = (adminConfig?.serviceLocations || [])
     .filter((l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions'))
@@ -387,15 +671,7 @@ export function CustomerHomeScreen({
   ]
 
   const displayedRides =
-    homeModeTab === 'outstation'
-      ? (AMBULANCE_CATALOG.Outstation || []).slice(0, 3).map((v) => ({
-          cat: 'Outstation',
-          id: v.id,
-          title: v.name,
-          etaMin: v.etaMin,
-          price: v.price,
-        }))
-      : homeModeTab === 'rental'
+    homeModeTab === 'rental'
       ? (AMBULANCE_CATALOG.Rental || []).slice(0, 3).map((v) => ({
           cat: 'Rental',
           id: v.id,
@@ -502,41 +778,24 @@ export function CustomerHomeScreen({
 
       {/* Bottom Sheet Category + Selectable Ambulance List + Blue Book Now CTA */}
       <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-        {/* Category Icon Cards (Ambulance | Outstation | Rental) */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Category Icon Cards (Ambulance KM Fare | Rental Driver Offer) */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
               setHomeModeTab('ambulance')
               setPickedRide({ cat: 'BLS', id: 'bls_eeco' })
             }}
-            className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'ambulance'
                 ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
                 : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
             }`}
           >
             <AmbulanceIllustration className="w-10 h-6" />
-            <span className="text-[11px] font-bold leading-tight truncate w-full">Ambulance</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setHomeModeTab('outstation')
-              const first = AMBULANCE_CATALOG.Outstation?.[0]
-              if (first) setPickedRide({ cat: 'Outstation', id: first.id })
-            }}
-            className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
-              homeModeTab === 'outstation'
-                ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
-                : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
-            }`}
-          >
-            <Navigation
-              className={`w-5 h-5 ${homeModeTab === 'outstation' ? 'text-white' : 'text-blue-600'}`}
-            />
-            <span className="text-[11px] font-bold leading-tight truncate w-full">Outstation</span>
+            <span className="text-[11px] font-bold leading-tight truncate w-full">
+              Ambulance (KM Fare)
+            </span>
           </button>
 
           <button
@@ -546,7 +805,7 @@ export function CustomerHomeScreen({
               const first = AMBULANCE_CATALOG.Rental?.[0]
               if (first) setPickedRide({ cat: 'Rental', id: first.id })
             }}
-            className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'rental'
                 ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
                 : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
@@ -555,7 +814,9 @@ export function CustomerHomeScreen({
             <Clock
               className={`w-5 h-5 ${homeModeTab === 'rental' ? 'text-white' : 'text-emerald-600'}`}
             />
-            <span className="text-[11px] font-bold leading-tight truncate w-full">Rental</span>
+            <span className="text-[11px] font-bold leading-tight truncate w-full">
+              Rental (Driver Offer)
+            </span>
           </button>
         </div>
 

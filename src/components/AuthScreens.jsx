@@ -19,7 +19,13 @@ import {
 } from 'lucide-react'
 import { AmbulanceIllustration, BrandLogo, DriverAvatar } from './BrandAssets'
 import { unlockOrderAudio } from '../hospital/hospitalStore'
-import { loginDriverWithPassword, registerDriverWithPassword } from '../lib/supabaseClient'
+import {
+  loginDriverWithPassword,
+  registerDriverWithPassword,
+  requestPortalOtp,
+  resetPortalPasswordWithOtp,
+  verifyPortalOtp,
+} from '../lib/supabaseClient'
 
 function AuthShell({ children }) {
   return (
@@ -31,7 +37,7 @@ function AuthShell({ children }) {
   )
 }
 
-export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
+export function SplashScreen({ onGetStarted, onLogin }) {
   return (
     <AuthShell>
       <div className="relative flex-1 flex flex-col justify-between bg-gradient-to-b from-white via-white to-emerald-50/70 px-6 pt-12 pb-8 overflow-hidden">
@@ -51,7 +57,7 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
             Serve. Save. Drive.
           </h1>
           <p className="mt-1.5 text-sm font-medium text-slate-500">
-            Service with Humanity • 24×7 Emergency Partner
+            Service with Humanity • Verified Partner Portal
           </p>
         </div>
 
@@ -67,7 +73,7 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
             }}
             className="w-full py-3.5 rounded-xl bg-[#111827] hover:bg-black text-white font-semibold text-base shadow-md transition active:scale-[0.99] cursor-pointer"
           >
-            Get Started (Sign Up)
+            Register as Driver (OTP + Password)
           </button>
           <button
             onClick={() => {
@@ -76,17 +82,11 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
             }}
             className="w-full py-3.5 rounded-xl bg-white hover:bg-slate-50 text-slate-900 font-semibold text-base border border-slate-300 shadow-xs transition active:scale-[0.99] cursor-pointer"
           >
-            Login (Phone &amp; Password)
+            Login (Registered Mobile &amp; Password)
           </button>
-          <button
-            onClick={() => {
-              unlockOrderAudio()
-              onDemo()
-            }}
-            className="w-full py-2 text-xs font-semibold text-green-700 hover:text-green-800 transition cursor-pointer"
-          >
-            Skip to Live Driver Dashboard (Demo) →
-          </button>
+          <p className="text-[11px] text-center text-slate-500 font-medium pt-1">
+            Secured by Supabase Auth • Mandatory OTP Verification
+          </p>
         </div>
       </div>
     </AuthShell>
@@ -94,48 +94,67 @@ export function SplashScreen({ onGetStarted, onLogin, onDemo }) {
 }
 
 export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
-  const [authMode, setAuthMode] = useState('password') // 'password' | 'otp'
   const [mobile, setMobile] = useState('')
   const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [submitting, setSubmitting] = useState(false)
-  const [otpSent, setOtpSent] = useState(false)
-  const [otp, setOtp] = useState('4829')
+
+  // Pending signup OTP activation state
+  const [pendingOtpPhone, setPendingOtpPhone] = useState('')
+  const [pendingOtpCode, setPendingOtpCode] = useState('')
+  const [otpHint, setOtpHint] = useState('')
+
+  // Real Forgot / Reset Password flow
   const [forgotOpen, setForgotOpen] = useState(false)
   const [resetMobile, setResetMobile] = useState('')
+  const [resetOtpSent, setResetOtpSent] = useState(false)
+  const [resetOtp, setResetOtp] = useState('')
+  const [resetNewPwd, setResetNewPwd] = useState('')
+  const [resetHint, setResetHint] = useState('')
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     unlockOrderAudio()
-    const digits = mobile.replace(/\D/g, '')
-    if (digits.length < 10) {
-      showToast('Please enter a valid 10-digit phone number', 'error')
+    const digits = mobile.replace(/\D/g, '').slice(-10)
+    if (digits.length !== 10) {
+      showToast('Please enter a valid 10-digit registered mobile number', 'error')
       return
     }
-    if (authMode === 'otp') {
-      if (!otpSent) {
-        setOtpSent(true)
-        showToast('OTP sent to +91 ' + digits.slice(-10) + ' (Use 4829)', 'success')
-        return
-      }
-      if (otp !== '4829') {
-        showToast('Invalid OTP (Use 4829)', 'error')
-        return
-      }
-      showToast('Signed in via OTP!', 'success')
-      onSuccess({ driver: { mobile: `+91 ${digits.slice(-10)}` } })
+    if (!password) {
+      showToast('Please enter your registered password', 'error')
       return
     }
-
     setSubmitting(true)
-    const res = await loginDriverWithPassword(mobile, password)
+    const res = await loginDriverWithPassword(digits, password)
     setSubmitting(false)
     if (!res.ok) {
+      if (res.needsOtpVerification && res.phone10) {
+        setPendingOtpPhone(res.phone10)
+        const otpRes = await requestPortalOtp('driver', res.phone10, 'signup')
+        setOtpHint(otpRes?.otp_preview || '')
+      }
       showToast(res.error || 'Login failed', 'error')
       return
     }
     showToast(`Welcome back, ${res.driver.name}!`, 'success')
     onSuccess(res)
+  }
+
+  const handleVerifyPendingOtp = async (e) => {
+    e.preventDefault()
+    setSubmitting(true)
+    const vRes = await verifyPortalOtp('driver', pendingOtpPhone, 'signup', pendingOtpCode)
+    setSubmitting(false)
+    if (!vRes?.ok) {
+      showToast(vRes?.error || 'Invalid OTP', 'error')
+      return
+    }
+    showToast('Mobile verified! Account activated — logging you in...', 'success')
+    setPendingOtpPhone('')
+    setPendingOtpCode('')
+    setOtpHint('')
+    const loginRes = await loginDriverWithPassword(pendingOtpPhone, password)
+    if (loginRes.ok) onSuccess(loginRes)
   }
 
   return (
@@ -152,67 +171,68 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
         <div className="flex flex-col items-center mt-2 mb-6">
           <BrandLogo size="md" />
           <h2 className="mt-5 font-display text-2xl font-bold text-slate-900">
-            Login to Your Account
+            Driver Partner Login
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            {authMode === 'otp' ? 'Enter your mobile number' : 'Login with mobile & password'}
+          <p className="mt-1 text-sm text-slate-500 text-center">
+            Only registered &amp; OTP-verified drivers can log in
           </p>
         </div>
 
-        {/* Toggle Password vs OTP */}
-        <div className="grid grid-cols-2 bg-slate-100 p-1 rounded-xl mb-5">
-          <button
-            type="button"
-            onClick={() => setAuthMode('password')}
-            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              authMode === 'password' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-            }`}
-          >
-            Phone &amp; Password
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('otp')
-              setOtpSent(false)
-            }}
-            className={`py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-              authMode === 'otp' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-            }`}
-          >
-            OTP Login
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-green-600 focus-within:ring-2 focus-within:ring-green-600/15 bg-white">
-            <Phone className="w-4 h-4 text-slate-500 shrink-0" />
-            <span className="text-sm font-semibold text-slate-700 border-r border-slate-200 pr-2.5">
-              +91
-            </span>
+        {pendingOtpPhone ? (
+          <form onSubmit={handleVerifyPendingOtp} className="space-y-4">
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <div className="font-extrabold">OTP Verification Required (+91 {pendingOtpPhone})</div>
+              <div>Enter the 6-digit server OTP to activate your Driver account.</div>
+              {otpHint && (
+                <div className="pt-1 font-mono font-extrabold text-sm text-slate-900">
+                  Verification OTP (In-App): {otpHint}
+                </div>
+              )}
+            </div>
             <input
-              type="tel"
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value)}
-              placeholder="98765 43210"
-              className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              value={pendingOtpCode}
+              onChange={(e) => setPendingOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter 6-digit OTP"
+              className="w-full px-4 py-3 rounded-xl border border-green-500 text-center tracking-[0.5em] font-bold text-lg text-slate-900 outline-none"
             />
-          </div>
-
-          {authMode === 'otp' && otpSent && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-600">Enter 4-Digit OTP</label>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'Verifying...' : 'Verify OTP & Activate Account'}
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await requestPortalOtp('driver', pendingOtpPhone, 'signup')
+                setOtpHint(res?.otp_preview || '')
+                showToast('New OTP sent!', 'info')
+              }}
+              className="w-full text-xs font-bold text-green-700 hover:underline cursor-pointer"
+            >
+              Resend OTP
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-green-600 focus-within:ring-2 focus-within:ring-green-600/15 bg-white">
+              <Phone className="w-4 h-4 text-slate-500 shrink-0" />
+              <span className="text-sm font-semibold text-slate-700 border-r border-slate-200 pr-2.5">
+                +91
+              </span>
               <input
-                type="text"
-                maxLength={4}
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-green-500 text-center tracking-[0.6em] font-bold text-lg text-slate-900 outline-none focus:ring-2 focus:ring-green-600/20"
+                type="tel"
+                value={mobile}
+                onChange={(e) => setMobile(e.target.value)}
+                placeholder="Registered 10-digit mobile"
+                className="w-full text-sm font-medium text-slate-900 outline-none bg-transparent"
               />
             </div>
-          )}
 
-          {authMode === 'password' && (
             <div className="space-y-2">
               <div className="flex items-center gap-2.5 px-3.5 py-3 rounded-xl border border-slate-300 focus-within:border-green-600 focus-within:ring-2 focus-within:ring-green-600/15 bg-white">
                 <Lock className="w-4 h-4 text-slate-500 shrink-0" />
@@ -234,61 +254,34 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
               <div className="flex justify-end">
                 <button
                   type="button"
-                  onClick={() => setForgotOpen(true)}
+                  onClick={() => {
+                    setResetMobile(mobile.replace(/\D/g, '').slice(-10))
+                    setResetOtpSent(false)
+                    setResetOtp('')
+                    setResetNewPwd('')
+                    setResetHint('')
+                    setForgotOpen(true)
+                  }}
                   className="text-xs font-semibold text-green-700 hover:underline cursor-pointer"
                 >
                   Forgot Password?
                 </button>
               </div>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition active:scale-[0.99] cursor-pointer disabled:opacity-60"
-          >
-            {submitting
-              ? 'Verifying...'
-              : authMode === 'otp'
-              ? otpSent
-                ? 'Verify & Login'
-                : 'Continue'
-              : 'Login with Phone & Password'}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-base shadow-sm transition active:scale-[0.99] cursor-pointer disabled:opacity-60"
+            >
+              {submitting ? 'Authenticating...' : 'Secure Driver Login'}
+            </button>
+          </form>
+        )}
 
-        <div className="flex items-center gap-3 my-5">
-          <div className="flex-1 h-px bg-slate-200" />
-          <span className="text-xs text-slate-400 font-medium">or</span>
-          <div className="flex-1 h-px bg-slate-200" />
-        </div>
-
-        <div className="space-y-3">
-          <button
-            type="button"
-            onClick={() => {
-              showToast('Signed in with Google account', 'success')
-              onSuccess('+91 98765 43210')
-            }}
-            className="w-full py-3 rounded-xl border border-slate-300 hover:bg-slate-50 flex items-center justify-center gap-2.5 text-sm font-semibold text-slate-800 transition cursor-pointer"
-          >
-            <span className="w-5 h-5 rounded-full bg-gradient-to-tr from-blue-500 via-red-500 to-yellow-400 text-white text-[11px] font-extrabold flex items-center justify-center">
-              G
-            </span>
-            Login with Google
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              showToast('Signed in with Apple ID', 'success')
-              onSuccess('+91 98765 43210')
-            }}
-            className="w-full py-3 rounded-xl border border-slate-300 hover:bg-slate-50 flex items-center justify-center gap-2.5 text-sm font-semibold text-slate-800 transition cursor-pointer"
-          >
-            <span className="text-base leading-none"></span>
-            Login with Apple
-          </button>
+        <div className="mt-5 p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2 text-[11px] text-slate-600">
+          <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
+          <span>Role-isolated Driver Auth • Customer accounts cannot login here.</span>
         </div>
 
         <div className="mt-auto pt-6 text-center text-sm text-slate-600">
@@ -303,35 +296,84 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
         </div>
       </div>
 
-      {/* Forgot Password Modal */}
+      {/* Real Forgot / Reset Password Modal via Server OTP */}
       {forgotOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
-            <h3 className="font-display font-bold text-lg text-slate-900">Reset Password</h3>
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3.5">
+            <h3 className="font-display font-bold text-lg text-slate-900">Reset Driver Password</h3>
             <p className="text-xs text-slate-500">
-              Enter your registered mobile number to receive a password reset link & OTP.
+              Verify your registered mobile number with OTP to set a new password (min 6 characters).
             </p>
             <input
               type="tel"
               value={resetMobile}
               onChange={(e) => setResetMobile(e.target.value)}
+              placeholder="Registered 10-digit mobile"
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
             />
+            {resetOtpSent && (
+              <>
+                {resetHint && (
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-mono font-extrabold text-amber-900">
+                    Reset OTP (In-App): {resetHint}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={resetOtp}
+                  onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="Enter 6-digit OTP"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center tracking-[0.4em] font-bold text-base outline-none"
+                />
+                <input
+                  type="password"
+                  value={resetNewPwd}
+                  onChange={(e) => setResetNewPwd(e.target.value)}
+                  placeholder="New password (min 6 chars)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:border-green-600"
+                />
+              </>
+            )}
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={() => setForgotOpen(false)}
                 className="flex-1 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-700 cursor-pointer"
               >
                 Cancel
               </button>
               <button
-                onClick={() => {
+                type="button"
+                onClick={async () => {
+                  const p10 = resetMobile.replace(/\D/g, '').slice(-10)
+                  if (p10.length !== 10) {
+                    showToast('Enter valid 10-digit mobile', 'error')
+                    return
+                  }
+                  if (!resetOtpSent) {
+                    const r = await requestPortalOtp('driver', p10, 'reset')
+                    if (!r?.ok) {
+                      showToast(r?.error || 'Mobile not registered', 'error')
+                      return
+                    }
+                    setResetHint(r.otp_preview || '')
+                    setResetOtpSent(true)
+                    showToast('Password reset OTP generated!', 'success')
+                    return
+                  }
+                  const res = await resetPortalPasswordWithOtp('driver', p10, resetOtp, resetNewPwd)
+                  if (!res?.ok) {
+                    showToast(res?.error || 'Reset failed', 'error')
+                    return
+                  }
                   setForgotOpen(false)
-                  showToast('Password reset OTP sent to +91 ' + resetMobile, 'success')
+                  showToast('Password reset! Please login with your new password.', 'success')
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-sm font-semibold cursor-pointer"
               >
-                Send Reset Link
+                {resetOtpSent ? 'Update Password' : 'Send OTP'}
               </button>
             </div>
           </div>
@@ -345,6 +387,9 @@ export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, o
   const [step, setStep] = useState(1)
   const [showRegPwd, setShowRegPwd] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [otpStepPhone, setOtpStepPhone] = useState('')
+  const [otpCode, setOtpCode] = useState('')
+  const [otpHint, setOtpHint] = useState('')
   const [driver, setDriver] = useState({
     name: '',
     mobile: '',
@@ -395,8 +440,8 @@ export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, o
       showToast('Please enter a valid 10-digit Mobile Number', 'error')
       return
     }
-    if (!driver.password || driver.password.trim().length < 4) {
-      showToast('Please set a Password (minimum 4 characters)', 'error')
+    if (!driver.password || driver.password.trim().length < 6) {
+      showToast('Please set a Password (minimum 6 characters)', 'error')
       return
     }
     if (driver.password !== driver.confirmPassword) {
@@ -416,17 +461,92 @@ export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, o
     setSubmitting(true)
     const regInfo = await registerDriverWithPassword({ driver, vehicle, docs })
     setSubmitting(false)
-    showToast('Driver Registered & Synced to Admin Panel!', 'success')
-    onComplete({
-      driver: {
-        ...driver,
-        driverId: regInfo.driverId,
-        mobile: regInfo.mobile,
-        status: 'Pending Approval',
-      },
-      vehicle,
-      docs,
-    })
+    if (!regInfo?.ok) {
+      if (regInfo?.needsOtpVerification && regInfo.phone10) {
+        setOtpStepPhone(regInfo.phone10)
+        const resend = await requestPortalOtp('driver', regInfo.phone10, 'signup')
+        setOtpHint(resend?.otp_preview || '')
+      }
+      showToast(regInfo?.error || 'Registration failed', 'error')
+      return
+    }
+    setOtpStepPhone(regInfo.phone10)
+    setOtpHint(regInfo.otpPreview || '')
+    showToast('Account created! Verify the 6-digit OTP to activate.', 'success')
+  }
+
+  const handleVerifySignupOtp = async () => {
+    if (otpCode.replace(/\D/g, '').length !== 6) {
+      showToast('Enter valid 6-digit OTP', 'error')
+      return
+    }
+    setSubmitting(true)
+    const vRes = await verifyPortalOtp('driver', otpStepPhone, 'signup', otpCode)
+    if (!vRes?.ok) {
+      setSubmitting(false)
+      showToast(vRes?.error || 'Invalid OTP', 'error')
+      return
+    }
+    const loginRes = await loginDriverWithPassword(otpStepPhone, driver.password)
+    setSubmitting(false)
+    if (!loginRes?.ok) {
+      showToast('Verified! Please Login now.', 'success')
+      onBackToLogin()
+      return
+    }
+    showToast('OTP Verified & Driver Account Activated!', 'success')
+    onComplete(loginRes)
+  }
+
+  if (otpStepPhone) {
+    return (
+      <AuthShell>
+        <div className="flex-1 flex flex-col justify-center px-6 py-8 space-y-5">
+          <div className="text-center space-y-2">
+            <ShieldCheck className="w-12 h-12 text-green-600 mx-auto" />
+            <h2 className="font-display text-xl font-extrabold text-slate-900">
+              Verify Driver Mobile OTP
+            </h2>
+            <p className="text-xs text-slate-500">
+              Enter the 6-digit OTP for <strong>+91 {otpStepPhone}</strong> to activate your account.
+            </p>
+            {otpHint && (
+              <div className="inline-block px-4 py-2 rounded-xl bg-amber-50 border border-amber-300 font-mono font-extrabold text-base text-amber-950 tracking-widest">
+                In-App OTP: {otpHint}
+              </div>
+            )}
+          </div>
+          <input
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            value={otpCode}
+            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            placeholder="000000"
+            className="w-full px-4 py-3.5 rounded-xl border-2 border-green-500 text-center tracking-[0.55em] font-extrabold text-xl text-slate-900 outline-none"
+          />
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleVerifySignupOtp}
+            className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base cursor-pointer disabled:opacity-60"
+          >
+            {submitting ? 'Verifying...' : 'Verify OTP & Enter Driver App'}
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const r = await requestPortalOtp('driver', otpStepPhone, 'signup')
+              setOtpHint(r?.otp_preview || '')
+              showToast('New OTP generated!', 'info')
+            }}
+            className="text-xs font-bold text-green-700 hover:underline cursor-pointer"
+          >
+            Resend 6-Digit OTP
+          </button>
+        </div>
+      </AuthShell>
+    )
   }
 
   const stepLabels = ['Personal', 'Vehicle', 'Documents']

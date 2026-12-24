@@ -26,7 +26,7 @@ import {
   Wind,
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from '../components/BrandAssets'
-import { GoogleLiveAmbulanceMap } from '../components/CityMap'
+import { GoogleLiveAmbulanceMap, calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { maskPhoneToVirtual } from '../hospital/hospitalStore'
 import {
   buildInvoiceText,
@@ -62,15 +62,34 @@ export function BookAmbulanceScreen({
   const cat = state.selectedCategory || 'BLS'
   const rawVehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
   const fareOverrides = adminConfig?.vehicleFares || []
+  const pCoords =
+    state.pickupCoords ||
+    parseOrLookupLocalCoords(state.pickupAddress, { lat: 22.7196, lng: 75.8577 })
+  const dCoords =
+    state.dropCoords ||
+    parseOrLookupLocalCoords(state.dropAddress, { lat: 22.7533, lng: 75.8937 })
+  const tripDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
+  const defaultPerKmByCat = {
+    BLS: 25,
+    ICU: 60,
+    'Dead Body': 30,
+    Rental: 25,
+  }
   const vehicles = rawVehicles
     .map((v) => {
       const ov = fareOverrides.find(
         (f) => f.id === v.id || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
       )
-      if (!ov) return v
+      if (!ov) {
+        return {
+          ...v,
+          perKmRate: defaultPerKmByCat[cat] || 25,
+        }
+      }
       return {
         ...v,
         price: Number(ov.baseFare || v.price),
+        perKmRate: Number(ov.perKm || defaultPerKmByCat[cat] || 25),
         hourlyRate: ov.hourlyRate > 0 ? Number(ov.hourlyRate) : v.hourlyRate,
         hiddenByAdmin: ov.active === false,
       }
@@ -84,36 +103,36 @@ export function BookAmbulanceScreen({
   const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
   const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
   const acPrice = Number(addonPricing.acPrice ?? 200)
-  const deadBodySupportPrice = Number(addonPricing.deadBodySupportPrice ?? 600)
   const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
   const rentalHourlyRate = Number(addonPricing.rentalHourlyRate ?? 500)
-  const outstationBaseFare = Number(addonPricing.outstationBaseFare ?? 2400)
 
-  const getVehiclePrice = (veh) => {
+  const getVehiclePriceBreakdown = (veh) => {
     const ov = fareOverrides.find(
       (f) => f.id === veh.id || f.vehicleName?.toLowerCase() === veh.name.toLowerCase()
     )
+    const perKm = Number(veh.perKmRate || ov?.perKm || defaultPerKmByCat[cat] || 25)
     if (cat === 'Rental') {
-      if (ov && Number(ov.hourlyRate) > 0) {
-        return Number(ov.hourlyRate) * (state.rentalHours || 2)
-      }
-      if (rentalHourlyRate > 0) {
-        return Math.max(rentalBaseFare, rentalHourlyRate * (state.rentalHours || 2))
-      }
-      if (veh.hourlyRate) {
-        return veh.hourlyRate * (state.rentalHours || 2)
-      }
+      const hrFare =
+        ov && Number(ov.hourlyRate) > 0
+          ? Number(ov.hourlyRate) * (state.rentalHours || 2)
+          : Math.max(rentalBaseFare, rentalHourlyRate * (state.rentalHours || 2))
+      const kmExtra = Math.round(tripDistanceKm * perKm)
+      return { base: hrFare, perKm, kmCharge: kmExtra, total: hrFare + kmExtra }
     }
-    if (cat === 'Outstation' && !ov && outstationBaseFare > 0) {
-      return Math.max(Number(veh.price || 0), outstationBaseFare)
-    }
-    return veh.price
+    const base = Number(veh.price || 500)
+    const kmCharge = Math.round(tripDistanceKm * perKm)
+    return { base, perKm, kmCharge, total: base + kmCharge }
   }
 
-  const basePrice = chosenVehicle ? getVehiclePrice(chosenVehicle) : 1200
+  const getVehiclePrice = (veh) => getVehiclePriceBreakdown(veh).total
+
+  const chosenBreakdown = chosenVehicle
+    ? getVehiclePriceBreakdown(chosenVehicle)
+    : { base: 1200, perKm: 25, kmCharge: Math.round(tripDistanceKm * 25), total: 1200 + Math.round(tripDistanceKm * 25) }
+  const basePrice = chosenBreakdown.total
 
   let addonsTotal = 0
-  if ((cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && state.addons.oxygen) {
+  if ((cat === 'BLS' || cat === 'Rental') && state.addons.oxygen) {
     addonsTotal += oxygenPrice
   }
   if (cat !== 'ICU' && state.addons.ac) {
@@ -121,9 +140,6 @@ export function BookAmbulanceScreen({
   }
   if (cat === 'Dead Body' && state.addons.freezerBox) {
     addonsTotal += fridgeBoxPrice
-  }
-  if (cat === 'Outstation' && state.addons.deadBodySupport) {
-    addonsTotal += deadBodySupportPrice
   }
   const shiftingCount = Number(state.addons.shiftingBoys || 0)
   addonsTotal += shiftingCount * shiftingBoyPrice
@@ -174,14 +190,14 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* 5 Category Tabs: BLS | ICU | Dead Body | Outstation | Rental */}
-      <div className="flex flex-wrap sm:grid sm:grid-cols-5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs gap-1">
-        {['BLS', 'ICU', 'Dead Body', 'Outstation', 'Rental'].map((tab) => (
+      {/* 4 Category Tabs: BLS | ICU | Dead Body | Rental (Outstation removed from Customer App) */}
+      <div className="grid grid-cols-4 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs gap-1">
+        {['BLS', 'ICU', 'Dead Body', 'Rental'].map((tab) => (
           <button
             key={tab}
             type="button"
             onClick={() => onSelectCategory(tab)}
-            className={`flex-1 min-w-[30%] sm:min-w-0 py-2 px-2 sm:px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+            className={`py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
               cat === tab
                 ? 'bg-[#16A34A] text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-50 bg-slate-50/70 sm:bg-transparent'
@@ -190,6 +206,19 @@ export function BookAmbulanceScreen({
             {tab}
           </button>
         ))}
+      </div>
+
+      {/* Distance-Based Fare Summary Banner */}
+      <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="font-bold text-emerald-950">
+          Pickup → Drop Distance:{' '}
+          <span className="text-green-700 font-extrabold">{tripDistanceKm} km</span>
+        </div>
+        <div className="font-semibold text-emerald-800">
+          {cat === 'Rental'
+            ? 'Driver Fare Offer • Approve before confirming'
+            : `Base ₹${chosenBreakdown.base.toLocaleString('en-IN')} + ${tripDistanceKm} km × ₹${chosenBreakdown.perKm}/km`}
+        </div>
       </div>
 
       {/* Rental Time & Duration Selector */}
@@ -297,8 +326,8 @@ export function BookAmbulanceScreen({
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {cat === 'Rental'
-                        ? `${state.rentalHours} hrs (${state.rentalHours * 10} km) • ${specs.driverInfo}`
-                        : `Est. ${veh.distanceKm} km (${veh.etaMin} min) • ${specs.driverInfo}`}
+                        ? `${state.rentalHours} hrs • ${tripDistanceKm} km (₹${veh.perKmRate || 25}/km) • ${specs.driverInfo}`
+                        : `${tripDistanceKm} km × ₹${veh.perKmRate || 25}/km + Base ₹${veh.price} • ${specs.driverInfo}`}
                     </div>
                   </div>
                 </div>
@@ -348,8 +377,8 @@ export function BookAmbulanceScreen({
         <h3 className="font-display font-bold text-sm text-slate-900">Additional Options</h3>
 
         <div className="divide-y divide-slate-100">
-          {/* Oxygen Support ONLY for BLS, Outstation, Rental (Removed from ICU & Dead Body) */}
-          {(cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && (
+          {/* Oxygen Support ONLY for BLS & Rental (Removed from ICU & Dead Body) */}
+          {(cat === 'BLS' || cat === 'Rental') && (
             <div className="py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
@@ -417,34 +446,6 @@ export function BookAmbulanceScreen({
                 onClick={() => onToggleAddon('freezerBox')}
                 className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
                   state.addons.freezerBox
-                    ? 'bg-[#16A34A] justify-end'
-                    : 'bg-slate-300 justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-white shadow" />
-              </button>
-            </div>
-          )}
-
-          {/* Outstation: Dead Body Support Option */}
-          {cat === 'Outstation' && (
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-                  <Box className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900">
-                    Dead Body Transfer / Box
-                  </div>
-                  <div className="text-[11px] text-slate-500">+₹{deadBodySupportPrice} • Outstation body carrier</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onToggleAddon('deadBodySupport')}
-                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                  state.addons.deadBodySupport
                     ? 'bg-[#16A34A] justify-end'
                     : 'bg-slate-300 justify-start'
                 }`}
@@ -546,6 +547,31 @@ export function BookAmbulanceScreen({
       )}
 
       {/* Confirm Book Ambulance CTA */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 text-xs space-y-1.5">
+        <div className="flex justify-between text-slate-600">
+          <span>Route Distance (Pickup → Drop)</span>
+          <span className="font-bold text-slate-900">{tripDistanceKm} km</span>
+        </div>
+        <div className="flex justify-between text-slate-600">
+          <span>Base Fare ({chosenVehicle?.name})</span>
+          <span className="font-bold text-slate-900">₹{chosenBreakdown.base.toLocaleString('en-IN')}</span>
+        </div>
+        <div className="flex justify-between text-slate-600">
+          <span>Distance Charge ({tripDistanceKm} km × ₹{chosenBreakdown.perKm}/km)</span>
+          <span className="font-bold text-slate-900">₹{chosenBreakdown.kmCharge.toLocaleString('en-IN')}</span>
+        </div>
+        {addonsTotal > 0 && (
+          <div className="flex justify-between text-slate-600">
+            <span>Add-ons (Oxygen / AC / Helpers)</span>
+            <span className="font-bold text-slate-900">₹{addonsTotal.toLocaleString('en-IN')}</span>
+          </div>
+        )}
+        <div className="flex justify-between pt-1.5 border-t border-slate-100 text-sm font-extrabold text-green-800">
+          <span>{cat === 'Rental' ? 'Estimated Rental Fare' : 'Total KM-Based Fare'}</span>
+          <span>₹{totalFare.toLocaleString('en-IN')}</span>
+        </div>
+      </div>
+
       <button
         type="button"
         onClick={() => {
@@ -562,7 +588,9 @@ export function BookAmbulanceScreen({
         }`}
       >
         {areaCheck.allowed
-          ? `Book Ambulance • ₹${totalFare.toLocaleString('en-IN')}`
+          ? cat === 'Rental'
+            ? `Request Rental Fare Offer • ${tripDistanceKm} km`
+            : `Book Ambulance • ${tripDistanceKm} km • ₹${totalFare.toLocaleString('en-IN')}`
           : 'Service Not Available'}
       </button>
 
@@ -617,6 +645,7 @@ export function LiveTrackingScreen({
   completedBooking,
   linkedBedRequest = null,
   customerName = 'Customer',
+  onRespondRentalOffer,
   onSubmitRating,
   onCancelBooking,
   onCallDriver,
@@ -694,6 +723,10 @@ export function LiveTrackingScreen({
                 <span className="font-semibold text-slate-800 text-right truncate max-w-[65%]">
                   {inv.drop}
                 </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Distance:</span>
+                <span className="font-bold text-green-700">{inv.distanceKm} km</span>
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-slate-500">Base &amp; Support Fare:</span>
@@ -914,6 +947,49 @@ export function LiveTrackingScreen({
           </button>
         </div>
       </div>
+
+      {/* Real-Time Rental Fare Offer Popup / Approval Card */}
+      {booking.rentalFareOffer &&
+        booking.rentalFareOffer.status === 'pending_customer_approval' &&
+        onRespondRentalOffer && (
+          <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-md space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+                  Driver Rental Fare Offer
+                </div>
+                <div className="font-display font-extrabold text-base text-slate-900">
+                  {booking.rentalFareOffer.driverName} • {booking.rentalFareOffer.vehicleModel}
+                </div>
+                <div className="text-xs font-semibold text-slate-600">
+                  {booking.rentalFareOffer.vehicleNumber} • Distance: {totalTripKm} km
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-display text-2xl font-extrabold text-green-700">
+                  ₹{Number(booking.rentalFareOffer.offeredFare || 0).toLocaleString('en-IN')}
+                </div>
+                <div className="text-[10px] font-bold text-amber-700">Approval Required</div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onRespondRentalOffer('accept', booking.rentalFareOffer)}
+                className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs cursor-pointer"
+              >
+                Accept Offer &amp; Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => onRespondRentalOffer('reject', booking.rentalFareOffer)}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
+              >
+                Reject Offer
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Linked Hospital Bed + Ambulance Dual Live Status Banner */}
       {linkedBedRequest && (

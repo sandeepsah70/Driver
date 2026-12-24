@@ -20,7 +20,7 @@ import {
   User,
 } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
-import { GoogleLiveAmbulanceMap, parseOrLookupLocalCoords } from './CityMap'
+import { GoogleLiveAmbulanceMap, calcRoadKm, parseOrLookupLocalCoords } from './CityMap'
 import { buildInvoiceText, downloadTripInvoice, shareTripInvoice } from '../lib/invoiceUtils'
 import {
   appendBookingChatMessage,
@@ -306,6 +306,9 @@ export function ActiveNavigationScreen({
     return () => window.clearInterval(timer)
   }, [trip?.id, trip?.tripStarted, trip?.arrivedAtPickup, trip?.otpVerified])
 
+  const realGpsNearPickup =
+    liveCoords?.lat && liveCoords?.lng && calcRoadKm(liveCoords, fromCoords) <= 80
+
   const computedDriverCoords = trip
     ? trip.tripStarted
       ? {
@@ -314,13 +317,24 @@ export function ActiveNavigationScreen({
         }
       : trip.arrivedAtPickup || trip.otpVerified
       ? { lat: fromCoords.lat, lng: fromCoords.lng }
-      : liveCoords?.lat && liveCoords?.lng
+      : realGpsNearPickup
       ? liveCoords
       : {
           lat: Number((fromCoords.lat - 0.008 * (1 - progress * 4)).toFixed(6)),
           lng: Number((fromCoords.lng - 0.006 * (1 - progress * 4)).toFixed(6)),
         }
     : null
+
+  const openGoogleMapsNavigation = () => {
+    const origin = computedDriverCoords
+      ? `${computedDriverCoords.lat},${computedDriverCoords.lng}`
+      : trip?.pickup || ''
+    const destination = trip?.tripStarted
+      ? `${toCoords.lat},${toCoords.lng}`
+      : `${fromCoords.lat},${fromCoords.lng}`
+    const url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
 
   // Push Driver's live GPS & pull Customer Live Chat in real time (poll + BroadcastChannel + storage)
   useEffect(() => {
@@ -531,17 +545,6 @@ export function ActiveNavigationScreen({
         </form>
       )}
 
-      {/* Step 3: Start Trip Slider — Appears ONLY After OTP Is Verified */}
-      {trip.otpVerified && !trip.tripStarted && (
-        <div className="bg-white rounded-2xl border-2 border-emerald-500 p-4 shadow-md space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Customer OTP Verified! Slide below to start trip:</span>
-          </div>
-          <StartTripSlider onSlideConfirm={onSlideStartTrip} />
-        </div>
-      )}
-
       {viewMode === 'map' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
           <GoogleLiveAmbulanceMap
@@ -562,6 +565,31 @@ export function ActiveNavigationScreen({
             </span>
             <span>Fare: ₹{trip.fare}</span>
           </div>
+
+          {/* Google Maps Turn-by-Turn Navigation Button */}
+          <div className="px-4 pt-3">
+            <button
+              type="button"
+              onClick={openGoogleMapsNavigation}
+              className="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+            >
+              <Navigation className="w-4 h-4" />
+              {trip.tripStarted
+                ? 'Navigate to Destination (Google Maps)'
+                : 'Navigate to Pickup (Google Maps)'}
+            </button>
+          </div>
+
+          {/* Step 3: Start Trip Slider — Positioned BELOW the Google Map */}
+          {trip.otpVerified && !trip.tripStarted && (
+            <div className="mx-4 mt-3 bg-emerald-50/70 rounded-2xl border-2 border-emerald-500 p-3.5 shadow-sm space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Customer OTP Verified! Slide below to start trip:</span>
+              </div>
+              <StartTripSlider onSlideConfirm={onSlideStartTrip} />
+            </div>
+          )}
 
           {/* Bottom Patient / Trip Card */}
           <div className="p-4 space-y-3.5">

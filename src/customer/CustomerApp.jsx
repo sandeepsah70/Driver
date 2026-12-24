@@ -39,6 +39,8 @@ import {
   fetchLiveBookingById,
   getCustomerId,
   maskToVirtualPhone,
+  respondToRentalFareOffer,
+  signOutPortalSession,
   supabase,
   syncCustomerBooking,
   syncCustomerProfile,
@@ -89,6 +91,7 @@ export default function CustomerApp() {
   const [showBookRouteMap, setShowBookRouteMap] = useState(false)
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
   const notifiedBookingStageRef = React.useRef('')
+  const notifiedRentalOfferRef = React.useRef('')
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -96,6 +99,37 @@ export default function CustomerApp() {
       setToast((prev) => (prev && Date.now() - prev.id >= 2800 ? null : prev))
     }, 3000)
   }, [])
+
+  // Enforce verified Supabase Auth Customer session on mount
+  useEffect(() => {
+    let active = true
+    const verifyCustomerSession = async () => {
+      if (state.screen !== 'app') return
+      try {
+        const { data: sessionData } = await supabase.auth.getSession()
+        const uid = sessionData?.session?.user?.id
+        if (!uid) {
+          if (active) setState((p) => ({ ...p, screen: 'splash' }))
+          return
+        }
+        const { data: prof } = await supabase
+          .from('customer_profiles')
+          .select('customer_id, role, phone_verified, is_active')
+          .eq('auth_user_id', uid)
+          .maybeSingle()
+        if (!prof || prof.role !== 'customer' || !prof.phone_verified || !prof.is_active) {
+          await signOutPortalSession()
+          if (active) setState((p) => ({ ...p, screen: 'splash' }))
+        }
+      } catch {
+        // preserve on transient offline
+      }
+    }
+    verifyCustomerSession()
+    return () => {
+      active = false
+    }
+  }, [state.screen])
 
   useEffect(() => {
     const refreshHospitalData = async () => {
@@ -255,6 +289,16 @@ export default function CustomerApp() {
           }
         }
 
+        if (
+          tel?.rentalFareOffer?.status === 'pending_customer_approval' &&
+          notifiedRentalOfferRef.current !== tel.rentalFareOffer.offerId
+        ) {
+          notifiedRentalOfferRef.current = tel.rentalFareOffer.offerId
+          const offerMsg = `${tel.rentalFareOffer.driverName} offered ₹${tel.rentalFareOffer.offeredFare} for your Rental booking!`
+          showToast(offerMsg, 'info')
+          triggerBrowserNotification('Rental Fare Offer Received!', offerMsg)
+        }
+
         return {
           ...prev,
           activeBooking: {
@@ -273,6 +317,7 @@ export default function CustomerApp() {
             vehicleNumber: nextVehicleNo,
             driverPhone: nextPhone,
             driverLiveCoords: tel?.driverCoords || prev.activeBooking.driverLiveCoords || null,
+            rentalFareOffer: tel?.rentalFareOffer || prev.activeBooking.rentalFareOffer || null,
             chatMessages: Array.isArray(tel?.chatMessages)
               ? tel.chatMessages
               : prev.activeBooking.chatMessages || [],
@@ -428,7 +473,6 @@ export default function CustomerApp() {
       <>
         <CustomerSplashScreen
           onGetStarted={() => setState((p) => ({ ...p, screen: 'auth' }))}
-          onQuickSkip={() => setState((p) => ({ ...p, screen: 'app', activeTab: 'home' }))}
         />
         <CustomerToast toast={toast} />
       </>
@@ -472,10 +516,7 @@ export default function CustomerApp() {
     const bookingId = `AMB-${Math.floor(1000 + Math.random() * 9000)}`
     const pCoords = state.pickupCoords || parseOrLookupLocalCoords(pickupAddr, { lat: 22.7196, lng: 75.8577 })
     const dCoords = state.dropCoords || parseOrLookupLocalCoords(dropAddr, { lat: 22.7533, lng: 75.8937 })
-    const syncedDistanceKm =
-      cat === 'Rental'
-        ? (state.rentalHours || 2) * 10
-        : calcRoadKm(pCoords, dCoords)
+    const syncedDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
     const syncedEtaMin = Math.max(4, Math.round(syncedDistanceKm * 2.4))
 
     const booking = {
@@ -497,12 +538,12 @@ export default function CustomerApp() {
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
       patientAge: cat === 'ICU' ? state.addons.patientAge : null,
       freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
-      deadBodySupport: cat === 'Outstation' ? state.addons.deadBodySupport : false,
+      deadBodySupport: false,
       customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,
       fare: totalFare,
       otp,
-      status: 'Pending',
+      status: cat === 'Rental' ? 'Pending Fare Offer' : 'Pending',
       stage: 'searching',
       driverId: 'PENDING',
       driverAssigned: false,
@@ -864,6 +905,47 @@ export default function CustomerApp() {
                   : null
               }
               customerName={state.user?.name || 'Customer'}
+              onRespondRentalOffer={async (decision, offer) => {
+                if (!state.activeBooking?.id) return
+                const res = await respondToRentalFareOffer(state.activeBooking.id, decision, offer)
+                if (!res.ok) {
+                  showToast(res.error || 'Could not respond to fare offer', 'error')
+                  return
+                }
+                if (decision === 'accept') {
+                  setState((p) => ({
+                    ...p,
+                    activeBooking: p.activeBooking
+                      ? {
+                          ...p.activeBooking,
+                          fare: res.fare,
+                          status: 'Accepted',
+                          stage: 'on_way',
+                          driverAssigned: true,
+                          driverId: offer.driverId,
+                          driverName: offer.driverName,
+                          driverPhone: maskToVirtualPhone(offer.driverMobile),
+                          vehicleModel: offer.vehicleModel,
+                          vehicleNumber: offer.vehicleNumber,
+                          rentalFareOffer: { ...offer, status: 'accepted' },
+                        }
+                      : null,
+                  }))
+                  showToast(`Offer Accepted (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
+                } else {
+                  setState((p) => ({
+                    ...p,
+                    activeBooking: p.activeBooking
+                      ? {
+                          ...p.activeBooking,
+                          status: 'Pending Fare Offer',
+                          rentalFareOffer: { ...offer, status: 'rejected' },
+                        }
+                      : null,
+                  }))
+                  showToast('Offer rejected. Waiting for another driver fare offer.', 'info')
+                }
+              }}
               onSubmitRating={(bookingId, stars) => {
                 setState((p) => {
                   const rated = p.bookings.find((b) => b.id === bookingId)
@@ -969,9 +1051,15 @@ export default function CustomerApp() {
               onCallSupport={() =>
                 setActiveCall({ number: HELPLINE_NUMBER, name: 'Sai Seva Helpline' })
               }
-              onLogout={() => {
-                setState((p) => ({ ...p, screen: 'splash' }))
-                showToast('Logged out', 'info')
+              onLogout={async () => {
+                await signOutPortalSession()
+                try {
+                  localStorage.removeItem(CUSTOMER_STORAGE_KEY)
+                } catch {
+                  // ignore
+                }
+                setState({ ...INITIAL_CUSTOMER_STATE, screen: 'splash' })
+                showToast('Logged out securely', 'info')
               }}
             />
           )}

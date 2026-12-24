@@ -140,161 +140,357 @@ export async function savePortalAuthAccounts(nextAccounts) {
   }
 }
 
+export const DRIVER_ROLE_EMAIL_DOMAIN = 'driver.saiseva.app'
+export const CUSTOMER_ROLE_EMAIL_DOMAIN = 'customer.saiseva.app'
+
+export function getRoleAuthEmail(role, phone10) {
+  const clean = normalizePhone10(phone10)
+  return role === 'driver'
+    ? `drv.${clean}@${DRIVER_ROLE_EMAIL_DOMAIN}`
+    : `cust.${clean}@${CUSTOMER_ROLE_EMAIL_DOMAIN}`
+}
+
+export async function checkPortalPhoneStatus(role, mobile) {
+  const p10 = normalizePhone10(mobile)
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number' }
+  }
+  const { data, error } = await supabase.rpc('check_portal_phone_status', {
+    p_role: role,
+    p_phone10: p10,
+  })
+  if (error) return { ok: false, error: error.message }
+  return data || { ok: false, error: 'Could not verify mobile status' }
+}
+
+export async function requestPortalOtp(role, mobile, purpose = 'signup') {
+  const p10 = normalizePhone10(mobile)
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number' }
+  }
+  const { data, error } = await supabase.rpc('request_portal_otp', {
+    p_role: role,
+    p_phone10: p10,
+    p_purpose: purpose,
+  })
+  if (error) return { ok: false, error: error.message }
+  return data || { ok: false, error: 'Could not generate OTP' }
+}
+
+export async function verifyPortalOtp(role, mobile, purpose, code) {
+  const p10 = normalizePhone10(mobile)
+  const { data, error } = await supabase.rpc('verify_portal_otp', {
+    p_role: role,
+    p_phone10: p10,
+    p_purpose: purpose,
+    p_code: String(code || '').replace(/\D/g, ''),
+  })
+  if (error) return { ok: false, error: error.message }
+  return data || { ok: false, error: 'OTP verification failed' }
+}
+
+export async function resetPortalPasswordWithOtp(role, mobile, code, newPassword) {
+  const p10 = normalizePhone10(mobile)
+  if (!newPassword || String(newPassword).length < 6) {
+    return { ok: false, error: 'New password must be at least 6 characters.' }
+  }
+  const { data, error } = await supabase.rpc('reset_portal_password_with_otp', {
+    p_role: role,
+    p_phone10: p10,
+    p_code: String(code || '').replace(/\D/g, ''),
+    p_new_password: String(newPassword),
+  })
+  if (error) return { ok: false, error: error.message }
+  return data || { ok: false, error: 'Password reset failed' }
+}
+
+export async function signOutPortalSession() {
+  try {
+    await supabase.auth.signOut()
+  } catch {
+    // ignore
+  }
+}
+
 export async function registerDriverWithPassword({ driver, vehicle, docs }) {
   const p10 = normalizePhone10(driver?.mobile)
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number.' }
+  }
+  const pwd = String(driver?.password || '')
+  if (pwd.length < 6) {
+    return { ok: false, error: 'Password must be at least 6 characters.' }
+  }
+
+  // Enforce unique mobile number & prevent duplicate registration
+  const status = await checkPortalPhoneStatus('driver', p10)
+  if (status?.ok && status.exists) {
+    return {
+      ok: false,
+      error: status.verified
+        ? 'This mobile number is already registered as a Driver. Please Login.'
+        : 'This mobile number is registered but OTP verification is pending. Please verify OTP.',
+      needsOtpVerification: !status.verified,
+      phone10: p10,
+    }
+  }
+  if (status?.ok && status.exists_in_other_role) {
+    return {
+      ok: false,
+      error: 'This mobile number is already registered as a Customer. Use a separate number for Driver account.',
+    }
+  }
+
+  const emailAlias = getRoleAuthEmail('driver', p10)
+  const { data: authData, error: authError } = await supabase.auth.signUp({
+    email: emailAlias,
+    password: pwd,
+  })
+  if (authError || !authData?.user?.id) {
+    return {
+      ok: false,
+      error: authError?.message?.includes('already registered')
+        ? 'This mobile number is already registered. Please Login.'
+        : authError?.message || 'Driver registration failed.',
+    }
+  }
+
+  // Establish authenticated session immediately for RLS-protected profile insert
+  if (!authData.session) {
+    await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd })
+  }
+
   const driverId = getDriverIdFromPhone(p10)
   const formattedMobile = formatPhoneIN(p10)
-  const pwd = String(driver?.password || '').trim()
   const nowIso = new Date().toISOString()
 
-  const accounts = await fetchPortalAuthAccounts()
-  accounts.drivers[p10] = {
-    id: driverId,
-    name: driver?.name || 'Driver Partner',
-    mobile: formattedMobile,
+  const { error: profErr } = await supabase.from('driver_profiles').insert({
+    auth_user_id: authData.user.id,
+    driver_id: driverId,
     phone10: p10,
-    email: driver?.email || '',
-    dob: driver?.dob || '',
-    gender: driver?.gender || 'Male',
-    password: pwd,
-    vehicle: vehicle || {},
-    docs: docs || {},
-    createdAt: nowIso,
-  }
-  await savePortalAuthAccounts(accounts)
-
-  const docsWithAuth = {
-    ...(docs || {}),
-    _auth: { password: pwd, phone10: p10, registeredAt: nowIso },
+    full_name: driver?.name?.trim() || 'Driver Partner',
+    email: driver?.email?.trim() || '',
+    role: 'driver',
+    phone_verified: false,
+    is_active: false,
+  })
+  if (profErr) {
+    return { ok: false, error: profErr.message || 'Could not save driver profile.' }
   }
 
+  // Save operational metadata in public.drivers (NO plaintext password stored!)
+  const safeDocs = { ...(docs || {}) }
+  delete safeDocs._auth
   try {
     await withTimeout(
       supabase.from('drivers').upsert({
         id: driverId,
-        name: driver?.name || 'Driver Partner',
+        name: driver?.name?.trim() || 'Driver Partner',
         mobile: formattedMobile,
-        email: driver?.email || '',
+        email: driver?.email?.trim() || '',
         dob: driver?.dob || '',
         gender: driver?.gender || 'Male',
         rating: 4.8,
-        status: 'Pending Approval',
-        is_online: true,
-        duty_mode: 'ON DUTY',
+        status: 'Pending OTP Verification',
+        is_online: false,
+        duty_mode: 'OFF DUTY',
         vehicle_name: vehicle?.name || vehicle?.type || '',
         vehicle_number: vehicle?.number || '',
         vehicle_brand: vehicle?.brand || '',
         vehicle_model: vehicle?.model || '',
-        documents: docsWithAuth,
+        enabled_services: {
+          micro_ambulance: false,
+          mini_ambulance: false,
+          mini_non_ac: false,
+          big_ambulance: false,
+          icu_ambulance: false,
+          dead_body_van: false,
+          swargarath: false,
+          outstation_rental: false,
+          local_rental: false,
+        },
+        documents: safeDocs,
         updated_at: nowIso,
       }),
-      2500,
+      3500,
       null
     )
   } catch {
     // non-blocking
   }
 
+  // Sign out until OTP is verified
+  await signOutPortalSession()
+
+  const otpRes = await requestPortalOtp('driver', p10, 'signup')
   return {
+    ok: true,
     driverId,
+    phone10: p10,
     mobile: formattedMobile,
-    password: pwd,
+    needsOtpVerification: true,
+    otpPreview: otpRes?.otp_preview || '',
+    deliveryMode: otpRes?.delivery_mode || 'in_app_otp',
   }
 }
 
 export async function loginDriverWithPassword(mobile, password) {
   const p10 = normalizePhone10(mobile)
-  if (!p10 || p10.length < 10) {
-    return { ok: false, error: 'Please enter a valid 10-digit phone number' }
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number' }
   }
-  const pwd = String(password || '').trim()
+  const pwd = String(password || '')
   if (!pwd) {
     return { ok: false, error: 'Please enter your password' }
   }
 
-  // Run auth accounts lookup & drivers table lookup in parallel (max 3.5s)
-  const [accounts, driversRes] = await Promise.all([
-    fetchPortalAuthAccounts(),
-    withTimeout(supabase.from('drivers').select('*').limit(100), 3500, null),
-  ])
-  let record = accounts.drivers?.[p10] || null
-  let dbDriver = null
-  if (Array.isArray(driversRes?.data)) {
-    dbDriver = driversRes.data.find((d) => normalizePhone10(d.mobile) === p10) || null
-  }
-
-  const savedPwd = record?.password || dbDriver?.documents?._auth?.password || ''
-  const isDemoDefault = p10 === '9876543210' && (pwd === 'driver@2026' || pwd === savedPwd)
-
-  if (savedPwd && pwd !== savedPwd && !isDemoDefault) {
-    return { ok: false, error: 'Incorrect password for this phone number' }
-  }
-  if (!savedPwd && !dbDriver && !isDemoDefault) {
-    return { ok: false, error: 'Phone number not registered. Please Sign Up first.' }
-  }
-  if (dbDriver && !savedPwd && !isDemoDefault && pwd !== 'driver@2026') {
-    return { ok: false, error: 'Incorrect password (or use registered password)' }
-  }
-
-  const driverId = dbDriver?.id || record?.id || getDriverIdFromPhone(p10)
-  const formattedMobile = dbDriver?.mobile || record?.mobile || formatPhoneIN(p10)
-
-  if (!record) {
-    accounts.drivers[p10] = {
-      id: driverId,
-      name: dbDriver?.name || 'Driver Partner',
-      mobile: formattedMobile,
-      phone10: p10,
-      email: dbDriver?.email || '',
-      password: pwd,
-      createdAt: new Date().toISOString(),
+  const emailAlias = getRoleAuthEmail('driver', p10)
+  const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+    email: emailAlias,
+    password: pwd,
+  })
+  if (authErr || !authData?.user?.id) {
+    const st = await checkPortalPhoneStatus('driver', p10)
+    if (st?.ok && st.exists_in_other_role && !st.exists) {
+      return {
+        ok: false,
+        error: 'This number belongs to a Customer account. Drivers must register separately.',
+      }
     }
-    savePortalAuthAccounts(accounts)
+    if (st?.ok && !st.exists) {
+      return { ok: false, error: 'Mobile number is not registered as a Driver. Please Sign Up first.' }
+    }
+    return { ok: false, error: 'Incorrect password for this registered Driver account.' }
   }
 
+  // Strictly enforce Driver Profile table role + OTP verification under RLS
+  const { data: profile, error: profErr } = await supabase
+    .from('driver_profiles')
+    .select('*')
+    .eq('auth_user_id', authData.user.id)
+    .maybeSingle()
+
+  if (profErr || !profile || profile.role !== 'driver') {
+    await signOutPortalSession()
+    return { ok: false, error: 'Access denied: No valid Driver profile linked to this account.' }
+  }
+  if (!profile.phone_verified || !profile.is_active) {
+    await signOutPortalSession()
+    return {
+      ok: false,
+      needsOtpVerification: true,
+      phone10: p10,
+      error: 'Mobile OTP verification is pending! Please verify OTP to activate your Driver account.',
+    }
+  }
+
+  const { data: dbDriver } = await withTimeout(
+    supabase.from('drivers').select('*').eq('id', profile.driver_id).maybeSingle(),
+    3500,
+    null
+  )
+
+  const formattedMobile = dbDriver?.mobile || formatPhoneIN(p10)
   return {
     ok: true,
     driver: {
-      driverId,
-      name: dbDriver?.name || record?.name || 'Rakesh Kumar',
+      driverId: profile.driver_id,
+      name: dbDriver?.name || profile.full_name,
       mobile: formattedMobile,
-      email: dbDriver?.email || record?.email || '',
-      dob: dbDriver?.dob || record?.dob || '15-07-1995',
-      gender: dbDriver?.gender || record?.gender || 'Male',
-      status: dbDriver?.status || 'Verified',
-      password: pwd,
+      email: dbDriver?.email || profile.email || '',
+      dob: dbDriver?.dob || '15-07-1995',
+      gender: dbDriver?.gender || 'Male',
+      status: dbDriver?.status || 'Pending Approval',
+      rating: dbDriver?.rating ?? 4.8,
+      photoUrl: dbDriver?.documents?.profilePhoto?.dataUrl || '',
     },
     vehicle: dbDriver
       ? {
-          name: dbDriver.vehicle_name || 'Maruti Suzuki Eeco',
-          type: dbDriver.vehicle_name || 'Maruti Suzuki Eeco',
-          brand: dbDriver.vehicle_brand || 'Maruti Suzuki',
-          model: dbDriver.vehicle_model || 'Eeco Ambulance',
-          number: dbDriver.vehicle_number || 'MP09 AB 1234',
+          name: dbDriver.vehicle_name || 'Assigned by Admin',
+          type: dbDriver.vehicle_name || 'Assigned by Admin',
+          brand: dbDriver.vehicle_brand || '',
+          model: dbDriver.vehicle_model || '',
+          number: dbDriver.vehicle_number || 'Pending',
         }
-      : record?.vehicle || null,
-    docs: dbDriver?.documents || record?.docs || null,
+      : null,
+    enabledServices: dbDriver?.enabled_services || {
+      micro_ambulance: false,
+      mini_ambulance: false,
+      mini_non_ac: false,
+      big_ambulance: false,
+      icu_ambulance: false,
+      dead_body_van: false,
+      swargarath: false,
+      outstation_rental: false,
+      local_rental: false,
+    },
+    docs: dbDriver?.documents || null,
   }
 }
 
 export async function registerCustomerWithPassword({ name, mobile, password, email = '' }) {
   const p10 = normalizePhone10(mobile)
-  const id = `CUST-${p10 || Date.now()}`
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number.' }
+  }
+  const pwd = String(password || '')
+  if (pwd.length < 6) {
+    return { ok: false, error: 'Password must be at least 6 characters.' }
+  }
+
+  const status = await checkPortalPhoneStatus('customer', p10)
+  if (status?.ok && status.exists) {
+    return {
+      ok: false,
+      error: status.verified
+        ? 'This mobile number is already registered as a Customer. Please Login.'
+        : 'Account exists but OTP verification is pending. Please verify OTP.',
+      needsOtpVerification: !status.verified,
+      phone10: p10,
+    }
+  }
+  if (status?.ok && status.exists_in_other_role) {
+    return {
+      ok: false,
+      error: 'This mobile number is registered as a Driver. Use a separate number for Customer account.',
+    }
+  }
+
+  const emailAlias = getRoleAuthEmail('customer', p10)
+  const { data: authData, error: authError } = await supabase.auth.signUp({
+    email: emailAlias,
+    password: pwd,
+  })
+  if (authError || !authData?.user?.id) {
+    return {
+      ok: false,
+      error: authError?.message?.includes('already registered')
+        ? 'This mobile number is already registered. Please Login.'
+        : authError?.message || 'Customer registration failed.',
+    }
+  }
+
+  if (!authData.session) {
+    await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd })
+  }
+
+  const id = `CUST-${p10}`
   const formattedMobile = formatPhoneIN(p10)
-  const pwd = String(password || '').trim()
   const nowIso = new Date().toISOString()
 
-  const accounts = await fetchPortalAuthAccounts()
-  accounts.customers[p10] = {
-    id,
-    name: name.trim(),
-    mobile: formattedMobile,
+  const { error: profErr } = await supabase.from('customer_profiles').insert({
+    auth_user_id: authData.user.id,
+    customer_id: id,
     phone10: p10,
+    full_name: name.trim(),
     email: email.trim(),
-    password: pwd,
-    createdAt: nowIso,
+    role: 'customer',
+    phone_verified: false,
+    is_active: false,
+  })
+  if (profErr) {
+    return { ok: false, error: profErr.message || 'Could not save customer profile.' }
   }
-  await savePortalAuthAccounts(accounts)
 
   try {
     await withTimeout(
@@ -307,85 +503,81 @@ export async function registerCustomerWithPassword({ name, mobile, password, ema
         wallet_balance: 0,
         updated_at: nowIso,
       }),
-      2500,
+      3500,
       null
     )
   } catch {
     // non-blocking
   }
 
+  await signOutPortalSession()
+
+  const otpRes = await requestPortalOtp('customer', p10, 'signup')
   return {
     ok: true,
     id,
+    phone10: p10,
+    needsOtpVerification: true,
+    otpPreview: otpRes?.otp_preview || '',
+    deliveryMode: otpRes?.delivery_mode || 'in_app_otp',
     customer: { id, name: name.trim(), mobile: formattedMobile, email: email.trim() },
   }
 }
 
 export async function loginCustomerWithPassword(mobile, password) {
   const p10 = normalizePhone10(mobile)
-  if (!p10 || p10.length < 10) {
-    return { ok: false, error: 'Please enter a valid 10-digit phone number' }
+  if (!p10 || p10.length !== 10) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number' }
   }
-  const pwd = String(password || '').trim()
+  const pwd = String(password || '')
   if (!pwd) {
     return { ok: false, error: 'Please enter your password' }
   }
 
-  const [accounts, custsRes] = await Promise.all([
-    fetchPortalAuthAccounts(),
-    withTimeout(supabase.from('customers').select('*').limit(100), 3500, null),
-  ])
-  const record = accounts.customers?.[p10] || null
-  let dbCust = null
-  if (Array.isArray(custsRes?.data)) {
-    dbCust = custsRes.data.find((c) => normalizePhone10(c.mobile) === p10) || null
-  }
-
-  if (!record && !dbCust) {
-    return { ok: false, error: 'Phone number not registered. Please Sign Up first.' }
-  }
-  if (record?.password && pwd !== record.password) {
-    return { ok: false, error: 'Incorrect password for this phone number' }
-  }
-
-  const id = dbCust?.id || record?.id || `CUST-${p10}`
-  const name = dbCust?.name || record?.name || 'Customer'
-  const formattedMobile = dbCust?.mobile || record?.mobile || formatPhoneIN(p10)
-  const email = dbCust?.email || record?.email || ''
-
-  if (!record) {
-    accounts.customers[p10] = {
-      id,
-      name,
-      mobile: formattedMobile,
-      phone10: p10,
-      email,
-      password: pwd,
-      createdAt: new Date().toISOString(),
+  const emailAlias = getRoleAuthEmail('customer', p10)
+  const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+    email: emailAlias,
+    password: pwd,
+  })
+  if (authErr || !authData?.user?.id) {
+    const st = await checkPortalPhoneStatus('customer', p10)
+    if (st?.ok && st.exists_in_other_role && !st.exists) {
+      return {
+        ok: false,
+        error: 'This number belongs to a Driver account. Customers must register separately.',
+      }
     }
-    savePortalAuthAccounts(accounts)
+    if (st?.ok && !st.exists) {
+      return { ok: false, error: 'Mobile number is not registered as a Customer. Please Sign Up first.' }
+    }
+    return { ok: false, error: 'Incorrect password for this registered Customer account.' }
   }
 
-  try {
-    withTimeout(
-      supabase.from('customers').upsert({
-        id,
-        name,
-        mobile: formattedMobile,
-        email,
-        updated_at: new Date().toISOString(),
-      }),
-      2500,
-      null
-    )
-  } catch {
-    // non-blocking
+  const { data: profile, error: profErr } = await supabase
+    .from('customer_profiles')
+    .select('*')
+    .eq('auth_user_id', authData.user.id)
+    .maybeSingle()
+
+  if (profErr || !profile || profile.role !== 'customer') {
+    await signOutPortalSession()
+    return { ok: false, error: 'Access denied: No valid Customer profile linked to this account.' }
+  }
+  if (!profile.phone_verified || !profile.is_active) {
+    await signOutPortalSession()
+    return {
+      ok: false,
+      needsOtpVerification: true,
+      phone10: p10,
+      error: 'Mobile OTP verification is pending! Please verify OTP to activate your Customer account.',
+    }
   }
 
+  const formattedMobile = formatPhoneIN(p10)
   return {
     ok: true,
-    user: { id, name, mobile: formattedMobile, email },
-    customer: { id, name, mobile: formattedMobile, email },
+    user: { id: profile.customer_id, name: profile.full_name, mobile: formattedMobile, email: profile.email || '' },
+    customer: { id: profile.customer_id, name: profile.full_name, mobile: formattedMobile, email: profile.email || '' },
   }
 }
 
@@ -449,17 +641,8 @@ export async function syncDriverState(state) {
       subscription_active: !!state.subscription?.active,
       subscription_valid_till: state.subscription?.validTill || '',
       outstation_automator: !!state.outstationAutomator,
-      enabled_services: state.enabledServices || {},
-      documents: state.driver?.password
-        ? {
-            ...(state.documents || {}),
-            _auth: {
-              ...(state.documents?._auth || {}),
-              password: state.driver.password,
-              phone10: normalizePhone10(state.driver?.mobile),
-            },
-          }
-        : state.documents || {},
+      // Note: enabled_services, vehicle_name, vehicle_number, vehicle_brand, vehicle_model are Admin-controlled ONLY!
+      documents: state.documents || {},
       bank_details: state.bankDetails || {},
       updated_at: new Date().toISOString(),
     })
@@ -625,11 +808,91 @@ function isPendingAmbulanceOrderRow(r) {
     return false
   }
   if (drvId && drvId !== 'PENDING') return false
-  if (st === 'Booked' || st === 'Pending' || st === 'Searching Driver') return true
+  if (
+    st === 'Booked' ||
+    st === 'Pending' ||
+    st === 'Searching Driver' ||
+    st === 'Pending Fare Offer' ||
+    st === 'Fare Offered'
+  ) {
+    return true
+  }
   return (
     (r.kind === 'Ambulance' || r.kind === 'Hospital Ambulance') &&
     (drvId === 'PENDING' || !drvId || stage === 'searching')
   )
+}
+
+/**
+ * Determine which Admin-assigned driver service keys match a booking order.
+ */
+export function resolveOrderServiceKeys(r) {
+  const cat = String(r?.category || '').toLowerCase()
+  const vName = String(r?.vehicle_name || r?.serviceType || '').toLowerCase()
+  const text = `${cat} ${vName}`
+  const keys = new Set()
+
+  if (text.includes('rental') || cat === 'rental') {
+    return ['local_rental']
+  }
+  if (text.includes('outstation') || cat === 'outstation') {
+    return ['outstation_rental']
+  }
+  if (text.includes('swargarath') || text.includes('special van')) {
+    keys.add('swargarath')
+  }
+  if (text.includes('dead body') || text.includes('mortuary') || text.includes('freezer')) {
+    keys.add('dead_body_van')
+  }
+  if (
+    text.includes('icu') ||
+    text.includes('ventilator') ||
+    text.includes('als') ||
+    text.includes('nicu') ||
+    text.includes('cardiac')
+  ) {
+    keys.add('icu_ambulance')
+  }
+  if (text.includes('traveller') || text.includes('tempo') || text.includes('big')) {
+    keys.add('big_ambulance')
+  }
+  if (keys.size > 0) {
+    return Array.from(keys)
+  }
+  if (text.includes('micro') || text.includes('omni')) keys.add('micro_ambulance')
+  if (text.includes('non ac') || text.includes('non-ac')) keys.add('mini_non_ac')
+  if (
+    text.includes('bls') ||
+    text.includes('normal') ||
+    text.includes('mini') ||
+    text.includes('eeco') ||
+    text.includes('bolero') ||
+    text.includes('winger') ||
+    text.includes('oxygen') ||
+    keys.size === 0
+  ) {
+    keys.add('mini_ambulance')
+  }
+  return Array.from(keys)
+}
+
+export function isOrderAllowedForDriverServices(r, enabledServices, assignedVehicleName = '') {
+  if (!enabledServices || typeof enabledServices !== 'object') return false
+  const activeKeys = Object.entries(enabledServices)
+    .filter(([, v]) => Boolean(v))
+    .map(([k]) => k)
+  if (activeKeys.length === 0) return false
+
+  const orderKeys = resolveOrderServiceKeys(r)
+  if (orderKeys.some((k) => Boolean(enabledServices[k]))) return true
+
+  // Allow exact assigned vehicle name match (e.g. Admin assigned "Bolero Ambulance" specifically)
+  const vAssign = String(assignedVehicleName || '').toLowerCase().trim()
+  const vOrder = String(r?.vehicle_name || r?.serviceType || '').toLowerCase().trim()
+  if (vAssign && vOrder && (vOrder.includes(vAssign) || vAssign.includes(vOrder))) {
+    return true
+  }
+  return false
 }
 
 export function mapBookingRowToDriverTrip(r, telemetry = null) {
@@ -673,7 +936,34 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
   }
 }
 
-export async function fetchPendingCustomerOrders() {
+export async function fetchPendingCustomerOrders(driverFilter = null) {
+  let allowedServices = null
+  let assignedVehicleName = ''
+  if (driverFilter?.driverId) {
+    try {
+      const { data: drvRow } = await withTimeout(
+        supabase
+          .from('drivers')
+          .select('enabled_services, vehicle_name, status')
+          .eq('id', driverFilter.driverId)
+          .maybeSingle(),
+        3000,
+        null
+      )
+      if (drvRow) {
+        if (String(drvRow.status || '').toLowerCase() === 'blocked') return []
+        allowedServices = drvRow.enabled_services || {}
+        assignedVehicleName = drvRow.vehicle_name || ''
+      }
+    } catch {
+      // ignore
+    }
+    if (!allowedServices && driverFilter.fallbackEnabledServices) {
+      allowedServices = driverFilter.fallbackEnabledServices
+      assignedVehicleName = driverFilter.fallbackVehicleName || ''
+    }
+  }
+
   let local = []
   try {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
@@ -724,6 +1014,9 @@ export async function fetchPendingCustomerOrders() {
   }
   return mergedAll
     .filter(isPendingAmbulanceOrderRow)
+    .filter((r) =>
+      allowedServices ? isOrderAllowedForDriverServices(r, allowedServices, assignedVehicleName) : true
+    )
     .sort((a, b) => {
       const ta = new Date(a.updated_at || a.created_at || 0).getTime()
       const tb = new Date(b.updated_at || b.created_at || 0).getTime()
@@ -997,6 +1290,24 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
     if (drv && drv !== 'PENDING' && drv !== driverInfo.driverId) {
       return { ok: false, reason: 'ALREADY_CLAIMED_BY_OTHER_DRIVER', assignedTo: drv }
     }
+    // BACKEND CATEGORY LOCK CHECK: verify against real Admin-assigned enabled_services in DB
+    const { data: drvDb } = await withTimeout(
+      supabase
+        .from('drivers')
+        .select('enabled_services, vehicle_name, status')
+        .eq('id', driverInfo.driverId)
+        .maybeSingle(),
+      3000,
+      null
+    )
+    if (drvDb) {
+      if (String(drvDb.status || '').toLowerCase() === 'blocked') {
+        return { ok: false, reason: 'DRIVER_BLOCKED' }
+      }
+      if (!isOrderAllowedForDriverServices(currentRow, drvDb.enabled_services, drvDb.vehicle_name)) {
+        return { ok: false, reason: 'CATEGORY_LOCKED_BY_ADMIN' }
+      }
+    }
   }
 
   const virtualPhone = maskToVirtualPhone(driverInfo.driverMobile || '9876543210')
@@ -1119,4 +1430,101 @@ export async function confirmStartTripSliderOnServer(bookingId) {
     bookingTimelineStatus: 'Trip Started',
   })
   return { ok: true }
+}
+
+/**
+ * Rental Booking: Driver sends custom Fare Offer (₹) to Customer without locking/confirming booking.
+ * Customer MUST accept before booking becomes Confirmed & Driver locks.
+ */
+export async function submitRentalFareOffer(bookingId, driverInfo, offeredFare) {
+  const fareNum = Math.round(Number(offeredFare || 0))
+  if (!bookingId || !driverInfo?.driverId || fareNum <= 0) {
+    return { ok: false, error: 'Please enter a valid Fare Amount (₹).' }
+  }
+  const existingActive = await fetchDriverActiveBookingFromDb(driverInfo.driverId)
+  if (existingActive && existingActive.row?.id !== bookingId) {
+    return { ok: false, error: `Complete your active booking (${existingActive.row.id}) first.` }
+  }
+  const currentRow = await fetchLiveBookingById(bookingId)
+  if (!currentRow || ['Cancelled', 'Completed'].includes(String(currentRow.status || ''))) {
+    return { ok: false, error: 'Booking is no longer available.' }
+  }
+  const offer = {
+    offerId: `OFR-${Date.now()}`,
+    bookingId,
+    driverId: driverInfo.driverId,
+    driverName: driverInfo.driverName || 'Driver Partner',
+    driverMobile: driverInfo.driverMobile || '9876543210',
+    driverVirtualPhone: maskToVirtualPhone(driverInfo.driverMobile || '9876543210'),
+    driverRating: Number(driverInfo.driverRating || 4.8),
+    driverPhoto: driverInfo.driverPhoto || '',
+    driverTripsCount: Number(driverInfo.driverTripsCount || 128),
+    vehicleModel: driverInfo.vehicleModel || currentRow.vehicle_name || 'Rental Ambulance',
+    vehicleNumber: driverInfo.vehicleNumber || 'Pending',
+    driverCoords: driverInfo.driverCoords || null,
+    offeredFare: fareNum,
+    distanceKm: Number(currentRow.distance_km || 0),
+    status: 'pending_customer_approval',
+    createdAt: Date.now(),
+  }
+  await upsertBookingTelemetry(bookingId, {
+    rentalFareOffer: offer,
+    rentalOfferStatus: 'pending_customer_approval',
+    bookingTimelineStatus: 'Driver Fare Offer Sent — Waiting Customer Approval',
+  })
+  await updateBookingDispatchState(bookingId, {
+    status: 'Fare Offered',
+  })
+  return { ok: true, offer }
+}
+
+/**
+ * Customer responds to Driver's Rental Fare Offer:
+ * - Accept: confirms booking with agreed fare & atomically locks the driver.
+ * - Reject: rejects offer & notifies driver without confirming booking.
+ */
+export async function respondToRentalFareOffer(bookingId, decision, offer) {
+  if (!bookingId || !offer?.driverId) {
+    return { ok: false, error: 'Offer details missing.' }
+  }
+  if (decision === 'reject') {
+    await upsertBookingTelemetry(bookingId, {
+      rentalFareOffer: { ...offer, status: 'rejected', respondedAt: Date.now() },
+      rentalOfferStatus: 'rejected',
+      bookingTimelineStatus: 'Customer Rejected Fare Offer',
+    })
+    await updateBookingDispatchState(bookingId, {
+      status: 'Pending Fare Offer',
+      stage: 'searching',
+      driver_id: 'PENDING',
+    })
+    return { ok: true, decision: 'rejected' }
+  }
+
+  // Accept Offer -> Atomically lock driver & confirm booking with offered fare!
+  const claim = await claimBookingAtomicallyForDriver(bookingId, {
+    driverId: offer.driverId,
+    driverName: offer.driverName,
+    driverMobile: offer.driverMobile,
+    driverPhoto: offer.driverPhoto,
+    driverRating: offer.driverRating,
+    driverTripsCount: offer.driverTripsCount,
+    vehicleModel: offer.vehicleModel,
+    vehicleNumber: offer.vehicleNumber,
+    driverCoords: offer.driverCoords,
+  })
+  if (!claim.ok) {
+    return { ok: false, error: 'Driver is currently busy on another ride. Waiting for another driver.' }
+  }
+  await updateBookingDispatchState(bookingId, {
+    fare: Number(offer.offeredFare),
+    status: 'Accepted',
+    stage: 'on_way',
+  })
+  await upsertBookingTelemetry(bookingId, {
+    rentalFareOffer: { ...offer, status: 'accepted', respondedAt: Date.now() },
+    rentalOfferStatus: 'accepted',
+    bookingTimelineStatus: 'Rental Offer Accepted • Driver Confirmed',
+  })
+  return { ok: true, decision: 'accepted', fare: Number(offer.offeredFare), offer }
 }

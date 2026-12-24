@@ -55,10 +55,13 @@ import {
 import {
   claimBookingAtomicallyForDriver,
   confirmStartTripSliderOnServer,
+  fetchBookingTelemetry,
   fetchDriverActiveBookingFromDb,
   fetchLiveBookingById,
   fetchPendingCustomerOrders,
   isBookingRowActiveForDriver,
+  signOutPortalSession,
+  submitRentalFareOffer,
   supabase,
   syncDriverState,
   syncDriverTrip,
@@ -130,6 +133,8 @@ export function App() {
   const [dismissedPopupIds, setDismissedPopupIds] = useState([])
   const rejectedOrderIdsRef = React.useRef(new Set())
   const seenLiveOrderIdsRef = React.useRef(new Set())
+  const notifiedOfferRejectsRef = React.useRef(new Set())
+  const [popupRentalFareDraft, setPopupRentalFareDraft] = useState('')
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -138,6 +143,38 @@ export function App() {
     }, 3000)
   }, [])
 
+  // Enforce verified Supabase Auth Driver session on mount (no unauthenticated auto-entry)
+  useEffect(() => {
+    let active = true
+    const verifyDriverSession = async () => {
+      if (state.screen !== 'app') return
+      try {
+        const { data: sessionData } = await supabase.auth.getSession()
+        const uid = sessionData?.session?.user?.id
+        if (!uid) {
+          if (active) setState((p) => ({ ...p, screen: 'splash' }))
+          return
+        }
+        const { data: prof } = await supabase
+          .from('driver_profiles')
+          .select('driver_id, role, phone_verified, is_active')
+          .eq('auth_user_id', uid)
+          .maybeSingle()
+        if (!prof || prof.role !== 'driver' || !prof.phone_verified || !prof.is_active) {
+          await signOutPortalSession()
+          if (active) setState((p) => ({ ...p, screen: 'splash' }))
+        }
+      } catch {
+        // Keep current state only if network unavailable during reload
+      }
+    }
+    verifyDriverSession()
+    return () => {
+      active = false
+    }
+  }, [state.screen])
+
+  // Battery-friendly continuous GPS watchPosition during active trip (stops automatically on trip end)
   useEffect(() => {
     if (state.screen !== 'app') return
     if (typeof navigator === 'undefined' || !navigator.geolocation) return
@@ -149,9 +186,27 @@ export function App() {
         })
       },
       () => {},
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: false, maximumAge: 10000, timeout: 8000 }
     )
-  }, [state.screen])
+    if (!state.activeTrip?.id) return
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setLiveCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+      },
+      () => {},
+      { enableHighAccuracy: false, maximumAge: 5000, timeout: 10000 }
+    )
+    return () => {
+      try {
+        navigator.geolocation.clearWatch(watchId)
+      } catch {
+        // ignore
+      }
+    }
+  }, [state.screen, state.activeTrip?.id])
 
   useEffect(() => {
     if (state.screen !== 'app') return
@@ -194,6 +249,7 @@ export function App() {
       }
     }
     pullDriverAdminUpdates()
+    const poll = window.setInterval(pullDriverAdminUpdates, 5000)
     const channel = supabase
       .channel(`driver-admin-sync-${driverId}`)
       .on(
@@ -203,6 +259,7 @@ export function App() {
       )
       .subscribe()
     return () => {
+      window.clearInterval(poll)
       supabase.removeChannel(channel)
     }
   }, [state.screen, state.driver?.driverId])
@@ -288,12 +345,38 @@ export function App() {
         return
       }
 
-      // 2. Driver is UNLOCKED: Fetch only Pending / Unassigned bookings (excluding Completed, Cancelled & other drivers' Accepted bookings)
-      const pending = await fetchPendingCustomerOrders()
+      // 2. Driver is UNLOCKED: Fetch only Pending / Unassigned bookings matching Admin-assigned categories
+      const pending = await fetchPendingCustomerOrders({
+        driverId,
+        fallbackEnabledServices: state.enabledServices,
+        fallbackVehicleName: state.vehicle?.name || '',
+      })
       const historyIds = new Set((state.tripHistory || []).map((h) => h.id))
       const cleanPending = pending.filter(
         (o) => !rejectedOrderIdsRef.current.has(o.id) && !historyIds.has(o.id)
       )
+      // Check if any Rental Fare Offer sent by this driver was rejected by Customer
+      for (const ord of cleanPending) {
+        if (ord.bookingType === 'Rental') {
+          fetchBookingTelemetry(ord.id).then((tel) => {
+            if (
+              tel?.rentalOfferStatus === 'rejected' &&
+              tel?.rentalFareOffer?.driverId === driverId &&
+              !notifiedOfferRejectsRef.current.has(tel.rentalFareOffer.offerId)
+            ) {
+              notifiedOfferRejectsRef.current.add(tel.rentalFareOffer.offerId)
+              showToast(
+                `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} offer for ${ord.id}. You can send a revised fare.`,
+                'info'
+              )
+              triggerBrowserNotification(
+                'Rental Fare Offer Rejected',
+                `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`
+              )
+            }
+          })
+        }
+      }
       const freshOrder = cleanPending.find((o) => !seenLiveOrderIdsRef.current.has(o.id))
 
       setState((prev) => {
@@ -564,6 +647,10 @@ export function App() {
       const msg =
         claim.reason === 'DRIVER_LOCKED_ON_ACTIVE_BOOKING'
           ? `You already have an active booking (${claim.activeBookingId})!`
+          : claim.reason === 'CATEGORY_LOCKED_BY_ADMIN'
+          ? 'Locked Category: Admin has not assigned this vehicle category to your account.'
+          : claim.reason === 'DRIVER_BLOCKED'
+          ? 'Account Blocked by Admin — recharge or contact support.'
           : claim.reason === 'BOOKING_CLOSED'
           ? `This booking was already ${claim.status}.`
           : 'This booking was just claimed by another available driver!'
@@ -592,6 +679,52 @@ export function App() {
       sirenActive: true,
     }))
     showToast('Booking Accepted & Locked! Customer notified with your profile & live GPS.', 'success')
+  }
+
+  const handleSendRentalOffer = async (inquiry, offeredFare) => {
+    stopOrderRingtone()
+    const fareNum = Math.round(Number(offeredFare || 0))
+    if (!fareNum || fareNum < 100) {
+      showToast('Please enter a valid Rental Fare Amount (minimum ₹100).', 'error')
+      return
+    }
+    const driverId = state.driver?.driverId || 'DRV2026'
+    const completedCount =
+      (state.tripHistory || []).filter((h) => h.status === 'Completed').length + 125
+    const res = await submitRentalFareOffer(
+      inquiry.id,
+      {
+        driverId,
+        driverName: state.driver?.name || 'Driver Partner',
+        driverMobile: state.driver?.mobile || '9876543210',
+        driverPhoto: state.driver?.photoUrl || '',
+        driverRating: state.driver?.rating || 4.9,
+        driverTripsCount: completedCount,
+        vehicleModel: state.vehicle?.model || state.vehicle?.name || inquiry.serviceType,
+        vehicleNumber: state.vehicle?.number || 'UP32 AB 1234',
+        driverCoords: liveCoords,
+      },
+      fareNum
+    )
+    if (!res.ok) {
+      showToast(res.error || 'Could not send rental fare offer.', 'error')
+      return
+    }
+    setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
+    setPopupRentalFareDraft('')
+    showToast(`₹${fareNum} Fare Offer sent to Customer! Waiting for approval.`, 'success')
+  }
+
+  const handleLogout = async () => {
+    await signOutPortalSession()
+    stopOrderRingtone()
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+    setState({ ...INITIAL_STATE, screen: 'splash' })
+    showToast('Logged out securely', 'info')
   }
 
   const handleMarkArrived = async () => {
@@ -811,10 +944,6 @@ export function App() {
             unlockOrderAudio()
             setState((p) => ({ ...p, screen: 'login' }))
           }}
-          onDemo={() => {
-            unlockOrderAudio()
-            setState((p) => ({ ...p, screen: 'app', activeTab: 'home', isOnline: true, dutyMode: 'ON DUTY' }))
-          }}
         />
         <ToastBanner toast={toast} />
       </>
@@ -1002,10 +1131,7 @@ export function App() {
           </a>
           <button
             type="button"
-            onClick={() => {
-              setState((p) => ({ ...p, screen: 'splash' }))
-              showToast('Logged out successfully', 'info')
-            }}
+            onClick={handleLogout}
             className="w-full px-3.5 py-2.5 rounded-xl flex items-center gap-3 text-sm font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
@@ -1161,6 +1287,7 @@ export function App() {
               onSetDutyMode={handleSetDutyMode}
               onNavigate={navigateTab}
               onAcceptInquiry={handleAcceptInquiry}
+              onSendRentalOffer={handleSendRentalOffer}
               onRejectInquiry={handleRejectInquiry}
               onOpenInquiryDetails={(inq) =>
                 setState((p) => ({
@@ -1181,15 +1308,6 @@ export function App() {
             <DutyStatusScreen
               state={state}
               onToggleOnline={toggleOnline}
-              onToggleService={(svcId) =>
-                setState((p) => ({
-                  ...p,
-                  enabledServices: {
-                    ...p.enabledServices,
-                    [svcId]: !p.enabledServices[svcId],
-                  },
-                }))
-              }
               onToggleAutomator={() =>
                 setState((p) => {
                   const next = !p.outstationAutomator
@@ -1202,7 +1320,6 @@ export function App() {
                   return { ...p, outstationAutomator: next }
                 })
               }
-              onSaveServices={() => showToast('Service categories & preferences saved!', 'success')}
             />
           )}
 
@@ -1210,6 +1327,7 @@ export function App() {
             <TripsScreen
               state={state}
               onAcceptInquiry={handleAcceptInquiry}
+              onSendRentalOffer={handleSendRentalOffer}
               onRejectInquiry={handleRejectInquiry}
               onOpenInquiryDetails={(inq) =>
                 setState((p) => ({
@@ -1317,10 +1435,7 @@ export function App() {
                 setState((p) => ({ ...p, driver: { ...p.driver, ...driverForm } }))
                 showToast('Profile updated!', 'success')
               }}
-              onLogout={() => {
-                setState((p) => ({ ...p, screen: 'splash' }))
-                showToast('Logged out', 'info')
-              }}
+              onLogout={handleLogout}
               onCallSupport={() =>
                 setActiveCall({ number: '8658941501', name: 'Ambulance Driver Support' })
               }
@@ -1343,10 +1458,6 @@ export function App() {
                   },
                 }))
                 showToast('Document status updated', 'success')
-              }}
-              onUpdateVehicle={(veh) => {
-                setState((p) => ({ ...p, vehicle: { ...p.vehicle, ...veh } }))
-                showToast('Vehicle details saved', 'success')
               }}
             />
           )}
@@ -1425,10 +1536,7 @@ export function App() {
                 if (!pwd) return
                 showToast('Password updated successfully!', 'success')
               }}
-              onLogout={() => {
-                setState((p) => ({ ...p, screen: 'splash' }))
-                showToast('Logged out', 'info')
-              }}
+              onLogout={handleLogout}
             />
           )}
         </main>
@@ -1577,24 +1685,63 @@ export function App() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => handleAcceptInquiry(activeIncomingPopup)}
-                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-              >
-                <Check className="w-5 h-5" />
-                Accept Ride
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-                Reject
-              </button>
-            </div>
+            {activeIncomingPopup.bookingType === 'Rental' ? (
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-bold text-emerald-800 text-center">
+                  Enter your Rental Fare Offer (₹) — Customer must Approve
+                </div>
+                <input
+                  type="number"
+                  min="100"
+                  value={popupRentalFareDraft || String(activeIncomingPopup.fare || '')}
+                  onChange={(e) => setPopupRentalFareDraft(e.target.value)}
+                  placeholder="Enter Fare Amount (₹)"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-center font-extrabold text-base outline-none focus:border-green-600"
+                />
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSendRentalOffer(
+                        activeIncomingPopup,
+                        Number(popupRentalFareDraft || activeIncomingPopup.fare || 0)
+                      )
+                    }
+                    className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <Check className="w-5 h-5" />
+                    Send Offer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                    className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleAcceptInquiry(activeIncomingPopup)}
+                  className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <Check className="w-5 h-5" />
+                  Accept Ride
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                  className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                  Reject
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center justify-between text-xs font-bold pt-1">
               <button

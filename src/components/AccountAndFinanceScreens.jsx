@@ -415,83 +415,43 @@ export function ProfileScreen({ state, onNavigate, onUpdateDriver, onLogout, onC
   )
 }
 
-export function VehicleDocumentsScreen({ state, onToggleDoc, onUpdateVehicle }) {
-  const [editing, setEditing] = useState(false)
-  const [veh, setVeh] = useState(state.vehicle)
-
+export function VehicleDocumentsScreen({ state, onToggleDoc }) {
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display font-bold text-lg text-slate-900">Vehicle & Documents</h2>
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            className="text-xs font-bold text-green-700 hover:underline cursor-pointer"
-          >
-            {editing ? 'Cancel' : 'Edit Vehicle'}
-          </button>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display font-bold text-lg text-slate-900">Assigned Vehicle &amp; Documents</h2>
+          <span className="px-2.5 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 inline-flex items-center gap-1">
+            <Lock className="w-3 h-3" /> Admin Controlled
+          </span>
         </div>
 
         <div className="flex justify-center bg-slate-50 rounded-2xl py-3">
           <AmbulanceIllustration className="w-52 h-28" />
         </div>
 
-        {editing ? (
-          <div className="space-y-2.5">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                Vehicle Number
-              </label>
-              <input
-                value={veh.number}
-                onChange={(e) => setVeh({ ...veh, number: e.target.value.toUpperCase() })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold uppercase"
-                placeholder="Vehicle Number"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                Vehicle Name (Gadi Name)
-              </label>
-              <input
-                value={veh.name || veh.type || ''}
-                onChange={(e) => setVeh({ ...veh, name: e.target.value, type: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-medium"
-                placeholder="e.g. Maruti Suzuki Eeco, Force Traveller"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onUpdateVehicle(veh)
-                setEditing(false)
-              }}
-              className="w-full py-2.5 rounded-xl bg-green-600 text-white text-xs font-bold cursor-pointer"
-            >
-              Save Vehicle Details
-            </button>
+        <div className="grid grid-cols-3 gap-2.5 text-xs">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span className="text-slate-400 block">Vehicle No.</span>
+            <span className="font-extrabold text-sm text-slate-900">{state.vehicle.number}</span>
           </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-              <span className="text-slate-400 block">Vehicle No.</span>
-              <span className="font-extrabold text-sm text-slate-900">{state.vehicle.number}</span>
-            </div>
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
-              <span className="text-slate-400 block">Vehicle Name</span>
-              <span className="font-extrabold text-xs text-slate-900">
-                {state.vehicle.name || state.vehicle.type}
-              </span>
-            </div>
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
-              <span className="text-emerald-700 block">Odometer</span>
-              <span className="font-extrabold text-sm text-emerald-900">
-                {(state.vehicle.odometerKm || 42142).toLocaleString('en-IN')} km
-              </span>
-            </div>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+            <span className="text-slate-400 block">Vehicle Name</span>
+            <span className="font-extrabold text-xs text-slate-900">
+              {state.vehicle.name || state.vehicle.type}
+            </span>
           </div>
-        )}
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+            <span className="text-emerald-700 block">Odometer</span>
+            <span className="font-extrabold text-sm text-emerald-900">
+              {(state.vehicle.odometerKm || 42142).toLocaleString('en-IN')} km
+            </span>
+          </div>
+        </div>
+
+        <div className="text-[11px] font-semibold text-slate-500 bg-blue-50/70 border border-blue-200 rounded-xl px-3 py-2">
+          Vehicle assignment &amp; category permissions can only be changed from Admin Panel.
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
