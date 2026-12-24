@@ -15,6 +15,19 @@ function getAudioCtx() {
   return AUDIO_CTX_HOLDER.ctx
 }
 
+export function unlockAlertAudio() {
+  try {
+    const ctx = getAudioCtx()
+    if (!ctx) return false
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {})
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function playAlertTone(kind = 'quote_received') {
   try {
     const ctx = getAudioCtx()

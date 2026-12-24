@@ -191,6 +191,7 @@ export function App() {
   const sentQuotesRef = React.useRef(loadSentQuotesMap())
   const [sentQuotesMap, setSentQuotesMap] = useState(() => loadSentQuotesMap())
   const [quoteSuccessModal, setQuoteSuccessModal] = useState(null) // { bookingId, fare }
+  const [enterAmountInquiry, setEnterAmountInquiry] = useState(null) // Step 2 popup after Driver clicks Accept
   const [quoteSendingBusy, setQuoteSendingBusy] = useState(false)
   const [popupRentalFareDraft, setPopupRentalFareDraft] = useState('')
   const [ringingOrderId, setRingingOrderId] = useState(null)
@@ -896,6 +897,17 @@ export function App() {
     showToast('Booking Accepted & Locked! Customer notified with your profile & live GPS.', 'success')
   }
 
+  const handleOpenAmountPopup = (inquiry) => {
+    stopOrderRingtone()
+    setRingingOrderId(null)
+    soundPlayedOrderIdsRef.current.add(String(inquiry.id))
+    saveSoundPlayedId(inquiry.id)
+    closeOrderNotification(inquiry.id)
+    setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
+    setPopupRentalFareDraft(String(inquiry.fare || ''))
+    setEnterAmountInquiry(inquiry)
+  }
+
   const handleSendRentalOffer = async (inquiry, offeredFare) => {
     stopOrderRingtone()
     setRingingOrderId(null)
@@ -945,6 +957,7 @@ export function App() {
       setSentQuotesMap(nextQuotes)
       saveSentQuotesMap(nextQuotes)
       setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
+      setEnterAmountInquiry(null)
       setPopupRentalFareDraft('')
       setQuoteSuccessModal({ bookingId: inquiry.id, fare: fareNum })
       showToast(`Sent Successfully! ₹${fareNum} quote sent — Approval Pending.`, 'success')
@@ -1347,7 +1360,7 @@ export function App() {
   }
 
   const activeIncomingPopup =
-    state.screen === 'app' && state.isOnline && !state.activeTrip
+    state.screen === 'app' && state.isOnline && !state.activeTrip && !enterAmountInquiry && !quoteSuccessModal
       ? state.availableInquiries.find(
           (i) =>
             i.isLiveCustomerOrder &&
@@ -2029,42 +2042,24 @@ export function App() {
               </div>
             </div>
 
-            <div className="space-y-2.5">
-              <div className="text-[11px] font-bold text-emerald-800 text-center">
-                Enter your Price Quote (₹) — Customer must Accept before Booking Confirms
-              </div>
-              <input
-                type="number"
-                min="100"
-                value={popupRentalFareDraft || String(activeIncomingPopup.fare || '')}
-                onChange={(e) => setPopupRentalFareDraft(e.target.value)}
-                placeholder="Enter Your Price Quote (₹)"
-                className="w-full px-3.5 py-2.5 rounded-xl border-2 border-emerald-400 text-center font-extrabold text-lg outline-none focus:border-green-600"
-              />
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={quoteSendingBusy}
-                  onClick={() =>
-                    handleSendRentalOffer(
-                      activeIncomingPopup,
-                      Number(popupRentalFareDraft || activeIncomingPopup.fare || 0)
-                    )
-                  }
-                  className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
-                >
-                  <Check className="w-5 h-5" />
-                  {quoteSendingBusy ? 'Sending...' : 'Send Price Quote'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                  className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                  Reject
-                </button>
-              </div>
+            {/* Step 1: Clean Accept / Reject Popup (Accept opens Enter Amount Popup) */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleOpenAmountPopup(activeIncomingPopup)}
+                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <Check className="w-5 h-5" />
+                Accept
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+                Reject
+              </button>
             </div>
 
             <div className="flex items-center justify-between text-xs font-bold pt-1">
@@ -2111,6 +2106,86 @@ export function App() {
                 className="text-green-700 hover:underline cursor-pointer"
               >
                 View on Home →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: Enter Amount Popup (Opens immediately when Driver taps Accept!) */}
+      {enterAmountInquiry && (
+        <div className="fixed inset-0 z-[65] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-emerald-500 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase tracking-wider">
+                  Step 2 • Enter Fare Amount
+                </span>
+                <h3 className="font-display text-lg font-extrabold text-slate-900 mt-1">
+                  Enter Your Amount (₹)
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {enterAmountInquiry.patientName} • {enterAmountInquiry.distanceKm} km •{' '}
+                  {enterAmountInquiry.serviceType}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnterAmountInquiry(null)}
+                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-xs space-y-1">
+              <div className="truncate font-semibold text-slate-700">
+                <span className="text-green-600 font-bold">Pickup:</span> {enterAmountInquiry.pickup}
+              </div>
+              <div className="truncate font-semibold text-slate-700">
+                <span className="text-red-600 font-bold">Drop:</span> {enterAmountInquiry.drop}
+              </div>
+              <div className="text-[11px] font-bold text-slate-500 pt-0.5">
+                Suggested Est. Fare: ₹{enterAmountInquiry.fare}
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-600 block mb-1">
+                Apna Amount Daalein (₹)
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="100"
+                autoFocus
+                value={popupRentalFareDraft}
+                onChange={(e) => setPopupRentalFareDraft(e.target.value)}
+                placeholder="e.g. 3000"
+                className="w-full px-4 py-3 rounded-2xl border-2 border-emerald-500 text-center font-display text-2xl font-extrabold text-slate-900 outline-none focus:border-green-700"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setEnterAmountInquiry(null)}
+                className="py-3 rounded-2xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={quoteSendingBusy}
+                onClick={() =>
+                  handleSendRentalOffer(
+                    enterAmountInquiry,
+                    Number(popupRentalFareDraft || enterAmountInquiry.fare || 0)
+                  )
+                }
+                className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm shadow-md cursor-pointer disabled:opacity-60"
+              >
+                {quoteSendingBusy ? 'Sending...' : 'Send Amount →'}
               </button>
             </div>
           </div>

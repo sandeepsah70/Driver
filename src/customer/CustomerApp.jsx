@@ -18,7 +18,7 @@ import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
 import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
-import { playAlertTone } from '../lib/bookingSettlement'
+import { playAlertTone, unlockAlertAudio } from '../lib/bookingSettlement'
 import {
   CustomerAccountScreen,
   CustomerBookingsScreen,
@@ -93,9 +93,47 @@ export default function CustomerApp() {
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
   const [cancelledPopup, setCancelledPopup] = useState(null) // { id, driverName }
   const [quoteActionBusy, setQuoteActionBusy] = useState(false)
+  const [customerAudioUnlocked, setCustomerAudioUnlocked] = useState(false)
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
   const notifiedCancelIdsRef = React.useRef(new Set())
+
+  // Unlock Customer Web Audio on first tap so Driver Price Quote sound plays reliably on mobile phones
+  useEffect(() => {
+    const unlock = () => {
+      if (unlockAlertAudio()) {
+        setCustomerAudioUnlocked(true)
+      }
+    }
+    window.addEventListener('pointerdown', unlock, { once: true, passive: true })
+    window.addEventListener('touchstart', unlock, { once: true, passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('touchstart', unlock)
+    }
+  }, [])
+
+  // Play crisp repeating notification chime while Driver Price Quote Approval Popup is awaiting Customer action
+  const activePendingQuoteId =
+    state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval'
+      ? state.activeBooking.rentalFareOffer.offerId
+      : null
+
+  useEffect(() => {
+    if (!activePendingQuoteId) return
+    playAlertTone('quote_received')
+    const timer = window.setInterval(() => {
+      playAlertTone('quote_received')
+    }, 4000)
+    // Auto-stop repeating chime after 28s timeout (popup stays visible until Accept/Reject!)
+    const stopTimer = window.setTimeout(() => {
+      window.clearInterval(timer)
+    }, 28000)
+    return () => {
+      window.clearInterval(timer)
+      window.clearTimeout(stopTimer)
+    }
+  }, [activePendingQuoteId, customerAudioUnlocked])
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -313,13 +351,14 @@ export default function CustomerApp() {
           }
         }
 
+        const incomingOffer = tel?.rentalFareOffer || tel?.priceQuote || null
         if (
-          tel?.rentalFareOffer?.status === 'pending_customer_approval' &&
-          notifiedRentalOfferRef.current !== tel.rentalFareOffer.offerId
+          incomingOffer?.status === 'pending_customer_approval' &&
+          notifiedRentalOfferRef.current !== incomingOffer.offerId
         ) {
-          notifiedRentalOfferRef.current = tel.rentalFareOffer.offerId
+          notifiedRentalOfferRef.current = incomingOffer.offerId
           playAlertTone('quote_received')
-          const offerMsg = `${tel.rentalFareOffer.driverName} quoted ₹${tel.rentalFareOffer.offeredFare} for your booking!`
+          const offerMsg = `${incomingOffer.driverName} quoted ₹${incomingOffer.offeredFare} for your booking!`
           showToast(offerMsg, 'info')
           triggerBrowserNotification('Driver Price Quote Received!', offerMsg)
         }
@@ -342,7 +381,7 @@ export default function CustomerApp() {
             vehicleNumber: nextVehicleNo,
             driverPhone: nextPhone,
             driverLiveCoords: tel?.driverCoords || prev.activeBooking.driverLiveCoords || null,
-            rentalFareOffer: tel?.rentalFareOffer || prev.activeBooking.rentalFareOffer || null,
+            rentalFareOffer: incomingOffer || prev.activeBooking.rentalFareOffer || null,
             chatMessages: Array.isArray(tel?.chatMessages)
               ? tel.chatMessages
               : prev.activeBooking.chatMessages || [],
