@@ -4,7 +4,9 @@ import { AmbulanceIllustration } from './BrandAssets'
 import {
   fetchGoogleRouteV2,
   getGoogleMapsApiKey,
+  isGoogleMapsAuthFailed,
   loadGoogleMapsSdk,
+  markGoogleMapsAuthFailed,
   syncGoogleMapsKeyFromSupabase,
 } from '../utils/googleMapsLoader'
 
@@ -156,15 +158,43 @@ export function GoogleLiveAmbulanceMap({
   const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
 
   useEffect(() => {
-    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    const refresh = () => {
+      if (isGoogleMapsAuthFailed()) setSdkReady(false)
+      setApiKey(getGoogleMapsApiKey())
+    }
+    const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
+    window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
     if (!getGoogleMapsApiKey()) {
       syncGoogleMapsKeyFromSupabase().then((k) => {
         if (k) setApiKey(k)
       })
     }
-    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+    return () => {
+      window.removeEventListener('saiseva_gmap_key_updated', refresh)
+      window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)
+    }
   }, [])
+
+  // Auto-detect Google Maps "Oops! Something went wrong." (.gm-err-container) and hide cleanly to fallback map
+  useEffect(() => {
+    const el = gMapDivRef.current
+    if (!el || !sdkReady) return
+    const checkErr = () => {
+      if (el.querySelector('.gm-err-container')) {
+        markGoogleMapsAuthFailed()
+        setSdkReady(false)
+      }
+    }
+    checkErr()
+    const obs = new MutationObserver(checkErr)
+    obs.observe(el, { childList: true, subtree: true })
+    const timer = window.setTimeout(checkErr, 1500)
+    return () => {
+      obs.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [sdkReady])
 
   const [fromCoords, setFromCoords] = useState(() =>
     fromCoordsOverride
@@ -181,7 +211,7 @@ export function GoogleLiveAmbulanceMap({
 
   // Activate official Google Maps JS SDK + Routes API v2 + 7 patrolling ambulances near FROM
   useEffect(() => {
-    if (!apiKey) {
+    if (!apiKey || isGoogleMapsAuthFailed()) {
       setSdkReady(false)
       setGoogleRouteStats(null)
       return
@@ -1181,18 +1211,48 @@ export function DriverDarkHomeMap({
   }, [coords?.lat, coords?.lng, fallbackPlace])
 
   useEffect(() => {
-    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    const refresh = () => {
+      if (isGoogleMapsAuthFailed()) setSdkReady(false)
+      setApiKey(getGoogleMapsApiKey())
+    }
+    const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
+    window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
     if (!getGoogleMapsApiKey()) {
       syncGoogleMapsKeyFromSupabase().then((k) => {
         if (k) setApiKey(k)
       })
     }
-    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+    return () => {
+      window.removeEventListener('saiseva_gmap_key_updated', refresh)
+      window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)
+    }
   }, [])
 
   useEffect(() => {
-    if (!apiKey) return
+    const el = mapRef.current
+    if (!el || !sdkReady) return
+    const checkErr = () => {
+      if (el.querySelector('.gm-err-container')) {
+        markGoogleMapsAuthFailed()
+        setSdkReady(false)
+      }
+    }
+    checkErr()
+    const obs = new MutationObserver(checkErr)
+    obs.observe(el, { childList: true, subtree: true })
+    const timer = window.setTimeout(checkErr, 1500)
+    return () => {
+      obs.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [sdkReady])
+
+  useEffect(() => {
+    if (!apiKey || isGoogleMapsAuthFailed()) {
+      setSdkReady(false)
+      return
+    }
     let active = true
     loadGoogleMapsSdk(apiKey).then((g) => {
       if (!active || !g?.maps || !mapRef.current) return
@@ -1246,8 +1306,13 @@ export function DriverDarkHomeMap({
 
   return (
     <div className="relative w-full h-[430px] sm:h-[470px] rounded-3xl overflow-hidden border border-slate-800 bg-[#1b2838] shadow-xl select-none">
-      {/* Official Google Dark Map Canvas */}
-      <div ref={mapRef} className="absolute inset-0 w-full h-full" />
+      {/* Official Google Dark Map Canvas (hidden cleanly if auth fails) */}
+      <div
+        ref={mapRef}
+        className={`absolute inset-0 w-full h-full ${
+          sdkReady ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      />
 
       {/* Fallback Dark Road Grid if Google SDK key is loading */}
       {!sdkReady && (
@@ -1348,15 +1413,42 @@ export function AdminLockZoneGoogleMap({ locations = [], defaultRadiusKm = 35, o
   const [apiKey, setApiKey] = useState(() => getGoogleMapsApiKey())
 
   useEffect(() => {
-    const refresh = () => setApiKey(getGoogleMapsApiKey())
+    const refresh = () => {
+      if (isGoogleMapsAuthFailed()) setSdkReady(false)
+      setApiKey(getGoogleMapsApiKey())
+    }
+    const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
+    window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
     if (!getGoogleMapsApiKey()) {
       syncGoogleMapsKeyFromSupabase().then((k) => {
         if (k) setApiKey(k)
       })
     }
-    return () => window.removeEventListener('saiseva_gmap_key_updated', refresh)
+    return () => {
+      window.removeEventListener('saiseva_gmap_key_updated', refresh)
+      window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)
+    }
   }, [])
+
+  useEffect(() => {
+    const el = mapDivRef.current
+    if (!el || !sdkReady) return
+    const checkErr = () => {
+      if (el.querySelector('.gm-err-container')) {
+        markGoogleMapsAuthFailed()
+        setSdkReady(false)
+      }
+    }
+    checkErr()
+    const obs = new MutationObserver(checkErr)
+    obs.observe(el, { childList: true, subtree: true })
+    const timer = window.setTimeout(checkErr, 1500)
+    return () => {
+      obs.disconnect()
+      window.clearTimeout(timer)
+    }
+  }, [sdkReady])
 
   const resolvedZones = useMemo(
     () =>
@@ -1379,7 +1471,10 @@ export function AdminLockZoneGoogleMap({ locations = [], defaultRadiusKm = 35, o
   )
 
   useEffect(() => {
-    if (!apiKey) return
+    if (!apiKey || isGoogleMapsAuthFailed()) {
+      setSdkReady(false)
+      return
+    }
     let active = true
     loadGoogleMapsSdk(apiKey).then((g) => {
       if (!active || !g?.maps || !mapDivRef.current) return
@@ -1433,17 +1528,27 @@ export function AdminLockZoneGoogleMap({ locations = [], defaultRadiusKm = 35, o
     }
   }, [apiKey, resolvedZones])
 
+  const primaryZone = resolvedZones[0] || { name: 'Bhubaneswar, Odisha', lat: 20.2961, lng: 85.8245, radiusKm: 20 }
+  const embedSrc = `https://maps.google.com/maps?q=${encodeURIComponent(
+    `${primaryZone.lat},${primaryZone.lng}`
+  )}&z=11&output=embed`
+
   return (
     <div className="relative w-full h-72 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
-      <div ref={mapDivRef} className="w-full h-full" />
+      <div
+        ref={mapDivRef}
+        className={`w-full h-full ${sdkReady ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
+      />
       {!sdkReady && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-xs font-bold text-slate-600 bg-slate-100 p-4 text-center">
-          <MapPin className="w-6 h-6 text-blue-600 mb-1" />
-          <span>Google Map Zone Viewer ({resolvedZones.length} Locked Location{resolvedZones.length === 1 ? '' : 's'})</span>
-        </div>
+        <iframe
+          title="Locked Service Area Map"
+          src={embedSrc}
+          className="absolute inset-0 w-full h-full border-0 block"
+          referrerPolicy="no-referrer-when-downgrade"
+        />
       )}
       <div className="absolute bottom-2.5 left-2.5 z-10 px-3 py-1.5 rounded-xl bg-slate-900/85 text-white text-[11px] font-bold shadow">
-        Tip: Click anywhere on Google Map to auto-fill Area &amp; Pincode for Location Lock
+        Active Zone: {primaryZone.name} ({primaryZone.radiusKm || 20} KM Radius)
       </div>
     </div>
   )

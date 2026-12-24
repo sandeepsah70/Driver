@@ -15,6 +15,20 @@ function cleanPin(s) {
     .replace(/^[,\s]+|[,\s]+$/g, '')
 }
 
+export function isGoogleMapsAuthFailed() {
+  return sdkAuthFailed
+}
+
+export function markGoogleMapsAuthFailed() {
+  if (sdkAuthFailed) return
+  sdkAuthFailed = true
+  sdkPromise = null
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('saiseva_gmap_auth_failed'))
+    window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
+  }
+}
+
 export function getGoogleMapsApiKey() {
   try {
     const envKey = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_GOOGLE_MAPS_API_KEY : ''
@@ -101,9 +115,7 @@ export function loadGoogleMapsSdk(explicitKey) {
   sdkAuthFailed = false
 
   window.gm_authFailure = () => {
-    sdkAuthFailed = true
-    sdkPromise = null
-    window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
+    markGoogleMapsAuthFailed()
   }
 
   sdkPromise = new Promise((resolve) => {
