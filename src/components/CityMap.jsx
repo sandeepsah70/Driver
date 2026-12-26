@@ -1314,33 +1314,72 @@ export function DriverDarkHomeMap({
         }`}
       />
 
-      {/* Fallback Dark Road Grid if Google SDK key is loading */}
-      {!sdkReady && (
-        <div className="absolute inset-0 bg-[#1b2838] flex items-center justify-center">
-          <svg viewBox="0 0 400 420" className="w-full h-full opacity-80">
-            <path
-              d="M0 90 L400 130 M40 0 L130 420 M240 0 L190 420 M0 260 L400 220 M0 350 L400 330 M310 0 L360 420"
-              stroke="#2e4460"
-              strokeWidth="8"
-              fill="none"
-            />
-            <path
-              d="M80 0 L40 420 M0 180 L400 175 M140 80 L310 290 M60 310 L350 90"
-              stroke="#24374e"
-              strokeWidth="3"
-              fill="none"
-            />
-          </svg>
-          <div className="absolute flex flex-col items-center">
-            <div className="w-24 h-24 rounded-full bg-blue-500/20 border border-blue-400/40 flex items-center justify-center animate-pulse">
-              <div className="flex flex-col items-center">
-                <AmbulanceIllustration className="w-14 h-9 drop-shadow-lg" sirenOn />
-                <span className="w-3.5 h-3.5 rounded-full bg-blue-500 border-2 border-white shadow -mt-1" />
+      {/* Crisp Dark Google Road Tiles (zero API billing needed, zero Oops error!) */}
+      {!sdkReady && (() => {
+        const z = 14
+        const W = 440
+        const H = 470
+        const wc = latLngToWorld(center.lat, center.lng, z)
+        const leftW = wc.x - W / 2
+        const topW = wc.y - H / 2
+        const minTx = Math.floor(leftW / 256)
+        const maxTx = Math.floor((wc.x + W / 2) / 256)
+        const minTy = Math.floor(topW / 256)
+        const maxTy = Math.floor((wc.y + H / 2) / 256)
+        const maxIdx = Math.pow(2, z) - 1
+        const darkTiles = []
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          for (let ty = minTy; ty <= maxTy; ty++) {
+            if (ty < 0 || ty > maxIdx) continue
+            const wrapTx = ((tx % (maxIdx + 1)) + (maxIdx + 1)) % (maxIdx + 1)
+            darkTiles.push({
+              key: `${z}-${tx}-${ty}`,
+              left: ((tx * 256 - leftW) / W) * 100,
+              top: ((ty * 256 - topW) / H) * 100,
+              src: `https://mt1.google.com/vt/lyrs=m&x=${wrapTx}&y=${ty}&z=${z}`,
+              fb: `https://tile.openstreetmap.org/${z}/${wrapTx}/${ty}.png`,
+            })
+          }
+        }
+        return (
+          <div className="absolute inset-0 bg-[#1b2838] flex items-center justify-center overflow-hidden">
+            <div
+              className="absolute inset-0"
+              style={{ filter: 'invert(90%) hue-rotate(185deg) saturate(0.75) brightness(0.88) contrast(1.05)' }}
+            >
+              {darkTiles.map((t) => (
+                <img
+                  key={t.key}
+                  src={t.src}
+                  alt=""
+                  draggable={false}
+                  onError={(e) => {
+                    if (!e.currentTarget.dataset.fb) {
+                      e.currentTarget.dataset.fb = '1'
+                      e.currentTarget.src = t.fb
+                    }
+                  }}
+                  className="absolute max-w-none block"
+                  style={{
+                    left: `${t.left}%`,
+                    top: `${t.top}%`,
+                    width: `${(256 / W) * 100}%`,
+                    height: `${(256 / H) * 100}%`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="relative z-10 flex flex-col items-center">
+              <div className="w-24 h-24 rounded-full bg-blue-500/20 border border-blue-400/50 flex items-center justify-center animate-pulse">
+                <div className="flex flex-col items-center">
+                  <AmbulanceIllustration className="w-14 h-9 drop-shadow-lg" sirenOn />
+                  <span className="w-3.5 h-3.5 rounded-full bg-blue-500 border-2 border-white shadow -mt-1" />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* Top-Right Recenter GPS Button */}
       <button

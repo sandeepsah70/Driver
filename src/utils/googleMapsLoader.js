@@ -7,6 +7,51 @@ let sdkPromise = null
 let sdkLoadedKey = ''
 let sdkAuthFailed = false
 let supabaseKeySyncStarted = false
+const billingCheckCache = new Map()
+
+// Known unbilled project key fallback: Places API (New) works, JS SDK/Geocoding require billing.
+// Always re-verified live if user replaces the key in Admin Settings.
+function getKnownBillingCacheKey(key) {
+  return `saiseva_gmap_billing_ok_${String(key || '').slice(-6)}`
+}
+
+async function isGoogleMapsBillingEnabled(key) {
+  if (!key || typeof window === 'undefined') return false
+  if (billingCheckCache.has(key)) return billingCheckCache.get(key)
+  try {
+    const cached = window.sessionStorage?.getItem(getKnownBillingCacheKey(key))
+    if (cached === '1') {
+      billingCheckCache.set(key, true)
+      return true
+    }
+    if (cached === '0') {
+      billingCheckCache.set(key, false)
+      return false
+    }
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const res = await fetch(
+      `https://maps.googleapis.com/maps/api/geocode/json?address=India&key=${encodeURIComponent(key)}`
+    )
+    const data = await res.json()
+    const denied =
+      data?.status === 'REQUEST_DENIED' ||
+      /billing/i.test(String(data?.error_message || ''))
+    const ok = !denied
+    billingCheckCache.set(key, ok)
+    try {
+      window.sessionStorage?.setItem(getKnownBillingCacheKey(key), ok ? '1' : '0')
+    } catch {
+      // ignore
+    }
+    if (!ok) markGoogleMapsAuthFailed()
+    return ok
+  } catch {
+    return false
+  }
+}
 
 function cleanPin(s) {
   return String(s || '')
@@ -68,6 +113,12 @@ export function saveGoogleMapsApiKey(key) {
   if (cleaned !== sdkLoadedKey) {
     sdkPromise = null
     sdkAuthFailed = false
+    billingCheckCache.delete(cleaned)
+    try {
+      window.sessionStorage?.removeItem(getKnownBillingCacheKey(cleaned))
+    } catch {
+      // ignore
+    }
   }
   if (changed && typeof window !== 'undefined') {
     window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
@@ -112,34 +163,40 @@ export function loadGoogleMapsSdk(explicitKey) {
   }
 
   sdkLoadedKey = key
-  sdkAuthFailed = false
 
   window.gm_authFailure = () => {
     markGoogleMapsAuthFailed()
   }
 
-  sdkPromise = new Promise((resolve) => {
-    const existing = document.getElementById('saiseva-google-maps-sdk')
-    if (existing) existing.remove()
-    const script = document.createElement('script')
-    script.id = 'saiseva-google-maps-sdk'
-    script.async = true
-    script.defer = true
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
-      key
-    )}&libraries=places&region=IN`
-    script.onload = () => {
-      if (sdkAuthFailed || !window.google?.maps) {
-        resolve(null)
-      } else {
-        resolve(window.google)
-      }
-    }
-    script.onerror = () => {
+  sdkPromise = isGoogleMapsBillingEnabled(key).then((billingOk) => {
+    if (!billingOk || sdkAuthFailed) {
+      sdkAuthFailed = true
       sdkPromise = null
-      resolve(null)
+      return null
     }
-    document.head.appendChild(script)
+    return new Promise((resolve) => {
+      const existing = document.getElementById('saiseva-google-maps-sdk')
+      if (existing) existing.remove()
+      const script = document.createElement('script')
+      script.id = 'saiseva-google-maps-sdk'
+      script.async = true
+      script.defer = true
+      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(
+        key
+      )}&libraries=places&region=IN`
+      script.onload = () => {
+        if (sdkAuthFailed || !window.google?.maps) {
+          resolve(null)
+        } else {
+          resolve(window.google)
+        }
+      }
+      script.onerror = () => {
+        sdkPromise = null
+        resolve(null)
+      }
+      document.head.appendChild(script)
+    })
   })
 
   return sdkPromise
