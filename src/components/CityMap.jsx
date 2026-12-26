@@ -1314,28 +1314,22 @@ export function DriverDarkHomeMap({
         }`}
       />
 
-      {/* Crisp Dark Google Road Tiles (zero API billing needed, zero Oops error!) */}
+      {/* Crisp Dark Google Road Tiles (pixel-exact, zero stretching, zero API billing needed) */}
       {!sdkReady && (() => {
         const z = 14
-        const W = 440
-        const H = 470
         const wc = latLngToWorld(center.lat, center.lng, z)
-        const leftW = wc.x - W / 2
-        const topW = wc.y - H / 2
-        const minTx = Math.floor(leftW / 256)
-        const maxTx = Math.floor((wc.x + W / 2) / 256)
-        const minTy = Math.floor(topW / 256)
-        const maxTy = Math.floor((wc.y + H / 2) / 256)
+        const centerTx = Math.floor(wc.x / 256)
+        const centerTy = Math.floor(wc.y / 256)
         const maxIdx = Math.pow(2, z) - 1
         const darkTiles = []
-        for (let tx = minTx; tx <= maxTx; tx++) {
-          for (let ty = minTy; ty <= maxTy; ty++) {
+        for (let tx = centerTx - 2; tx <= centerTx + 2; tx++) {
+          for (let ty = centerTy - 2; ty <= centerTy + 2; ty++) {
             if (ty < 0 || ty > maxIdx) continue
             const wrapTx = ((tx % (maxIdx + 1)) + (maxIdx + 1)) % (maxIdx + 1)
             darkTiles.push({
               key: `${z}-${tx}-${ty}`,
-              left: ((tx * 256 - leftW) / W) * 100,
-              top: ((ty * 256 - topW) / H) * 100,
+              dx: Math.round(tx * 256 - wc.x),
+              dy: Math.round(ty * 256 - wc.y),
               src: `https://mt1.google.com/vt/lyrs=m&x=${wrapTx}&y=${ty}&z=${z}`,
               fb: `https://tile.openstreetmap.org/${z}/${wrapTx}/${ty}.png`,
             })
@@ -1344,7 +1338,7 @@ export function DriverDarkHomeMap({
         return (
           <div className="absolute inset-0 bg-[#1b2838] flex items-center justify-center overflow-hidden">
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 pointer-events-none"
               style={{ filter: 'invert(90%) hue-rotate(185deg) saturate(0.75) brightness(0.88) contrast(1.05)' }}
             >
               {darkTiles.map((t) => (
@@ -1361,10 +1355,10 @@ export function DriverDarkHomeMap({
                   }}
                   className="absolute max-w-none block"
                   style={{
-                    left: `${t.left}%`,
-                    top: `${t.top}%`,
-                    width: `${(256 / W) * 100}%`,
-                    height: `${(256 / H) * 100}%`,
+                    left: `calc(50% + ${t.dx}px)`,
+                    top: `calc(50% + ${t.dy}px)`,
+                    width: '256px',
+                    height: '256px',
                   }}
                 />
               ))}

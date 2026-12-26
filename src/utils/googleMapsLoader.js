@@ -9,43 +9,85 @@ let sdkAuthFailed = false
 let supabaseKeySyncStarted = false
 const billingCheckCache = new Map()
 
+const BILLING_CACHE_TTL_MS = 6 * 60 * 60 * 1000 // 6 hours
+
 // Known unbilled project key fallback: Places API (New) works, JS SDK/Geocoding require billing.
-// Always re-verified live if user replaces the key in Admin Settings.
+// Persisted in localStorage so tabs/reloads never re-flash or load the broken JS SDK;
+// cleared immediately if Admin replaces the key in Settings.
 function getKnownBillingCacheKey(key) {
   return `saiseva_gmap_billing_ok_${String(key || '').slice(-6)}`
+}
+
+function readPersistedBillingCheck(key) {
+  if (!key || typeof window === 'undefined') return null
+  const cacheKey = getKnownBillingCacheKey(key)
+  try {
+    const raw = window.localStorage?.getItem(cacheKey) || window.sessionStorage?.getItem(cacheKey)
+    if (!raw) return null
+    if (raw === '0') return false
+    if (raw === '1') return true
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed.ok === 'boolean' && Number.isFinite(parsed.ts)) {
+      if (Date.now() - parsed.ts < BILLING_CACHE_TTL_MS) return parsed.ok
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null
+}
+
+function writePersistedBillingCheck(key, ok) {
+  if (!key || typeof window === 'undefined') return
+  const cacheKey = getKnownBillingCacheKey(key)
+  const payload = JSON.stringify({ ok: Boolean(ok), ts: Date.now() })
+  try {
+    window.localStorage?.setItem(cacheKey, payload)
+  } catch {
+    // ignore
+  }
+  try {
+    window.sessionStorage?.setItem(cacheKey, ok ? '1' : '0')
+  } catch {
+    // ignore
+  }
+}
+
+function clearPersistedBillingCheck(key) {
+  if (!key || typeof window === 'undefined') return
+  const cacheKey = getKnownBillingCacheKey(key)
+  try {
+    window.localStorage?.removeItem(cacheKey)
+  } catch {
+    // ignore
+  }
+  try {
+    window.sessionStorage?.removeItem(cacheKey)
+  } catch {
+    // ignore
+  }
 }
 
 async function isGoogleMapsBillingEnabled(key) {
   if (!key || typeof window === 'undefined') return false
   if (billingCheckCache.has(key)) return billingCheckCache.get(key)
-  try {
-    const cached = window.sessionStorage?.getItem(getKnownBillingCacheKey(key))
-    if (cached === '1') {
-      billingCheckCache.set(key, true)
-      return true
-    }
-    if (cached === '0') {
-      billingCheckCache.set(key, false)
-      return false
-    }
-  } catch {
-    // ignore storage errors
+  const persisted = readPersistedBillingCheck(key)
+  if (persisted !== null) {
+    billingCheckCache.set(key, persisted)
+    if (!persisted) markGoogleMapsAuthFailed()
+    return persisted
   }
   try {
     const res = await fetch(
       `https://maps.googleapis.com/maps/api/geocode/json?address=India&key=${encodeURIComponent(key)}`
     )
     const data = await res.json()
-    const denied =
-      data?.status === 'REQUEST_DENIED' ||
-      /billing/i.test(String(data?.error_message || ''))
-    const ok = !denied
+    const status = String(data?.status || '').toUpperCase()
+    const hasBillingErr = /billing|api key|referer|denied|quota/i.test(
+      String(data?.error_message || '')
+    )
+    const ok = (status === 'OK' || status === 'ZERO_RESULTS') && !hasBillingErr
     billingCheckCache.set(key, ok)
-    try {
-      window.sessionStorage?.setItem(getKnownBillingCacheKey(key), ok ? '1' : '0')
-    } catch {
-      // ignore
-    }
+    writePersistedBillingCheck(key, ok)
     if (!ok) markGoogleMapsAuthFailed()
     return ok
   } catch {
@@ -61,10 +103,21 @@ function cleanPin(s) {
 }
 
 export function isGoogleMapsAuthFailed() {
-  return sdkAuthFailed
+  if (sdkAuthFailed) return true
+  const currentKey = getGoogleMapsApiKey()
+  if (currentKey && readPersistedBillingCheck(currentKey) === false) {
+    sdkAuthFailed = true
+    return true
+  }
+  return false
 }
 
 export function markGoogleMapsAuthFailed() {
+  const currentKey = getGoogleMapsApiKey()
+  if (currentKey) {
+    billingCheckCache.set(currentKey, false)
+    writePersistedBillingCheck(currentKey, false)
+  }
   if (sdkAuthFailed) return
   sdkAuthFailed = true
   sdkPromise = null
@@ -97,9 +150,10 @@ export function getGoogleMapsApiKey() {
 export function saveGoogleMapsApiKey(key) {
   const cleaned = String(key || '').trim()
   let changed = false
+  let prev = ''
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      const prev = window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE) || ''
+      prev = (window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE) || '').trim()
       if (prev !== cleaned) changed = true
       if (cleaned) {
         window.localStorage.setItem(GOOGLE_MAPS_KEY_STORAGE, cleaned)
@@ -110,18 +164,22 @@ export function saveGoogleMapsApiKey(key) {
   } catch {
     // ignore storage errors
   }
-  if (cleaned !== sdkLoadedKey) {
+  // Only reset SDK/billing cache when the API key actually changed — NOT on every Supabase poll!
+  if (changed) {
     sdkPromise = null
+    sdkLoadedKey = ''
     sdkAuthFailed = false
-    billingCheckCache.delete(cleaned)
-    try {
-      window.sessionStorage?.removeItem(getKnownBillingCacheKey(cleaned))
-    } catch {
-      // ignore
+    if (prev) {
+      billingCheckCache.delete(prev)
+      clearPersistedBillingCheck(prev)
     }
-  }
-  if (changed && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
+    if (cleaned) {
+      billingCheckCache.delete(cleaned)
+      clearPersistedBillingCheck(cleaned)
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('saiseva_gmap_key_updated'))
+    }
   }
 }
 
