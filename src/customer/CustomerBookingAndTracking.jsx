@@ -5,7 +5,6 @@ import {
   Box,
   Check,
   CheckCircle2,
-  Clock,
   Download,
   FileText,
   KeyRound,
@@ -40,7 +39,6 @@ import {
   getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
   ICU_TWO_VEHICLES,
-  RENTAL_TIME_SLOTS,
   SOS_NUMBER,
   SWARGATH_SPECIAL_VAN,
 } from './customerData'
@@ -369,37 +367,10 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* Rental Hours & Total Kilometers Inputs (Point 4) */}
+      {/* Rental Hours & Total Kilometers Inputs */}
       {cat === 'Rental' && (
-        <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-green-700" />
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Rental Package (Hours &amp; Kilometers)
-              </h3>
-            </div>
-            <span className="text-xs font-bold text-green-700">
-              {state.rentalHours || 2} hrs • {tripDistanceKm} km
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {RENTAL_TIME_SLOTS.map((slot) => (
-              <button
-                key={slot.hours}
-                type="button"
-                onClick={() => onUpdateField('rentalHours', slot.hours)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
-                  Number(state.rentalHours) === slot.hours
-                    ? 'bg-[#16A34A] text-white border-green-600'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {slot.label}
-              </button>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
+        <div className="bg-white rounded-2xl border border-emerald-200 p-3.5 shadow-2xs">
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="text-[11px] font-bold text-slate-600 block mb-1">
                 Total Hours
