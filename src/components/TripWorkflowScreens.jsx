@@ -382,6 +382,8 @@ export function ActiveNavigationScreen({
   trip,
   driverName = 'Verified Driver',
   liveCoords = null,
+  gpsStatus = 'live',
+  lastGpsAt = null,
   sirenActive,
   onToggleSiren,
   onMarkArrived,
@@ -410,17 +412,33 @@ export function ActiveNavigationScreen({
   const [chatMessages, setChatMessages] = useState([])
   const [routeMetrics, setRouteMetrics] = useState(null)
   const [inAppNavOpen, setInAppNavOpen] = useState(false)
-  const autoOpenedMapForRef = useRef(0)
+  const autoOpenedMapForRef = useRef('')
+  const latestDriverCoordsRef = useRef(null)
+  const [isOfflineNet, setIsOfflineNet] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  )
 
-  // Auto-open live in-app Google Maps navigation once right after Customer approves Driver price
   useEffect(() => {
-    const ts = Number(trip?.autoOpenMapTs || 0)
-    if (ts > 0 && autoOpenedMapForRef.current !== ts && !trip?.arrivedAtPickup && !trip?.tripStarted) {
-      autoOpenedMapForRef.current = ts
+    const on = () => setIsOfflineNet(false)
+    const off = () => setIsOfflineNet(true)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [])
+
+  // Auto-open live in-app turn-by-turn navigation on Deal Done OR app reopen with active trip
+  useEffect(() => {
+    if (!trip?.id) return
+    const key = `${trip.id}:${trip?.autoOpenMapTs || 'restore'}`
+    if (autoOpenedMapForRef.current !== key) {
+      autoOpenedMapForRef.current = key
       setViewMode('map')
       setInAppNavOpen(true)
     }
-  }, [trip?.autoOpenMapTs, trip?.arrivedAtPickup, trip?.tripStarted])
+  }, [trip?.id, trip?.autoOpenMapTs])
 
   const fromCoords = parseOrLookupLocalCoords(trip?.pickup, { lat: 22.7196, lng: 75.8577 })
   const toCoords = parseOrLookupLocalCoords(trip?.drop, { lat: 22.7533, lng: 75.8937 })
@@ -461,11 +479,13 @@ export function ActiveNavigationScreen({
         }
     : null
 
+  latestDriverCoordsRef.current = computedDriverCoords
+
   const openInAppNavigation = () => {
     setInAppNavOpen(true)
   }
 
-  // Push Driver's live GPS & pull Customer Live Chat in real time (poll + BroadcastChannel + storage)
+  // Push Driver's live GPS & pull Customer Live Chat on a stable 4.5s interval (no write storm!)
   useEffect(() => {
     if (!trip?.id) return
     let active = true
@@ -476,15 +496,17 @@ export function ActiveNavigationScreen({
       }
     }
     const syncTelemetry = async () => {
-      if (computedDriverCoords) {
+      const coords = latestDriverCoordsRef.current
+      if (coords) {
         await upsertBookingTelemetry(trip.id, {
-          driverCoords: computedDriverCoords,
+          driverCoords: coords,
+          driverGpsAt: Date.now(),
         })
       }
       await pullChatOnly()
     }
     syncTelemetry()
-    const poll = window.setInterval(syncTelemetry, 2500)
+    const poll = window.setInterval(syncTelemetry, 4500)
     let bc = null
     try {
       if (typeof BroadcastChannel !== 'undefined') {
@@ -508,7 +530,7 @@ export function ActiveNavigationScreen({
       window.removeEventListener('storage', onStorage)
       if (bc) bc.close()
     }
-  }, [trip?.id, computedDriverCoords?.lat, computedDriverCoords?.lng])
+  }, [trip?.id, trip?.arrivedAtPickup, trip?.tripStarted])
 
   if (!trip) {
     return (
@@ -1038,10 +1060,11 @@ export function ActiveNavigationScreen({
         </div>
       )}
 
-      {/* Live In-App Navigation Modal (No redirect to Google Maps app/site) */}
+      {/* Live In-App Turn-by-Turn Navigation Modal (No redirect to Google Maps app/site) */}
       <InAppNavigationModal
         open={inAppNavOpen}
         onClose={() => setInAppNavOpen(false)}
+        role="driver"
         title={trip.tripStarted ? 'Navigate to Destination Location' : 'Navigate to Pickup Location'}
         origin={
           computedDriverCoords
@@ -1055,10 +1078,15 @@ export function ActiveNavigationScreen({
         }
         originLabel={trip.tripStarted ? trip.pickup : 'Your Current Location'}
         destinationLabel={trip.tripStarted ? trip.drop : trip.pickup}
+        originCoords={computedDriverCoords}
+        destinationCoords={trip.tripStarted ? toCoords : fromCoords}
         driverLiveCoords={computedDriverCoords}
         distanceKm={remainingKm}
         etaMin={Math.max(2, Math.round(Number(remainingKm || 1) * 2.4))}
         progress={progress}
+        gpsStatus={gpsStatus}
+        isOffline={isOfflineNet}
+        lastUpdatedAt={lastGpsAt}
       />
 
       {/* Mandatory Driver Cancellation Reason Modal (Phase 2) */}

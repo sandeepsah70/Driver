@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { DriverAvatar, SaiSevaLogo } from '../components/BrandAssets'
-import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
+import { InAppNavigationModal, calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import { playAlertTone, unlockAlertAudio } from '../lib/bookingSettlement'
@@ -98,6 +98,58 @@ export default function CustomerApp() {
   const [quoteActionBusy, setQuoteActionBusy] = useState(false)
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
+  const SEEN_QUOTE_OFFERS_KEY = 'sai_seva_seen_quote_offers_v1'
+  const [dismissedQuoteIds, setDismissedQuoteIds] = useState(() => {
+    try {
+      const raw = localStorage.getItem(SEEN_QUOTE_OFFERS_KEY)
+      const arr = raw ? JSON.parse(raw) : []
+      return new Set(Array.isArray(arr) ? arr.map(String) : [])
+    } catch {
+      return new Set()
+    }
+  })
+  const markQuoteOfferHandled = React.useCallback((offerId) => {
+    if (!offerId) return
+    const key = String(offerId)
+    setDismissedQuoteIds((prev) => {
+      const next = new Set(prev)
+      next.add(key)
+      try {
+        localStorage.setItem(SEEN_QUOTE_OFFERS_KEY, JSON.stringify(Array.from(next).slice(-200)))
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }, [])
+  const [custNavOpen, setCustNavOpen] = useState(false)
+  const autoOpenedCustNavRef = React.useRef('')
+  const [isOnlineNet, setIsOnlineNet] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+  useEffect(() => {
+    const goOnline = () => setIsOnlineNet(true)
+    const goOffline = () => setIsOnlineNet(false)
+    window.addEventListener('online', goOnline)
+    window.addEventListener('offline', goOffline)
+    return () => {
+      window.removeEventListener('online', goOnline)
+      window.removeEventListener('offline', goOffline)
+    }
+  }, [])
+  // Auto-open live navigation modal on app reopen when an active confirmed booking exists
+  useEffect(() => {
+    const b = state.activeBooking
+    if (!b?.id || !b?.driverAssigned) return
+    const stg = String(b.stage || '')
+    if (!['on_way', 'arrived', 'otp_verified', 'in_trip'].includes(stg)) return
+    const key = `${b.id}:${b.autoOpenMapTs || 'restore'}`
+    if (autoOpenedCustNavRef.current !== key) {
+      autoOpenedCustNavRef.current = key
+      setState((p) => (p.activeTab === 'tracking' ? p : { ...p, activeTab: 'tracking' }))
+      setCustNavOpen(true)
+    }
+  }, [state.activeBooking?.id, state.activeBooking?.driverAssigned, state.activeBooking?.stage, state.activeBooking?.autoOpenMapTs])
   const [popupRejectReasonOpen, setPopupRejectReasonOpen] = useState(false)
   const [popupRejectReason, setPopupRejectReason] = useState('')
   const [popupRejectError, setPopupRejectError] = useState('')
@@ -401,7 +453,9 @@ export default function CustomerApp() {
         const incomingOffer = tel?.rentalFareOffer || tel?.priceQuote || null
         if (
           incomingOffer?.status === 'pending_customer_approval' &&
-          notifiedRentalOfferRef.current !== incomingOffer.offerId
+          incomingOffer?.offerId &&
+          notifiedRentalOfferRef.current !== incomingOffer.offerId &&
+          !dismissedQuoteIds.has(String(incomingOffer.offerId))
         ) {
           notifiedRentalOfferRef.current = incomingOffer.offerId
           playAlertTone('quote_received')
@@ -435,6 +489,7 @@ export default function CustomerApp() {
             vehicleNumber: nextVehicleNo,
             driverPhone: nextPhone,
             driverLiveCoords: tel?.driverCoords || prev.activeBooking.driverLiveCoords || null,
+            driverGpsAt: tel?.driverGpsAt || prev.activeBooking.driverGpsAt || null,
             rentalFareOffer: incomingOffer || prev.activeBooking.rentalFareOffer || null,
             chatMessages: Array.isArray(tel?.chatMessages)
               ? tel.chatMessages
@@ -1116,6 +1171,7 @@ export default function CustomerApp() {
                   : null
               }
               customerName={state.user?.name || 'Customer'}
+              onOpenLiveNav={() => setCustNavOpen(true)}
               onRespondRentalOffer={async (decision, offer, rejectReason = '') => {
                 if (!state.activeBooking?.id) return
                 const res = await respondToRentalFareOffer(
@@ -1128,10 +1184,13 @@ export default function CustomerApp() {
                   showToast(res.error || 'Could not respond to fare offer', 'error')
                   return
                 }
+                if (offer?.offerId) markQuoteOfferHandled(offer.offerId)
                 if (decision === 'accept') {
                   playAlertTone('booking_confirmed')
+                  const ts = Date.now()
                   setState((p) => ({
                     ...p,
+                    activeTab: 'tracking',
                     activeBooking: p.activeBooking
                       ? {
                           ...p.activeBooking,
@@ -1140,6 +1199,7 @@ export default function CustomerApp() {
                           dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
                           status: 'Accepted',
                           stage: 'on_way',
+                          autoOpenMapTs: ts,
                           driverAssigned: true,
                           driverId: offer.driverId,
                           driverName: offer.driverName,
@@ -1150,7 +1210,8 @@ export default function CustomerApp() {
                         }
                       : null,
                   }))
-                  showToast(`DEAL DONE (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
+                  setCustNavOpen(true)
+                  showToast(`DEAL DONE (₹${res.fare})! Driver ${offer.driverName} confirmed — Live Map opened.`, 'success')
                 } else {
                   setState((p) => ({
                     ...p,
@@ -1510,10 +1571,19 @@ export default function CustomerApp() {
         </div>
       )}
 
-      {/* Full-Screen Driver Price Quote Approval Modal Popup */}
-      {state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval' && (
+      {/* Full-Screen Driver Price Quote Approval Modal Popup (EXACTLY ONCE per offerId) */}
+      {state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval' &&
+        !dismissedQuoteIds.has(String(state.activeBooking?.rentalFareOffer?.offerId || '')) && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-400 space-y-4">
+          <div className="relative bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-400 space-y-4">
+            <button
+              type="button"
+              onClick={() => markQuoteOfferHandled(state.activeBooking?.rentalFareOffer?.offerId)}
+              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 cursor-pointer"
+              aria-label="Close Quote Popup"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <div className="text-center space-y-1">
               <span className="inline-flex px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold uppercase tracking-wider">
                 Driver Price Quote Received
@@ -1555,7 +1625,9 @@ export default function CustomerApp() {
                         showToast(res.error || 'Could not accept quote', 'error')
                         return
                       }
+                      if (offer?.offerId) markQuoteOfferHandled(offer.offerId)
                       playAlertTone('booking_confirmed')
+                      const ts = Date.now()
                       setState((p) => ({
                         ...p,
                         activeTab: 'tracking',
@@ -1567,6 +1639,7 @@ export default function CustomerApp() {
                               dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
                               status: 'Accepted',
                               stage: 'on_way',
+                              autoOpenMapTs: ts,
                               driverAssigned: true,
                               driverId: offer.driverId,
                               driverName: offer.driverName,
@@ -1577,7 +1650,8 @@ export default function CustomerApp() {
                             }
                           : null,
                       }))
-                      showToast(`Booking Successful (₹${res.fare})! Driver is Coming.`, 'success')
+                      setCustNavOpen(true)
+                      showToast(`Booking Successful (₹${res.fare})! Driver is Coming — Live Map opened.`, 'success')
                     } finally {
                       setQuoteActionBusy(false)
                     }
@@ -1650,6 +1724,7 @@ export default function CustomerApp() {
                           showToast(res.error || 'Could not reject quote', 'error')
                           return
                         }
+                        if (offer?.offerId) markQuoteOfferHandled(offer.offerId)
                         setPopupRejectReasonOpen(false)
                         setPopupRejectReason('')
                         setState((p) => ({
@@ -1680,6 +1755,46 @@ export default function CustomerApp() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Automatic Full-Screen Live Driver Tracking Modal (Opens on Deal Done / Accept & Reopen) */}
+      {state.activeBooking && state.activeBooking.driverAssigned && (
+        <InAppNavigationModal
+          open={custNavOpen}
+          onClose={() => setCustNavOpen(false)}
+          role="customer"
+          title={
+            state.activeBooking.stage === 'in_trip'
+              ? 'Live Trip Tracking to Destination'
+              : 'Live Driver Tracking to Pickup'
+          }
+          origin={
+            state.activeBooking.driverLiveCoords
+              ? `${state.activeBooking.driverLiveCoords.lat},${state.activeBooking.driverLiveCoords.lng}`
+              : state.activeBooking.pickup || ''
+          }
+          destination={
+            state.activeBooking.stage === 'in_trip'
+              ? state.activeBooking.drop || ''
+              : state.activeBooking.pickup || ''
+          }
+          originLabel={`${state.activeBooking.driverName || 'Driver'} (Live)`}
+          destinationLabel={
+            state.activeBooking.stage === 'in_trip'
+              ? state.activeBooking.drop
+              : state.activeBooking.pickup
+          }
+          driverLiveCoords={state.activeBooking.driverLiveCoords || null}
+          destinationCoords={
+            state.activeBooking.stage === 'in_trip'
+              ? state.activeBooking.dropCoords || null
+              : state.activeBooking.pickupCoords || null
+          }
+          distanceKm={state.activeBooking.distanceKm || null}
+          gpsStatus={state.activeBooking.driverLiveCoords ? 'live' : 'searching'}
+          isOffline={!isOnlineNet}
+          lastUpdatedAt={state.activeBooking.driverGpsAt || null}
+        />
       )}
 
       {/* Driver Cancelled Order Popup Modal */}

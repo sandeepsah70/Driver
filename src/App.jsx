@@ -349,30 +349,56 @@ export function App() {
     }
   }, [state.screen])
 
-  // Battery-friendly continuous GPS watchPosition during active trip (stops automatically on trip end)
+  const [gpsStatus, setGpsStatus] = useState('searching')
+  const [lastGpsAt, setLastGpsAt] = useState(null)
+
+  // Battery-friendly continuous GPS watchPosition during active trip + localStorage persistence
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('sai_seva_driver_last_gps_v1')
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (parsed?.lat && parsed?.lng) {
+          setLiveCoords({ lat: Number(parsed.lat), lng: Number(parsed.lng) })
+          setLastGpsAt(Number(parsed.ts || Date.now()))
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
   useEffect(() => {
     if (state.screen !== 'app') return
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('unavailable')
+      return
+    }
+    const saveFix = (pos) => {
+      const fix = {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      }
+      const ts = Date.now()
+      setLiveCoords(fix)
+      setGpsStatus('live')
+      setLastGpsAt(ts)
+      try {
+        localStorage.setItem('sai_seva_driver_last_gps_v1', JSON.stringify({ ...fix, ts }))
+      } catch {
+        // ignore
+      }
+    }
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLiveCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        })
-      },
-      () => {},
+      saveFix,
+      () => setGpsStatus('unavailable'),
       { enableHighAccuracy: false, maximumAge: 10000, timeout: 8000 }
     )
     if (!state.activeTrip?.id) return
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        setLiveCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        })
-      },
-      () => {},
-      { enableHighAccuracy: false, maximumAge: 5000, timeout: 10000 }
+      saveFix,
+      () => setGpsStatus('unavailable'),
+      { enableHighAccuracy: true, maximumAge: 4000, timeout: 10000 }
     )
     return () => {
       try {
@@ -642,10 +668,10 @@ export function App() {
           activeTrip: prev.activeTrip || {
             ...dbActive.trip,
             status: 'Accepted',
-            autoOpenMapTs: justAccepted ? Date.now() : 0,
+            autoOpenMapTs: justAccepted ? Date.now() : prev.activeTrip?.autoOpenMapTs || Date.now(),
           },
           availableInquiries: [],
-          activeTab: justAccepted && !prev.activeTrip ? 'navigation' : prev.activeTab,
+          activeTab: !prev.activeTrip || justAccepted ? 'navigation' : prev.activeTab,
         }))
         return
       }
@@ -2120,6 +2146,8 @@ export function App() {
               trip={state.activeTrip}
               driverName={state.driver?.name || 'Verified Driver'}
               liveCoords={liveCoords}
+              gpsStatus={gpsStatus}
+              lastGpsAt={lastGpsAt}
               sirenActive={state.sirenActive}
               onToggleSiren={() =>
                 setState((p) => ({ ...p, sirenActive: !p.sirenActive }))

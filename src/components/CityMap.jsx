@@ -1,5 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Crosshair, MapPin, Minus, Navigation, Plus, Siren, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Flag,
+  MapPin,
+  Minus,
+  Navigation,
+  Plus,
+  Siren,
+  WifiOff,
+  X,
+} from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
 import {
   fetchGoogleRouteV2,
@@ -913,9 +928,71 @@ export function GoogleMapRouteMap({
   )
 }
 
+function formatOsrmStep(step) {
+  const m = step?.maneuver || {}
+  const type = String(m.type || 'continue').toLowerCase()
+  const mod = String(m.modifier || '').toLowerCase()
+  const road = String(step?.name || '').trim()
+  const distM = Math.round(Number(step?.distance || 0))
+  let label = 'Continue straight'
+  if (type === 'depart') label = road ? `Start on ${road}` : 'Start towards destination'
+  else if (type === 'arrive') label = 'Arrive at destination'
+  else if (type === 'roundabout' || type === 'rotary') label = road ? `Take roundabout onto ${road}` : 'Take the roundabout'
+  else if (type === 'turn' || type === 'end of road' || type === 'fork' || type === 'off ramp' || type === 'merge') {
+    const dir = mod.includes('left') ? 'Turn left' : mod.includes('right') ? 'Turn right' : mod.includes('uturn') ? 'Make a U-turn' : 'Continue'
+    label = road ? `${dir} onto ${road}` : dir
+  } else if (road) {
+    label = `Continue on ${road}`
+  }
+  return {
+    instruction: label,
+    distanceM: distM,
+    type,
+    modifier: mod,
+  }
+}
+
+async function fetchOsrmNavigation(from, to) {
+  if (!from?.lat || !from?.lng || !to?.lat || !to?.lng) return null
+  const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=full&geometries=geojson&steps=true`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 7000)
+  try {
+    const res = await fetch(url, { signal: controller.signal })
+    if (!res.ok) return null
+    const json = await res.json()
+    const route = json?.routes?.[0]
+    if (!route) return null
+    const coords = Array.isArray(route?.geometry?.coordinates)
+      ? route.geometry.coordinates.map(([lng, lat]) => ({ lat, lng }))
+      : []
+    const steps = (route?.legs?.[0]?.steps || [])
+      .map(formatOsrmStep)
+      .filter((s) => s.instruction)
+    return {
+      coords,
+      distanceKm: Math.max(0.1, Math.round((Number(route.distance || 0) / 1000) * 10) / 10),
+      etaMin: Math.max(1, Math.round(Number(route.duration || 60) / 60)),
+      steps,
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function StepIcon({ type, modifier, className = 'w-5 h-5' }) {
+  if (type === 'arrive') return <Flag className={className} />
+  if (String(modifier || '').includes('left')) return <ArrowLeft className={className} />
+  if (String(modifier || '').includes('right')) return <ArrowRight className={className} />
+  return <ArrowUp className={className} />
+}
+
 /**
- * Full-screen in-app navigation modal so Driver App & Hospital Panel
- * stay 100% inside the website without redirecting to external Google Maps.
+ * Full-screen in-app navigation modal with OSRM turn-by-turn road routing,
+ * live moving ambulance marker on keyless Google road tiles, and embedded
+ * Google Maps fallback — 100% inside the website/APK without external redirects.
  */
 export function InAppNavigationModal({
   open = false,
@@ -925,42 +1002,194 @@ export function InAppNavigationModal({
   destination = '',
   originLabel = '',
   destinationLabel = '',
+  originCoords = null,
+  destinationCoords = null,
   driverLiveCoords = null,
   distanceKm = null,
   etaMin = null,
   progress = 0.15,
+  role = 'driver', // 'driver' | 'customer'
+  gpsStatus = 'live', // 'live' | 'searching' | 'unavailable'
+  isOffline = false,
+  lastUpdatedAt = null,
 }) {
-  const [navTab, setNavTab] = useState('gmap') // 'gmap' | 'route'
+  const [navTab, setNavTab] = useState('route') // 'route' | 'gmap'
+  const [stepsExpanded, setStepsExpanded] = useState(false)
+  const [navZoom, setNavZoom] = useState(14)
+  const [followDriver, setFollowDriver] = useState(true)
+  const [osrmRoute, setOsrmRoute] = useState(null)
+  const [routeError, setRouteError] = useState(false)
+  const lastOsrmFetchRef = useRef({ ts: 0, lat: 0, lng: 0, destKey: '' })
+  const containerRef = useRef(null)
+  const [boxSize, setBoxSize] = useState({ w: 420, h: 420 })
+
+  const displayFrom = String(originLabel || origin || 'Current Location').trim()
+  const displayTo = String(destinationLabel || destination || 'Destination').trim()
+
+  const resolvedFrom = useMemo(() => {
+    if (originCoords?.lat && originCoords?.lng) return originCoords
+    if (driverLiveCoords?.lat && driverLiveCoords?.lng) return driverLiveCoords
+    return parseOrLookupLocalCoords(origin || displayFrom, { lat: 20.2961, lng: 85.8245 })
+  }, [originCoords?.lat, originCoords?.lng, driverLiveCoords?.lat, driverLiveCoords?.lng, origin, displayFrom])
+
+  const resolvedTo = useMemo(() => {
+    if (destinationCoords?.lat && destinationCoords?.lng) return destinationCoords
+    return parseOrLookupLocalCoords(destination || displayTo, { lat: 20.2961, lng: 85.8245 })
+  }, [destinationCoords?.lat, destinationCoords?.lng, destination, displayTo])
+
+  // Track map container size for crisp tile + polyline projection
+  useEffect(() => {
+    if (!open || !containerRef.current) return
+    const measure = () => {
+      if (!containerRef.current) return
+      const r = containerRef.current.getBoundingClientRect()
+      if (r.width > 40 && r.height > 40) {
+        setBoxSize({ w: Math.round(r.width), h: Math.round(r.height) })
+      }
+    }
+    measure()
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
+    if (ro && containerRef.current) ro.observe(containerRef.current)
+    window.addEventListener('resize', measure)
+    return () => {
+      if (ro) ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [open, navTab])
+
+  // Fetch real OSRM road-by-road route + turn-by-turn steps (throttled: 12s or >40m move)
+  useEffect(() => {
+    if (!open) return
+    const destKey = `${resolvedTo.lat.toFixed(4)},${resolvedTo.lng.toFixed(4)}`
+    const prev = lastOsrmFetchRef.current
+    const movedKm =
+      prev.ts > 0 ? calcRoadKm({ lat: prev.lat, lng: prev.lng }, resolvedFrom) : 999
+    if (prev.destKey === destKey && Date.now() - prev.ts < 12000 && movedKm < 0.05) {
+      return
+    }
+    lastOsrmFetchRef.current = {
+      ts: Date.now(),
+      lat: resolvedFrom.lat,
+      lng: resolvedFrom.lng,
+      destKey,
+    }
+    let active = true
+    fetchOsrmNavigation(resolvedFrom, resolvedTo).then((res) => {
+      if (!active) return
+      if (res) {
+        setOsrmRoute(res)
+        setRouteError(false)
+      } else {
+        setRouteError(true)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [open, resolvedFrom.lat, resolvedFrom.lng, resolvedTo.lat, resolvedTo.lng])
+
+  // Auto-fit zoom cleanly between Driver and Destination on open/dest change
+  useEffect(() => {
+    if (!open) return
+    const km = osrmRoute?.distanceKm ?? distanceKm ?? calcRoadKm(resolvedFrom, resolvedTo)
+    const ideal = km > 80 ? 8 : km > 35 ? 10 : km > 15 ? 11 : km > 6 ? 12 : km > 2.5 ? 13 : 14
+    setNavZoom(ideal)
+  }, [open, resolvedTo.lat, resolvedTo.lng, Boolean(osrmRoute?.distanceKm)])
 
   if (!open) return null
 
-  const saddr = String(origin || '').trim()
-  const daddr = String(destination || '').trim()
-  const displayFrom = String(originLabel || saddr || 'Current Location').trim()
-  const displayTo = String(destinationLabel || daddr || 'Destination').trim()
+  const fallbackKm = calcRoadKm(resolvedFrom, resolvedTo)
+  const activeKm = osrmRoute?.distanceKm ?? distanceKm ?? fallbackKm
+  const activeEta = osrmRoute?.etaMin ?? etaMin ?? Math.max(2, Math.round(Number(activeKm || 1) * 2.4))
+  const nextStep = osrmRoute?.steps?.[0] || null
+  const upcomingSteps = (osrmRoute?.steps || []).slice(0, 8)
 
-  const embedUrl =
-    saddr && daddr
-      ? `https://maps.google.com/maps?saddr=${encodeURIComponent(saddr)}&daddr=${encodeURIComponent(
-          daddr
-        )}&output=embed`
-      : `https://maps.google.com/maps?q=${encodeURIComponent(
-          daddr || saddr || 'Bhubaneswar, India'
-        )}&output=embed`
+  const driverPt = driverLiveCoords?.lat && driverLiveCoords?.lng ? driverLiveCoords : resolvedFrom
+  const centerCoord = followDriver
+    ? {
+        lat: (driverPt.lat * 0.58 + resolvedTo.lat * 0.42),
+        lng: (driverPt.lng * 0.58 + resolvedTo.lng * 0.42),
+      }
+    : {
+        lat: (resolvedFrom.lat + resolvedTo.lat) / 2,
+        lng: (resolvedFrom.lng + resolvedTo.lng) / 2,
+      }
+
+  const centerWorld = latLngToWorld(centerCoord.lat, centerCoord.lng, navZoom)
+  const toScreen = (lat, lng) => {
+    const p = latLngToWorld(lat, lng, navZoom)
+    return {
+      x: p.x - centerWorld.x + boxSize.w / 2,
+      y: p.y - centerWorld.y + boxSize.h / 2,
+    }
+  }
+
+  const tileSize = 256
+  const maxTile = Math.pow(2, navZoom)
+  const startTX = Math.floor((centerWorld.x - boxSize.w / 2) / tileSize) - 1
+  const endTX = Math.floor((centerWorld.x + boxSize.w / 2) / tileSize) + 1
+  const startTY = Math.floor((centerWorld.y - boxSize.h / 2) / tileSize) - 1
+  const endTY = Math.floor((centerWorld.y + boxSize.h / 2) / tileSize) + 1
+  const tiles = []
+  for (let ty = startTY; ty <= endTY; ty++) {
+    if (ty < 0 || ty >= maxTile) continue
+    for (let tx = startTX; tx <= endTX; tx++) {
+      const wrappedTX = ((tx % maxTile) + maxTile) % maxTile
+      tiles.push({
+        key: `${navZoom}-${tx}-${ty}`,
+        left: tx * tileSize - (centerWorld.x - boxSize.w / 2),
+        top: ty * tileSize - (centerWorld.y - boxSize.h / 2),
+        src: `https://mt1.google.com/vt/lyrs=m&x=${wrappedTX}&y=${ty}&z=${navZoom}`,
+      })
+    }
+  }
+
+  const polyPoints = (
+    osrmRoute?.coords?.length >= 2 ? osrmRoute.coords : [driverPt, resolvedTo]
+  )
+    .map((c) => {
+      const pt = toScreen(c.lat, c.lng)
+      return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`
+    })
+    .join(' ')
+
+  const driverScreen = toScreen(driverPt.lat, driverPt.lng)
+  const destScreen = toScreen(resolvedTo.lat, resolvedTo.lng)
+
+  const saddr = `${driverPt.lat},${driverPt.lng}`
+  const daddr = `${resolvedTo.lat},${resolvedTo.lng}`
+  const embedUrl = `https://maps.google.com/maps?saddr=${encodeURIComponent(
+    saddr
+  )}&daddr=${encodeURIComponent(daddr)}&output=embed`
+
+  const syncAgeSec = lastUpdatedAt ? Math.max(0, Math.round((Date.now() - lastUpdatedAt) / 1000)) : null
 
   return (
-    <div className="fixed inset-0 z-[9990] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-2xl h-[92dvh] max-h-[760px] bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col">
+    <div className="fixed inset-0 z-[9990] bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4">
+      <div className="w-full max-w-2xl h-[100dvh] sm:h-[92dvh] sm:max-h-[820px] bg-white sm:rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col">
         {/* Header */}
-        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-600 flex items-center justify-center shrink-0">
               <Navigation className="w-4 h-4 text-white" />
             </div>
             <div className="min-w-0">
               <div className="font-display font-extrabold text-sm truncate">{title}</div>
-              <div className="text-[10px] text-lime-300 font-bold">
-                Live In-App Map • Website ke andar hi
+              <div className="text-[10px] font-bold flex items-center gap-1.5 flex-wrap">
+                {isOffline ? (
+                  <span className="text-amber-300 flex items-center gap-1">
+                    <WifiOff className="w-3 h-3" /> Weak/Offline • Last Location
+                  </span>
+                ) : gpsStatus === 'unavailable' ? (
+                  <span className="text-amber-300">GPS Unavailable • Route Active</span>
+                ) : gpsStatus === 'searching' ? (
+                  <span className="text-sky-300">GPS Syncing...</span>
+                ) : (
+                  <span className="text-lime-300">
+                    ● LIVE {role === 'customer' ? 'Driver Tracking' : 'Road Navigation'}
+                    {syncAgeSec !== null ? ` • ${syncAgeSec}s ago` : ''}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -974,63 +1203,97 @@ export function InAppNavigationModal({
           </button>
         </div>
 
-        {/* Route & Metrics Summary */}
-        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 space-y-2 shrink-0">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
-            <div className="flex items-start gap-1.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 mt-1 shrink-0" />
-              <div className="min-w-0">
-                <span className="text-[9px] font-bold uppercase text-slate-400">From</span>
-                <div className="font-bold text-slate-800 truncate">{displayFrom}</div>
-              </div>
+        {/* Turn-by-Turn Google-Maps-Style Banner */}
+        <div className="px-3.5 py-2.5 bg-emerald-700 text-white flex items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <StepIcon
+                type={nextStep?.type}
+                modifier={nextStep?.modifier}
+                className="w-6 h-6 text-white"
+              />
             </div>
-            <div className="flex items-start gap-1.5 min-w-0">
-              <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
-              <div className="min-w-0">
-                <span className="text-[9px] font-bold uppercase text-slate-400">To</span>
-                <div className="font-bold text-slate-800 truncate">{displayTo}</div>
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider font-extrabold text-emerald-100">
+                {role === 'customer'
+                  ? `Driver is ~${activeEta} min away (${activeKm} km)`
+                  : nextStep?.distanceM
+                  ? `In ${nextStep.distanceM >= 1000 ? `${(nextStep.distanceM / 1000).toFixed(1)} km` : `${nextStep.distanceM} m`}`
+                  : 'Follow highlighted road'}
+              </div>
+              <div className="font-display font-extrabold text-sm leading-tight truncate">
+                {role === 'customer'
+                  ? `Heading to ${displayTo}`
+                  : nextStep?.instruction || `Head towards ${displayTo}`}
               </div>
             </div>
           </div>
+          {upcomingSteps.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setStepsExpanded((v) => !v)}
+              className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-[10px] font-extrabold flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              Steps
+              {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
+          )}
+        </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[11px] font-extrabold">
-              {distanceKm != null && (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                  {distanceKm} km
+        {/* Expandable Turn-by-Turn Road Steps List */}
+        {stepsExpanded && upcomingSteps.length > 0 && (
+          <div className="max-h-40 overflow-y-auto bg-emerald-950 text-white px-3.5 py-2 space-y-1.5 text-[11px] shrink-0 border-b border-emerald-800">
+            {upcomingSteps.map((st, idx) => (
+              <div key={idx} className="flex items-center justify-between gap-2 py-1 border-b border-emerald-900/80 last:border-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <StepIcon type={st.type} modifier={st.modifier} className="w-4 h-4 text-lime-300 shrink-0" />
+                  <span className="truncate font-semibold">{st.instruction}</span>
+                </div>
+                <span className="text-[10px] text-emerald-200 font-bold shrink-0">
+                  {st.distanceM >= 1000 ? `${(st.distanceM / 1000).toFixed(1)} km` : `${st.distanceM} m`}
                 </span>
-              )}
-              {etaMin != null && (
-                <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
-                  ETA ~{etaMin} min
-                </span>
-              )}
-            </div>
-            <div className="flex bg-white p-0.5 rounded-xl border border-slate-200 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => setNavTab('gmap')}
-                className={`px-3 py-1 rounded-lg cursor-pointer ${
-                  navTab === 'gmap' ? 'bg-slate-900 text-white' : 'text-slate-600'
-                }`}
-              >
-                Google Map Live
-              </button>
-              <button
-                type="button"
-                onClick={() => setNavTab('route')}
-                className={`px-3 py-1 rounded-lg cursor-pointer ${
-                  navTab === 'route' ? 'bg-slate-900 text-white' : 'text-slate-600'
-                }`}
-              >
-                Ambulance Route
-              </button>
-            </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Mode Switcher + Address Strip */}
+        <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 text-[11px]">
+          <div className="flex items-center gap-2 font-extrabold">
+            <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
+              {activeKm} km
+            </span>
+            <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
+              ETA ~{activeEta} min
+            </span>
+            {routeError && (
+              <span className="text-[10px] font-bold text-amber-700">Direct route</span>
+            )}
+          </div>
+          <div className="flex bg-white p-0.5 rounded-xl border border-slate-200 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setNavTab('route')}
+              className={`px-3 py-1 rounded-lg cursor-pointer ${
+                navTab === 'route' ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              Live Route
+            </button>
+            <button
+              type="button"
+              onClick={() => setNavTab('gmap')}
+              className={`px-3 py-1 rounded-lg cursor-pointer ${
+                navTab === 'gmap' ? 'bg-slate-900 text-white' : 'text-slate-600'
+              }`}
+            >
+              Google Map Embed
+            </button>
           </div>
         </div>
 
         {/* Map Body (100% Embedded In-App) */}
-        <div className="relative flex-1 min-h-0 bg-slate-100">
+        <div ref={containerRef} className="relative flex-1 min-h-0 bg-slate-200 overflow-hidden">
           {navTab === 'gmap' ? (
             <iframe
               key={embedUrl}
@@ -1040,31 +1303,129 @@ export function InAppNavigationModal({
               referrerPolicy="no-referrer-when-downgrade"
             />
           ) : (
-            <div className="w-full h-full">
-              <GoogleLiveAmbulanceMap
-                pickup={displayFrom}
-                drop={displayTo}
-                driverLiveCoords={driverLiveCoords}
-                showNearbySwarm={false}
-                animateLoop={false}
-                progress={progress}
-                heightClass="h-full"
-              />
-            </div>
+            <>
+              {/* Keyless Google Road Map Tiles */}
+              <div className="absolute inset-0 pointer-events-none select-none overflow-hidden">
+                {tiles.map((t) => (
+                  <img
+                    key={t.key}
+                    src={t.src}
+                    alt=""
+                    draggable={false}
+                    style={{
+                      position: 'absolute',
+                      left: `${t.left}px`,
+                      top: `${t.top}px`,
+                      width: `${tileSize}px`,
+                      height: `${tileSize}px`,
+                      maxWidth: 'none',
+                    }}
+                  />
+                ))}
+              </div>
+
+              {/* Road Route Polyline SVG */}
+              <svg
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                viewBox={`0 0 ${boxSize.w} ${boxSize.h}`}
+              >
+                <polyline
+                  points={polyPoints}
+                  fill="none"
+                  stroke="#0f172a"
+                  strokeOpacity="0.28"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <polyline
+                  points={polyPoints}
+                  fill="none"
+                  stroke="#2563eb"
+                  strokeWidth="5.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+
+              {/* Destination Pin */}
+              <div
+                className="absolute pointer-events-none -translate-x-1/2 -translate-y-full z-10"
+                style={{ left: `${destScreen.x}px`, top: `${destScreen.y}px` }}
+              >
+                <div className="px-2 py-0.5 mb-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold shadow whitespace-nowrap max-w-[140px] truncate">
+                  {displayTo}
+                </div>
+                <div className="w-6 h-6 rounded-full bg-red-600 border-2 border-white shadow-md flex items-center justify-center mx-auto">
+                  <MapPin className="w-3.5 h-3.5 text-white" />
+                </div>
+              </div>
+
+              {/* Live Ambulance / Driver Marker */}
+              <div
+                className="absolute pointer-events-none -translate-x-1/2 -translate-y-1/2 z-20 transition-all duration-700"
+                style={{ left: `${driverScreen.x}px`, top: `${driverScreen.y}px` }}
+              >
+                <div className="w-11 h-11 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                  <img
+                    src={AMBULANCE_MARKER_SVG}
+                    alt="Live Ambulance"
+                    className="w-9 h-6 drop-shadow-md"
+                  />
+                </div>
+                <div className="text-center text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-900/90 text-lime-300 shadow -mt-1 whitespace-nowrap">
+                  {role === 'customer' ? 'Driver Live' : 'You'}
+                </div>
+              </div>
+
+              {/* Zoom & Recenter Controls */}
+              <div className="absolute right-3 bottom-4 z-30 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNavZoom((z) => Math.min(18, z + 1))}
+                  className="w-10 h-10 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-800 cursor-pointer"
+                  aria-label="Zoom in"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNavZoom((z) => Math.max(6, z - 1))}
+                  className="w-10 h-10 rounded-full bg-white shadow-md border border-slate-200 flex items-center justify-center text-slate-800 cursor-pointer"
+                  aria-label="Zoom out"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFollowDriver(true)
+                    setNavZoom(14)
+                  }}
+                  className="w-10 h-10 rounded-full bg-emerald-600 text-white shadow-md flex items-center justify-center cursor-pointer"
+                  aria-label="Recenter on Driver"
+                >
+                  <Crosshair className="w-4 h-4" />
+                </button>
+              </div>
+            </>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
-          <span className="text-[11px] font-semibold text-slate-500">
-            In-App Navigation (No Google Maps redirect)
-          </span>
+        {/* Bottom Address & Action Footer */}
+        <div className="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="min-w-0 text-[11px]">
+            <div className="font-bold text-slate-800 truncate">{displayFrom} → {displayTo}</div>
+            <div className="text-[10px] text-slate-500">
+              In-App Navigation • Auto-updating live ({activeKm} km • ~{activeEta} min)
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold cursor-pointer shrink-0"
           >
-            Close Map
+            Minimize
           </button>
         </div>
       </div>

@@ -998,6 +998,7 @@ export function LiveTrackingScreen({
   completedBooking,
   linkedBedRequest = null,
   customerName = 'Customer',
+  onOpenLiveNav,
   onRespondRentalOffer,
   onSubmitRating,
   onCancelBooking,
@@ -1445,6 +1446,21 @@ export function LiveTrackingScreen({
             </div>
           </div>
         </div>
+
+        {booking.driverAssigned && onOpenLiveNav && (
+          <div className="px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-emerald-900">
+              ● Live Turn-by-Turn Driver Tracking
+            </span>
+            <button
+              type="button"
+              onClick={onOpenLiveNav}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shrink-0"
+            >
+              Open Full Live Map
+            </button>
+          </div>
+        )}
 
         {/* Separate Pickup OTP & Drop OTP Banners */}
         {stage !== 'in_trip' ? (
