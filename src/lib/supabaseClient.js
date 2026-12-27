@@ -845,7 +845,13 @@ export async function syncCustomerBooking(customerUser, booking) {
       acMode: selMeta?.acMode || null,
       deadBodySupport: addonsDetail.deadBodySupport,
       linkedBedId: booking.linkedBedId || null,
-      isHospitalBooking: Boolean(booking.linkedBedId || booking.kind === 'Hospital Ambulance'),
+      source: booking.source || (booking.linkedHospitalId ? 'hospital' : 'customer'),
+      isHospitalBooking: Boolean(
+        booking.isHospitalBooking || booking.linkedBedId || booking.linkedHospitalId || booking.kind === 'Hospital Ambulance'
+      ),
+      linkedHospitalId: booking.linkedHospitalId || null,
+      linkedHospitalName: booking.linkedHospitalName || null,
+      hospitalDetails: booking.hospitalDetails || null,
       ...(sepDropOtp ? { dropOtp: sepDropOtp } : {}),
     })
   } catch {
