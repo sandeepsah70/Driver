@@ -853,45 +853,71 @@ export function App() {
 
   const t = TRANSLATIONS[state.language] || TRANSLATIONS.en
   const unreadCount = state.notifications.filter((n) => !n.read).length
+  const tabHistoryRef = React.useRef([])
 
   const navigateTab = (tab) => {
-    setState((prev) => ({ ...prev, activeTab: tab }))
+    setState((prev) => {
+      if (prev.activeTab && prev.activeTab !== tab) {
+        tabHistoryRef.current = [...tabHistoryRef.current.slice(-10), prev.activeTab]
+      }
+      return { ...prev, activeTab: tab }
+    })
     setDrawerOpen(false)
     window.history.pushState({ saisevaDriver: true, tab }, '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  // Keep mobile/browser Back button inside the Driver Portal
+  const goBackInApp = React.useCallback(() => {
+    if (drawerOpen) {
+      setDrawerOpen(false)
+      return
+    }
+    if (sosModalOpen) {
+      setSosModalOpen(false)
+      return
+    }
+    if (activeCall) {
+      setActiveCall(null)
+      return
+    }
+    if (enterAmountInquiry) {
+      setEnterAmountInquiry(null)
+      return
+    }
+    if (quoteSuccessModal) {
+      setQuoteSuccessModal(null)
+      return
+    }
+    if (cancelReasonPopup) {
+      setCancelReasonPopup(null)
+      return
+    }
+    setState((prev) => {
+      if (prev.screen === 'login' || prev.screen === 'register') {
+        return { ...prev, screen: 'splash' }
+      }
+      if (prev.screen === 'app' && prev.activeTab !== 'home') {
+        const prevTab = tabHistoryRef.current.pop()
+        const fallback = prev.activeTab === 'inquiry_details' ? 'trips' : 'home'
+        return { ...prev, activeTab: prevTab && prevTab !== prev.activeTab ? prevTab : fallback }
+      }
+      return prev
+    })
+  }, [drawerOpen, sosModalOpen, activeCall, enterAmountInquiry, quoteSuccessModal, cancelReasonPopup])
+
+  // Keep mobile/browser Back button inside the Driver Portal (closes modals -> previous tab -> home)
   useEffect(() => {
     if (!window.history.state?.saisevaDriver) {
       window.history.replaceState({ saisevaDriver: true, tab: state.activeTab }, '')
       window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
     }
     const onPopState = () => {
-      if (drawerOpen) {
-        setDrawerOpen(false)
-        window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
-        return
-      }
-      if (sosModalOpen) {
-        setSosModalOpen(false)
-        window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
-        return
-      }
-      setState((prev) => {
-        if (prev.screen === 'login' || prev.screen === 'register') {
-          return { ...prev, screen: 'splash' }
-        }
-        if (prev.screen === 'app' && prev.activeTab !== 'home') {
-          return { ...prev, activeTab: prev.activeTab === 'inquiry_details' ? 'trips' : 'home' }
-        }
-        return prev
-      })
-      window.history.pushState({ saisevaDriver: true, tab: 'home' }, '')
+      goBackInApp()
+      window.history.pushState({ saisevaDriver: true, tab: state.activeTab }, '')
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [drawerOpen, sosModalOpen, state.activeTab])
+  }, [goBackInApp, state.activeTab])
 
   const toggleOnline = () => {
     if (String(state.driver?.status || '').toLowerCase() === 'blocked') {
@@ -1674,25 +1700,43 @@ export function App() {
         {/* Sticky Top Header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer shrink-0"
-              aria-label="Open menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+            {state.activeTab !== 'home' ? (
+              <button
+                type="button"
+                onClick={goBackInApp}
+                className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-900 cursor-pointer shrink-0"
+                aria-label="Back"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer shrink-0"
+                aria-label="Open menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
 
             <div className="lg:hidden min-w-0">
-              <BrandLogo size="sm" />
+              {state.activeTab !== 'home' ? (
+                <div className="font-display font-extrabold text-sm text-slate-900 truncate">
+                  {pageTitles[state.activeTab] || 'Driver'}
+                </div>
+              ) : (
+                <BrandLogo size="sm" />
+              )}
             </div>
 
             <div className="hidden lg:flex items-center gap-2.5">
               {state.activeTab !== 'home' && (
                 <button
                   type="button"
-                  onClick={() => navigateTab('home')}
+                  onClick={goBackInApp}
                   className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                  aria-label="Back"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -1753,12 +1797,14 @@ export function App() {
             <button
               type="button"
               onClick={toggleOnline}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full sm:rounded-xl text-[11px] sm:text-xs font-extrabold text-white cursor-pointer shrink-0 ${
                 state.isOnline ? 'bg-green-600 hover:bg-green-700' : 'bg-slate-700 hover:bg-slate-800'
               }`}
+              title="Toggle On/Off Duty"
             >
               <Power className="w-3.5 h-3.5" />
-              {state.isOnline ? 'On Duty' : 'Off Duty'}
+              <span className="sm:hidden">{state.isOnline ? 'ON' : 'OFF'}</span>
+              <span className="hidden sm:inline">{state.isOnline ? 'On Duty' : 'Off Duty'}</span>
             </button>
 
             <button

@@ -1054,6 +1054,32 @@ export function ActiveNavigationScreen({
                 Reason likhna zaroori hai — ye Customer aur Admin Panel dono mein dikhega.
               </p>
             </div>
+            {/* Quick-select Cancellation Reasons (inspired by partner app pattern) */}
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                'Vehicle breakdown',
+                'Heavy traffic / Delay',
+                'Wrong pickup location',
+                'Customer not reachable',
+                'Personal emergency',
+              ].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => {
+                    setDriverCancelReason(chip)
+                    setDriverCancelError('')
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition ${
+                    driverCancelReason === chip
+                      ? 'bg-red-600 text-white border-red-600'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-red-300'
+                  }`}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
             <textarea
               rows={3}
               value={driverCancelReason}
