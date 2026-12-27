@@ -298,9 +298,24 @@ export function CustomerBookingsScreen({
   )
 }
 
-export function CustomerWalletScreen({ state, onAddMoney }) {
+export function CustomerWalletScreen({
+  state,
+  onAddMoney,
+  withdrawalRequests = [],
+  onWithdrawRequest,
+}) {
   const [modalOpen, setModalOpen] = useState(false)
   const [amount, setAmount] = useState('1000')
+  const [withdrawOpen, setWithdrawOpen] = useState(false)
+  const [wBusy, setWBusy] = useState(false)
+  const [wForm, setWForm] = useState({
+    amount: '',
+    holderName: state.user?.name || '',
+    bankName: '',
+    accountNumber: '',
+    ifsc: '',
+    upiId: '',
+  })
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -308,6 +323,23 @@ export function CustomerWalletScreen({ state, onAddMoney }) {
     if (!num || num <= 0) return
     onAddMoney(num)
     setModalOpen(false)
+  }
+
+  const handleWithdrawSubmit = async (e) => {
+    e.preventDefault()
+    const amt = Number(wForm.amount || 0)
+    if (!amt || amt <= 0 || amt > Number(state.walletBalance || 0)) return
+    if (!onWithdrawRequest) return
+    setWBusy(true)
+    try {
+      const res = await onWithdrawRequest({ ...wForm, amount: amt })
+      if (res?.ok) {
+        setWithdrawOpen(false)
+        setWForm((p) => ({ ...p, amount: '', accountNumber: '', ifsc: '', upiId: '' }))
+      }
+    } finally {
+      setWBusy(false)
+    }
   }
 
   return (
@@ -322,15 +354,136 @@ export function CustomerWalletScreen({ state, onAddMoney }) {
             ₹{state.walletBalance.toLocaleString('en-IN')}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setModalOpen(true)}
-          className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Add Money via UPI
-        </button>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Add Money
+          </button>
+          <button
+            type="button"
+            onClick={() => setWithdrawOpen(true)}
+            className="py-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowUpRight className="w-4 h-4 text-lime-300" />
+            Withdraw
+          </button>
+        </div>
       </div>
+
+      {/* Live Customer Withdrawal Request Status */}
+      {withdrawalRequests.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
+          <h3 className="font-display font-bold text-base text-slate-900">
+            Withdrawal Requests ({withdrawalRequests.length})
+          </h3>
+          <div className="divide-y divide-slate-100">
+            {withdrawalRequests.map((w) => (
+              <div key={w.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-900">
+                    {w.id} • ₹{Number(w.amount || 0).toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{w.bankOrUpi}</div>
+                  <div className="text-[10px] text-slate-400">{w.requestedAt}</div>
+                </div>
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shrink-0 ${
+                    w.status === 'Approved'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : w.status === 'Disapproved' || w.status === 'Rejected'
+                      ? 'bg-rose-100 text-rose-700'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {w.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {withdrawOpen && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleWithdrawSubmit}
+            className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-lg text-slate-900">Withdraw Balance</h3>
+              <button
+                type="button"
+                onClick={() => setWithdrawOpen(false)}
+                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-500 font-semibold">
+              Available Balance: <strong className="text-emerald-700">₹{Number(state.walletBalance || 0).toLocaleString('en-IN')}</strong>
+            </div>
+            <input
+              type="number"
+              required
+              min="1"
+              max={Number(state.walletBalance || 0)}
+              value={wForm.amount}
+              onChange={(e) => setWForm((p) => ({ ...p, amount: e.target.value }))}
+              placeholder="Amount (₹)"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-bold"
+            />
+            <input
+              type="text"
+              required
+              value={wForm.holderName}
+              onChange={(e) => setWForm((p) => ({ ...p, holderName: e.target.value }))}
+              placeholder="Account Holder Name"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+            />
+            <input
+              type="text"
+              value={wForm.bankName}
+              onChange={(e) => setWForm((p) => ({ ...p, bankName: e.target.value }))}
+              placeholder="Bank Name (e.g. SBI, HDFC)"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={wForm.accountNumber}
+                onChange={(e) => setWForm((p) => ({ ...p, accountNumber: e.target.value }))}
+                placeholder="Account Number"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+              />
+              <input
+                type="text"
+                value={wForm.ifsc}
+                onChange={(e) => setWForm((p) => ({ ...p, ifsc: e.target.value.toUpperCase() }))}
+                placeholder="IFSC Code"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold uppercase"
+              />
+            </div>
+            <input
+              type="text"
+              value={wForm.upiId}
+              onChange={(e) => setWForm((p) => ({ ...p, upiId: e.target.value }))}
+              placeholder="OR UPI ID (e.g. name@upi)"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
+            />
+            <button
+              type="submit"
+              disabled={wBusy}
+              className="w-full py-3 rounded-xl bg-slate-900 hover:bg-black disabled:opacity-50 text-white font-bold text-sm cursor-pointer"
+            >
+              {wBusy ? 'Submitting...' : 'Submit Withdrawal Request'}
+            </button>
+          </form>
+        </div>
+      )}
 
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
         <h3 className="font-display font-bold text-base text-slate-900">Transactions</h3>

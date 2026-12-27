@@ -5,8 +5,6 @@ import {
   Check,
   Clock,
   Crosshair,
-  HeartPulse,
-  Navigation,
   ShieldAlert,
   Siren,
   Truck,
@@ -18,18 +16,16 @@ import { GoogleLiveAmbulanceMap } from '../components/CityMap'
 import { IndiaLocationInput } from '../components/IndiaLocationInput'
 import {
   AMBULANCE_CATALOG,
+  AMBULANCE_SIZE_VEHICLES,
   getVehicleMedicalSpecs,
-  HOSPITAL_ALL_11_AMBULANCES,
 } from '../customer/customerData'
 import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
-import { syncCustomerBooking } from '../lib/supabaseClient'
+import { supabase, syncCustomerBooking } from '../lib/supabaseClient'
 
 const HOSPITAL_VEHICLE_CATEGORIES = [
-  { id: 'ALL_11', label: 'All 11 Types', icon: Siren },
-  { id: 'BLS', label: 'BLS', icon: Ambulance },
-  { id: 'ICU', label: 'ICU / ALS', icon: HeartPulse },
-  { id: 'Dead Body', label: 'Dead Body', icon: Truck },
-  { id: 'Outstation', label: 'Outstation', icon: Navigation },
+  { id: 'Micro', label: 'Micro Ambulance', icon: Ambulance },
+  { id: 'Mini', label: 'Mini Ambulance', icon: Truck },
+  { id: 'Big', label: 'Big Ambulance', icon: Siren },
   { id: 'Rental', label: 'Rental', icon: Clock },
 ]
 
@@ -49,12 +45,24 @@ export function HospitalAmbulanceDispatchPanel({
   const [dropAddress, setDropAddress] = useState('')
   const [pickupCoords, setPickupCoords] = useState(null)
   const [dropCoords, setDropCoords] = useState(null)
-  const [category, setCategory] = useState('ALL_11')
-  const [selectedVehicleId, setSelectedVehicleId] = useState('norm_amb')
+  const [category, setCategory] = useState('Micro')
+  const [selectedVehicleId, setSelectedVehicleId] = useState('bls_omni')
   const [rentalHours, setRentalHours] = useState(4)
   const [patientName, setPatientName] = useState('')
   const [patientPhone, setPatientPhone] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [hospKmSaving, setHospKmSaving] = useState(false)
+  const [hospGoogleLoc, setHospGoogleLoc] = useState(defaultHospitalPickup)
+  const [hospGoogleCoords, setHospGoogleCoords] = useState(null)
+  const [hospMicroKm, setHospMicroKm] = useState(
+    Number(adminConfig?.categoryDistanceLimits?.microMaxKm ?? 40)
+  )
+  const [hospMiniKm, setHospMiniKm] = useState(
+    Number(adminConfig?.categoryDistanceLimits?.miniMaxKm ?? 50)
+  )
+  const [hospBigKm, setHospBigKm] = useState(
+    Number(adminConfig?.categoryDistanceLimits?.bigMaxKm ?? 100)
+  )
 
   const areaCheck = checkAreaAllowed(pickupAddress, dropAddress, adminConfig, {
     pickupCoords,
@@ -67,14 +75,13 @@ export function HospitalAmbulanceDispatchPanel({
 
   const vehicles = useMemo(() => {
     const raw =
-      category === 'ALL_11'
-        ? HOSPITAL_ALL_11_AMBULANCES
-        : AMBULANCE_CATALOG[category] || AMBULANCE_CATALOG.BLS
+      category === 'Rental'
+        ? AMBULANCE_CATALOG.Rental || []
+        : AMBULANCE_SIZE_VEHICLES.filter((v) => v.subCategory === category)
     const overrides = adminConfig?.vehicleFares || []
     const addonPricing = adminConfig?.addonAndSpecialPricing || {}
     const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
     const rentalHourlyRate = Number(addonPricing.rentalHourlyRate ?? 500)
-    const outstationBaseFare = Number(addonPricing.outstationBaseFare ?? 2400)
 
     return raw
       .map((v) => {
@@ -85,12 +92,8 @@ export function HospitalAmbulanceDispatchPanel({
         if (ov && ov.active === false) return null
         const base = ov ? Number(ov.baseFare || v.price) : Number(v.price || 1200)
         const hRate = ov?.hourlyRate > 0 ? Number(ov.hourlyRate) : Number(v.hourlyRate || rentalHourlyRate)
-        let computedFare = base
-        if (category === 'Rental') {
-          computedFare = Math.max(rentalBaseFare, hRate * rentalHours)
-        } else if (category === 'Outstation' && !ov) {
-          computedFare = Math.max(base, outstationBaseFare)
-        }
+        const computedFare =
+          category === 'Rental' ? Math.max(rentalBaseFare, hRate * rentalHours) : base
         return {
           ...v,
           price: computedFare,
@@ -99,6 +102,61 @@ export function HospitalAmbulanceDispatchPanel({
       })
       .filter(Boolean)
   }, [category, adminConfig, rentalHours])
+
+  const handleSaveHospitalLocationAndLimits = async () => {
+    setHospKmSaving(true)
+    try {
+      const { data: row } = await supabase
+        .from('admin_settings')
+        .select('value')
+        .eq('key', 'admin_panel_config')
+        .maybeSingle()
+      const current = row?.value
+        ? typeof row.value === 'string'
+          ? JSON.parse(row.value)
+          : row.value
+        : { ...(adminConfig || {}) }
+      const nextLimits = {
+        ...(current.categoryDistanceLimits || {}),
+        microMaxKm: Math.max(1, Number(hospMicroKm || 40)),
+        miniMaxKm: Math.max(1, Number(hospMiniKm || 50)),
+        bigMaxKm: Math.max(1, Number(hospBigKm || 100)),
+      }
+      const locList = Array.isArray(current.serviceLocations) ? [...current.serviceLocations] : []
+      const cleanLoc = String(hospGoogleLoc || '').trim()
+      if (cleanLoc) {
+        const coords =
+          hospGoogleCoords || parseOrLookupLocalCoords(cleanLoc, { lat: 20.2961, lng: 85.8245 })
+        const exists = locList.some((l) => String(l.name || '').toLowerCase() === cleanLoc.toLowerCase())
+        if (!exists) {
+          locList.push({
+            id: `HOSP-LOC-${Math.floor(1000 + Math.random() * 9000)}`,
+            name: cleanLoc,
+            pincode: currentHospital.pincode || '',
+            lat: coords.lat,
+            lng: coords.lng,
+            radiusKm: 20,
+            timezone: 'Asia/Kolkata',
+            status: 'Active',
+          })
+        }
+      }
+      await supabase.from('admin_settings').upsert({
+        key: 'admin_panel_config',
+        value: {
+          ...current,
+          categoryDistanceLimits: nextLimits,
+          serviceLocations: locList,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      showToast('Hospital Google Location & KM Limits saved & synced!', 'success')
+    } catch {
+      showToast('Could not save location & KM limits', 'error')
+    } finally {
+      setHospKmSaving(false)
+    }
+  }
 
   const activeVehicle = vehicles.find((v) => v.id === selectedVehicleId) || vehicles[0]
 
@@ -154,7 +212,8 @@ export function HospitalAmbulanceDispatchPanel({
       const pCoords = pickupCoords || parseOrLookupLocalCoords(pickupAddress, { lat: 22.7196, lng: 75.8577 })
       const dCoords = dropCoords || parseOrLookupLocalCoords(dropAddress, { lat: 22.7533, lng: 75.8937 })
       const syncedKm = calcRoadKm(pCoords, dCoords)
-      const effectiveCategory = category === 'ALL_11' ? activeVehicle.catalogCategory || 'BLS' : category
+      const effectiveCategory =
+        category === 'Rental' ? 'Rental' : `${category} Ambulance`
       const bookingObj = {
         id: orderId,
         kind: 'Hospital Ambulance',
@@ -228,6 +287,80 @@ export function HospitalAmbulanceDispatchPanel({
         >
           Reset Hospital Pickup
         </button>
+      </div>
+
+      {/* Hospital Location & KM Limit Management (Point 7G) */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="font-display font-bold text-sm text-slate-900">
+              Location &amp; Kilometer Management
+            </h4>
+            <p className="text-[11px] text-slate-500">
+              Add Google Location &amp; set Micro / Mini / Big Ambulance KM Limits
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={hospKmSaving}
+            onClick={handleSaveHospitalLocationAndLimits}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+          >
+            {hospKmSaving ? 'Saving...' : 'Save Location & KM Limits'}
+          </button>
+        </div>
+
+        <div className="text-xs space-y-1">
+          <label className="font-bold text-slate-700 block">Add Location (Google Location)</label>
+          <div className="rounded-xl border border-slate-300 px-2.5 py-1.5 bg-white">
+            <IndiaLocationInput
+              value={hospGoogleLoc}
+              onChange={(val) => {
+                setHospGoogleLoc(val)
+                setHospGoogleCoords(null)
+              }}
+              onSelectMeta={(item) => {
+                if (item?.lat && item?.lng) {
+                  setHospGoogleCoords({ lat: item.lat, lng: item.lng })
+                }
+              }}
+              placeholder="Search city, hospital or Google location"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2.5 text-xs">
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">Micro Limit (KM)</label>
+            <input
+              type="number"
+              min="1"
+              value={hospMicroKm}
+              onChange={(e) => setHospMicroKm(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">Mini Limit (KM)</label>
+            <input
+              type="number"
+              min="1"
+              value={hospMiniKm}
+              onChange={(e) => setHospMiniKm(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold"
+            />
+          </div>
+          <div>
+            <label className="font-bold text-slate-700 block mb-1">Big Limit (KM)</label>
+            <input
+              type="number"
+              min="1"
+              value={hospBigKm}
+              onChange={(e) => setHospBigKm(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold"
+            />
+          </div>
+        </div>
       </div>
 
       {/* Floating White Pickup (Red Dot) & Drop ("Where to...") Card - Same as Customer App */}
@@ -323,7 +456,7 @@ export function HospitalAmbulanceDispatchPanel({
 
         {/* Bottom Sheet: All Vehicle Categories + Vehicles List + Patient Info + Book Now */}
         <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             {HOSPITAL_VEHICLE_CATEGORIES.map((catObj) => {
               const Icon = catObj.icon
               const active = category === catObj.id
@@ -334,12 +467,12 @@ export function HospitalAmbulanceDispatchPanel({
                   onClick={() => {
                     setCategory(catObj.id)
                     const list =
-                      catObj.id === 'ALL_11'
-                        ? HOSPITAL_ALL_11_AMBULANCES
-                        : AMBULANCE_CATALOG[catObj.id] || []
+                      catObj.id === 'Rental'
+                        ? AMBULANCE_CATALOG.Rental || []
+                        : AMBULANCE_SIZE_VEHICLES.filter((v) => v.subCategory === catObj.id)
                     if (list[0]) setSelectedVehicleId(list[0].id)
                   }}
-                  className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+                  className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
                     active
                       ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
                       : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'

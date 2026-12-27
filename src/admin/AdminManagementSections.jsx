@@ -1148,6 +1148,15 @@ export function AdminTripsAndUsersSection({
   const [editingFareId, setEditingFareId] = useState(null)
   const [fareEditDraft, setFareEditDraft] = useState(null)
   const [addonPricingDraft, setAddonPricingDraft] = useState(config.addonAndSpecialPricing || {})
+  const [distanceLimitsDraft, setDistanceLimitsDraft] = useState(
+    config.categoryDistanceLimits || {
+      microMaxKm: 40,
+      miniMaxKm: 50,
+      bigMaxKm: 100,
+      outstationLimitKm: 40,
+      outstationRuleMode: 'outside',
+    }
+  )
   const [newVehicleFare, setNewVehicleFare] = useState({ category: 'BLS', vehicleName: '', baseFare: 1200, hourlyRate: 0, perKm: 30, waitingPerMin: 5, adminCommissionPct: 10, hospitalCommissionPct: 5 })
   const [newVehicleType, setNewVehicleType] = useState({ name: '', capacity: '', price: 1200, commissionPct: 10, pricingMode: 'both' })
   const [editingVTypeId, setEditingVTypeId] = useState(null)
@@ -3495,29 +3504,164 @@ export function AdminTripsAndUsersSection({
     )
     return (
       <div className="space-y-5">
-        {/* OXYGEN, SHIFTING BOYS, FRIDGE BOX, RENTAL & OUTSTATION PRICING CARD */}
+        {/* SPECIAL VEHICLE PRICES, ADD-ONS & DISTANCE LIMITS CARD */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-base text-slate-800">
-                Oxygen, Shifting Boys, Fridge Box, Rental &amp; Outstation Pricing
+                Swargath, ICU / N-ICU Prices, Distance Limits &amp; Add-On Pricing
               </h2>
               <p className="text-xs text-slate-500">
-                Set prices for Oxygen, Shifting Boys (per boy), Fridge / Freezer Box, AC, Local Rental &amp; Outstation (live synced to Customer App)
+                Manage prices for Swargath Special Van, ICU Ambulance with Ventilator, N-ICU Ambulance, and KM limits for Micro / Mini / Big / Outstation (live synced to Customer App)
               </p>
             </div>
             <button
               type="button"
               onClick={() =>
                 onSaveConfig(
-                  { ...config, addonAndSpecialPricing: addonPricingDraft },
-                  'Add-on, Rental & Outstation prices saved & synced!'
+                  {
+                    ...config,
+                    addonAndSpecialPricing: addonPricingDraft,
+                    categoryDistanceLimits: {
+                      microMaxKm: Math.max(1, Number(distanceLimitsDraft.microMaxKm || 40)),
+                      miniMaxKm: Math.max(1, Number(distanceLimitsDraft.miniMaxKm || 50)),
+                      bigMaxKm: Math.max(1, Number(distanceLimitsDraft.bigMaxKm || 100)),
+                      outstationLimitKm: Math.max(1, Number(distanceLimitsDraft.outstationLimitKm || 40)),
+                      outstationRuleMode: distanceLimitsDraft.outstationRuleMode || 'outside',
+                    },
+                  },
+                  'Prices & category distance limits saved & synced!'
                 )
               }
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
             >
-              Save All Add-On &amp; Special Prices
+              Save All Prices &amp; Limits
             </button>
+          </div>
+
+          {/* Swargath Special Van + ICU with Ventilator + N-ICU Ambulance Prices */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-1.5">
+              <label className="font-extrabold text-indigo-950 block">
+                Swargath Special Van Price (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={addonPricingDraft.swargathSpecialVanPrice ?? 1800}
+                onChange={(e) =>
+                  setAddonPricingDraft((p) => ({
+                    ...p,
+                    swargathSpecialVanPrice: Number(e.target.value),
+                  }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white font-bold"
+              />
+            </div>
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-1.5">
+              <label className="font-extrabold text-rose-950 block">
+                ICU Ambulance with Ventilator (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={addonPricingDraft.icuVentilatorPrice ?? 3500}
+                onChange={(e) =>
+                  setAddonPricingDraft((p) => ({
+                    ...p,
+                    icuVentilatorPrice: Number(e.target.value),
+                  }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-rose-300 bg-white font-bold"
+              />
+            </div>
+            <div className="rounded-xl border border-pink-200 bg-pink-50/50 p-3.5 space-y-1.5">
+              <label className="font-extrabold text-pink-950 block">
+                N-ICU Ambulance Price (₹)
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={addonPricingDraft.nicuAmbulancePrice ?? 4200}
+                onChange={(e) =>
+                  setAddonPricingDraft((p) => ({
+                    ...p,
+                    nicuAmbulancePrice: Number(e.target.value),
+                  }))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-pink-300 bg-white font-bold"
+              />
+            </div>
+          </div>
+
+          {/* Micro / Mini / Big / Outstation Maximum Distance Limits */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+            <div className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
+              Distance Limits (KM) — Micro / Mini / Big &amp; Outstation
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Micro Ambulance Max KM</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={distanceLimitsDraft.microMaxKm ?? 40}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({ ...p, microMaxKm: Number(e.target.value) }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Mini Ambulance Max KM</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={distanceLimitsDraft.miniMaxKm ?? 50}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({ ...p, miniMaxKm: Number(e.target.value) }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Big Ambulance Max KM</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={distanceLimitsDraft.bigMaxKm ?? 100}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({ ...p, bigMaxKm: Number(e.target.value) }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Outstation Limit (KM)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={distanceLimitsDraft.outstationLimitKm ?? 40}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({ ...p, outstationLimitKm: Number(e.target.value) }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-extrabold text-blue-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Outstation Rule</label>
+                <select
+                  value={distanceLimitsDraft.outstationRuleMode || 'outside'}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({ ...p, outstationRuleMode: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-blue-300 bg-white font-bold text-blue-900"
+                >
+                  <option value="outside">Outside (≥ Limit KM)</option>
+                  <option value="inside">Inside (≤ Limit KM)</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">

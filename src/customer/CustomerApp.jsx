@@ -42,6 +42,7 @@ import {
   maskToVirtualPhone,
   respondToRentalFareOffer,
   signOutPortalSession,
+  submitCustomerWithdrawalRequest,
   supabase,
   syncCustomerBooking,
   syncCustomerProfile,
@@ -602,12 +603,19 @@ export default function CustomerApp() {
       oxygen: Boolean(state.addons.oxygen),
       ac: Boolean(state.addons.ac),
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
-      patientShifting: Boolean(state.addons.patientShifting),
-      bedShifting: Boolean(state.addons.bedShifting),
+      patientShifting: false,
+      bedShifting: false,
       patientAge: cat === 'ICU' ? state.addons.patientAge : null,
       freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
       customerNotes: String(state.addons.customerNotes || '').trim(),
-      addons: { ...state.addons },
+      addons: {
+        oxygen: Boolean(state.addons.oxygen),
+        ac: Boolean(state.addons.ac),
+        shiftingBoys: Number(state.addons.shiftingBoys || 0),
+        freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
+        patientAge: cat === 'ICU' ? state.addons.patientAge : null,
+        customerNotes: String(state.addons.customerNotes || '').trim(),
+      },
       deadBodySupport: false,
       customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,
@@ -1106,6 +1114,28 @@ export default function CustomerApp() {
           {state.activeTab === 'wallet' && (
             <CustomerWalletScreen
               state={state}
+              withdrawalRequests={(adminConfig?.withdrawalRequests || []).filter(
+                (w) =>
+                  w.requesterType === 'Customer' &&
+                  (w.customerId === getCustomerId(state.user) ||
+                    (state.user?.mobile && w.mobile === state.user.mobile))
+              )}
+              onWithdrawRequest={async (reqData) => {
+                const res = await submitCustomerWithdrawalRequest(
+                  { ...state.user, id: getCustomerId(state.user) },
+                  reqData
+                )
+                if (!res.ok) {
+                  showToast(res.error || 'Could not submit withdrawal request', 'error')
+                  return res
+                }
+                setAdminConfig((prev) => ({
+                  ...(prev || {}),
+                  withdrawalRequests: [res.request, ...(prev?.withdrawalRequests || [])],
+                }))
+                showToast(`Withdrawal request ${res.request.id} sent to Admin Panel!`, 'success')
+                return res
+              }}
               onAddMoney={(amt) => {
                 const txn = {
                   id: `CTX-${Math.floor(100 + Math.random() * 900)}`,

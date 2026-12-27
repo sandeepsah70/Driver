@@ -639,7 +639,7 @@ export function CustomerHomeScreen({
   onDetectGps,
   onUpdateLocations,
 }) {
-  const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'rental'
+  const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'rental' | 'outstation'
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
     pickupCoords: state.pickupCoords || null,
     dropCoords: state.dropCoords || null,
@@ -648,6 +648,9 @@ export function CustomerHomeScreen({
     .filter((l) => l.status === 'Active' && !String(l.name || '').toLowerCase().includes('all regions'))
     .map((l) => l.name)
     .slice(0, 4)
+
+  const swargathPrice = Number(adminConfig?.addonAndSpecialPricing?.swargathSpecialVanPrice ?? 1800)
+  const icuVentPrice = Number(adminConfig?.addonAndSpecialPricing?.icuVentilatorPrice ?? 3500)
 
   const QUICK_AMBULANCE_RIDES = [
     {
@@ -660,16 +663,16 @@ export function CustomerHomeScreen({
     {
       cat: 'Dead Body',
       id: 'db_swargarath',
-      title: 'Swargaratha',
+      title: 'Swargath',
       etaMin: 10,
-      price: 1800,
+      price: swargathPrice,
     },
     {
       cat: 'ICU',
       id: 'icu_winger',
       title: 'Ventilator Ambulance',
       etaMin: 6,
-      price: 3500,
+      price: icuVentPrice,
     },
   ]
 
@@ -682,6 +685,12 @@ export function CustomerHomeScreen({
           etaMin: v.etaMin,
           price: v.price,
         }))
+      : homeModeTab === 'outstation'
+      ? [
+          { cat: 'Outstation', id: 'bls_eeco', title: 'Micro Outstation (Omni / Eco)', etaMin: 8, price: 1200 },
+          { cat: 'Outstation', id: 'bls_bolero', title: 'Mini Outstation (Bolero / Tavera / Innova)', etaMin: 10, price: 1700 },
+          { cat: 'Outstation', id: 'bls_tempo', title: 'Big Outstation (Tempo / Winger)', etaMin: 12, price: 2400 },
+        ]
       : QUICK_AMBULANCE_RIDES
 
   const [pickedRide, setPickedRide] = useState({ cat: 'BLS', id: 'bls_eeco' })
@@ -781,23 +790,23 @@ export function CustomerHomeScreen({
 
       {/* Bottom Sheet Category + Selectable Ambulance List + Blue Book Now CTA */}
       <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-        {/* Category Icon Cards (Ambulance KM Fare | Rental Driver Offer) */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {/* Category Icon Cards: Ambulance | Rental | Outstation (Point 1 & Point 7A) */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => {
               setHomeModeTab('ambulance')
               setPickedRide({ cat: 'BLS', id: 'bls_eeco' })
             }}
-            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+            className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'ambulance'
                 ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
                 : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
             }`}
           >
-            <AmbulanceIllustration className="w-10 h-6" />
+            <AmbulanceIllustration className="w-9 h-5" />
             <span className="text-[11px] font-bold leading-tight truncate w-full">
-              Ambulance (KM Fare)
+              Ambulance
             </span>
           </button>
 
@@ -808,7 +817,7 @@ export function CustomerHomeScreen({
               const first = AMBULANCE_CATALOG.Rental?.[0]
               if (first) setPickedRide({ cat: 'Rental', id: first.id })
             }}
-            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+            className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'rental'
                 ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
                 : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
@@ -818,7 +827,27 @@ export function CustomerHomeScreen({
               className={`w-5 h-5 ${homeModeTab === 'rental' ? 'text-white' : 'text-emerald-600'}`}
             />
             <span className="text-[11px] font-bold leading-tight truncate w-full">
-              Rental (Driver Offer)
+              Rental
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setHomeModeTab('outstation')
+              setPickedRide({ cat: 'Outstation', id: 'bls_eeco' })
+            }}
+            className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+              homeModeTab === 'outstation'
+                ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
+                : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
+            }`}
+          >
+            <Navigation
+              className={`w-5 h-5 ${homeModeTab === 'outstation' ? 'text-white' : 'text-indigo-600'}`}
+            />
+            <span className="text-[11px] font-bold leading-tight truncate w-full">
+              Outstation
             </span>
           </button>
         </div>

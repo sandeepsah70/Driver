@@ -1640,7 +1640,9 @@ export function AdminDriversSection({
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display font-bold text-base text-slate-800">Driver Withdrawal Requests</h2>
+            <h2 className="font-display font-bold text-base text-slate-800">
+              Driver &amp; Customer Withdrawal Requests
+            </h2>
             <p className="text-xs text-slate-500">
               Minimum withdrawal configured: {formatINR(config.systemSettings.wallet.minWithdrawAmount)}
             </p>
@@ -1652,9 +1654,9 @@ export function AdminDriversSection({
             <thead>
               <tr className="border-b border-slate-200 text-slate-500">
                 <th className="py-2.5 px-3">Request ID</th>
-                <th className="py-2.5 px-3">Driver</th>
+                <th className="py-2.5 px-3">Requester</th>
                 <th className="py-2.5 px-3">Amount</th>
-                <th className="py-2.5 px-3">UPI / Bank</th>
+                <th className="py-2.5 px-3">Bank / UPI Details</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Reason</th>
                 <th className="py-2.5 px-3">Action</th>
@@ -1672,7 +1674,18 @@ export function AdminDriversSection({
                   <tr key={w.id} className="hover:bg-slate-50">
                     <td className="py-3 px-3 font-bold">{w.id}</td>
                     <td className="py-3 px-3">
-                      <div className="font-bold text-slate-900">{w.driverName}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-slate-900">{w.driverName || w.requesterName}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            w.requesterType === 'Customer'
+                              ? 'bg-blue-100 text-blue-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {w.requesterType || 'Driver'}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-slate-400">{w.requestedAt}</div>
                     </td>
                     <td className="py-3 px-3 font-extrabold text-slate-900">{formatINR(w.amount)}</td>

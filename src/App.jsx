@@ -2023,23 +2023,48 @@ export function App() {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 pt-1">
                 <span>{activeIncomingPopup.distanceKm} km • {activeIncomingPopup.etaMin} min</span>
+                {Number(activeIncomingPopup.rentalHours || 0) > 0 && (
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold">
+                    Rental: {activeIncomingPopup.rentalHours} Hours • {activeIncomingPopup.distanceKm} km
+                  </span>
+                )}
+                {activeIncomingPopup.patientAge !== null &&
+                  activeIncomingPopup.patientAge !== undefined &&
+                  String(activeIncomingPopup.patientAge).trim() !== '' && (
+                    <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 font-extrabold">
+                      Patient Age: {activeIncomingPopup.patientAge} yrs •{' '}
+                      {activeIncomingPopup.serviceType}
+                    </span>
+                  )}
                 {activeIncomingPopup.paymentMode && (
                   <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800">
                     {activeIncomingPopup.paymentMode}
                   </span>
                 )}
                 {Array.isArray(activeIncomingPopup.addonsList) &&
-                  activeIncomingPopup.addonsList.map((a) => (
-                    <span
-                      key={a.key}
-                      className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900"
-                    >
-                      {a.label}
-                      {a.qty > 1 ? ` ×${a.qty}` : ''}
-                      {a.price > 0 ? ` (₹${a.price})` : ''}
-                    </span>
-                  ))}
+                  activeIncomingPopup.addonsList
+                    .filter((a) => a.key !== 'notes')
+                    .map((a) => (
+                      <span
+                        key={a.key}
+                        className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900"
+                      >
+                        {a.label}
+                        {a.qty > 1 ? ` ×${a.qty}` : ''}
+                        {a.price > 0 ? ` (₹${a.price})` : ''}
+                      </span>
+                    ))}
               </div>
+              {String(activeIncomingPopup.customerNotes || '').trim() && (
+                <div className="rounded-xl bg-amber-50 border-2 border-amber-400 px-3 py-2 space-y-0.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                    Customer Requirement
+                  </div>
+                  <div className="text-xs font-bold text-slate-900 break-words">
+                    {activeIncomingPopup.customerNotes}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Step 1: Clean Accept / Reject Popup (Accept opens Enter Amount Popup) */}

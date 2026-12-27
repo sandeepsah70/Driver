@@ -922,7 +922,7 @@ export function resolveOrderServiceKeys(r) {
   if (text.includes('outstation') || cat === 'outstation') {
     return ['outstation_rental']
   }
-  if (text.includes('swargarath') || text.includes('special van')) {
+  if (text.includes('swargarath') || text.includes('swargath') || text.includes('special van')) {
     keys.add('swargarath')
   }
   if (text.includes('dead body') || text.includes('mortuary') || text.includes('freezer')) {
@@ -930,6 +930,7 @@ export function resolveOrderServiceKeys(r) {
   }
   if (
     text.includes('icu') ||
+    text.includes('n-icu') ||
     text.includes('ventilator') ||
     text.includes('als') ||
     text.includes('nicu') ||
@@ -943,14 +944,19 @@ export function resolveOrderServiceKeys(r) {
   if (keys.size > 0) {
     return Array.from(keys)
   }
-  if (text.includes('micro') || text.includes('omni')) keys.add('micro_ambulance')
+  if (text.includes('micro') || text.includes('omni')) {
+    return ['micro_ambulance']
+  }
   if (text.includes('non ac') || text.includes('non-ac')) keys.add('mini_non_ac')
   if (
     text.includes('bls') ||
     text.includes('normal') ||
     text.includes('mini') ||
     text.includes('eeco') ||
+    text.includes('eco') ||
     text.includes('bolero') ||
+    text.includes('tavera') ||
+    text.includes('innova') ||
     text.includes('winger') ||
     text.includes('oxygen') ||
     keys.size === 0
@@ -1752,4 +1758,77 @@ export async function settleBookingCommissionOnce(booking, { driverId = 'DRV2026
   }
 
   return { ok: true, alreadySettled: false, breakdown }
+}
+
+/**
+ * Saves a Customer Withdrawal Request directly into admin_settings.admin_panel_config.withdrawalRequests
+ * so Admin Panel receives it immediately and Customer can see live Pending/Approved/Disapproved status.
+ */
+export async function submitCustomerWithdrawalRequest(customerUser, reqData) {
+  const customerId = String(customerUser?.id || `CUST-${String(customerUser?.mobile || '').replace(/\D/g, '').slice(-10) || 'USER'}`)
+  const amount = Math.round(Number(reqData?.amount || 0))
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: 'Please enter a valid withdrawal amount' }
+  }
+  const holderName = String(reqData?.holderName || '').trim()
+  const bankName = String(reqData?.bankName || '').trim()
+  const accountNumber = String(reqData?.accountNumber || '').trim()
+  const ifsc = String(reqData?.ifsc || '').trim().toUpperCase()
+  const upiId = String(reqData?.upiId || '').trim()
+  if (!holderName || (!accountNumber && !upiId)) {
+    return { ok: false, error: 'Please enter Account Holder Name and Bank Account or UPI ID' }
+  }
+
+  const reqObj = {
+    id: `CWDR-${Math.floor(1000 + Math.random() * 9000)}`,
+    requesterType: 'Customer',
+    customerId,
+    driverId: customerId,
+    driverName: customerUser?.name || holderName,
+    requesterName: customerUser?.name || holderName,
+    mobile: customerUser?.mobile || '',
+    amount,
+    bankOrUpi: [
+      bankName ? `${bankName}` : '',
+      accountNumber ? `A/C ${accountNumber}` : '',
+      ifsc ? `IFSC ${ifsc}` : '',
+      upiId ? `UPI ${upiId}` : '',
+      holderName ? `(${holderName})` : '',
+    ]
+      .filter(Boolean)
+      .join(' • '),
+    bankDetails: { holderName, bankName, accountNumber, ifsc, upiId },
+    requestedAt: new Date().toLocaleString('en-IN'),
+    status: 'Pending',
+    reason: '',
+  }
+
+  try {
+    const { data: row } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'admin_panel_config')
+      .maybeSingle()
+    const current = row?.value
+      ? typeof row.value === 'string'
+        ? JSON.parse(row.value)
+        : row.value
+      : {}
+    const existingList = Array.isArray(current.withdrawalRequests) ? current.withdrawalRequests : []
+    const nextCfg = {
+      ...current,
+      withdrawalRequests: [reqObj, ...existingList].slice(0, 300),
+    }
+    const { error } = await supabase
+      .from('admin_settings')
+      .upsert({
+        key: 'admin_panel_config',
+        value: nextCfg,
+        updated_at: new Date().toISOString(),
+      })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true, request: reqObj }
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) }
+  }
 }

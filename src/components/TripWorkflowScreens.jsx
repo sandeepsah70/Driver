@@ -227,23 +227,56 @@ export function InquiryDetailsScreen({
           </div>
         </div>
 
+      {/* Prominent Customer Requirement Message (Hidden if empty) */}
+      {String(inquiry.customerNotes || '').trim() && (
+        <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 space-y-0.5">
+          <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+            Customer Requirement
+          </div>
+          <div className="text-sm font-bold text-slate-900 break-words">
+            {inquiry.customerNotes}
+          </div>
+        </div>
+      )}
+
+      {/* Rental Hours / Patient Age Highlights */}
+      {(Number(inquiry.rentalHours || 0) > 0 ||
+        (inquiry.patientAge !== null && inquiry.patientAge !== undefined && String(inquiry.patientAge).trim() !== '')) && (
+        <div className="flex flex-wrap gap-2">
+          {Number(inquiry.rentalHours || 0) > 0 && (
+            <span className="px-3 py-1 rounded-xl bg-blue-100 text-blue-900 text-xs font-extrabold">
+              Rental: {inquiry.rentalHours} Hours • {inquiry.distanceKm} km
+            </span>
+          )}
+          {inquiry.patientAge !== null &&
+            inquiry.patientAge !== undefined &&
+            String(inquiry.patientAge).trim() !== '' && (
+              <span className="px-3 py-1 rounded-xl bg-rose-100 text-rose-900 text-xs font-extrabold">
+                Patient Age: {inquiry.patientAge} yrs • {inquiry.serviceType}
+              </span>
+            )}
+        </div>
+      )}
+
       {/* All Selected Services & Add-ons (Zero details omitted) */}
-      {Array.isArray(inquiry.addonsList) && inquiry.addonsList.length > 0 && (
+      {Array.isArray(inquiry.addonsList) && inquiry.addonsList.filter((a) => a.key !== 'notes').length > 0 && (
         <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3 space-y-1.5">
           <div className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
-            Selected Services &amp; Requirements ({inquiry.addonsList.length})
+            Selected Services ({inquiry.addonsList.filter((a) => a.key !== 'notes').length})
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {inquiry.addonsList.map((a) => (
-              <span
-                key={a.key}
-                className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-xs font-bold text-slate-800"
-              >
-                {a.label}
-                {a.qty > 1 ? ` ×${a.qty}` : ''}
-                {a.price > 0 ? ` (₹${a.price})` : ''}
-              </span>
-            ))}
+            {inquiry.addonsList
+              .filter((a) => a.key !== 'notes')
+              .map((a) => (
+                <span
+                  key={a.key}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-xs font-bold text-slate-800"
+                >
+                  {a.label}
+                  {a.qty > 1 ? ` ×${a.qty}` : ''}
+                  {a.price > 0 ? ` (₹${a.price})` : ''}
+                </span>
+              ))}
           </div>
         </div>
       )}

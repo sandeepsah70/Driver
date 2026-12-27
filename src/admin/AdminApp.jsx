@@ -576,9 +576,33 @@ export default function AdminApp() {
       `Withdrawal ${reqId} ${nextStatus}`
     )
     if (nextStatus === 'Approved' && reqItem) {
-      const drv = drivers.find((d) => d.id === reqItem.driverId)
-      if (drv) {
-        await handleAdjustDriverWallet(drv, -Number(reqItem.amount || 0))
+      if (reqItem.requesterType === 'Customer' && reqItem.customerId) {
+        const cust = customers.find((c) => c.id === reqItem.customerId)
+        const amt = Number(reqItem.amount || 0)
+        if (cust) {
+          const nextBal = Math.max(0, Number(cust.wallet_balance || 0) - amt)
+          await supabase
+            .from('customers')
+            .update({ wallet_balance: nextBal })
+            .eq('id', cust.id)
+          setCustomers((prev) =>
+            prev.map((c) => (c.id === cust.id ? { ...c, wallet_balance: nextBal } : c))
+          )
+        }
+        await supabase.from('wallet_transactions').upsert({
+          id: `TXN-CWDR-${reqItem.id}`,
+          owner_type: 'customer',
+          owner_id: reqItem.customerId,
+          title: `Withdrawal Approved (${reqItem.id})`,
+          txn_type: 'debit',
+          amount: amt,
+          date_label: new Date().toLocaleString('en-IN'),
+        })
+      } else {
+        const drv = drivers.find((d) => d.id === reqItem.driverId)
+        if (drv) {
+          await handleAdjustDriverWallet(drv, -Number(reqItem.amount || 0))
+        }
       }
     }
   }
