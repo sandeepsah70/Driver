@@ -788,92 +788,62 @@ export default function AdminApp() {
 
   const navGroups = useMemo(() => {
     const pendingDriversCount = drivers.filter((d) => getDriverApprovalStatus(d) === 'Pending').length
-    const disapprovedDriversCount = drivers.filter(
-      (d) => getDriverApprovalStatus(d) === 'Disapproved'
-    ).length
     const bedCount = customerBookings.filter((b) => b.kind && b.kind !== 'Ambulance').length
 
     return [
       {
         id: 'dashboard',
         defaultView: 'dashboard',
-        label: adminLang === 'hi' ? 'डैशबोर्ड (Overview)' : '1. Dashboard',
+        label: adminLang === 'hi' ? 'डैशबोर्ड' : 'Dashboard',
         icon: LayoutDashboard,
         tabs: [],
       },
       {
         id: 'drivers',
         defaultView: 'drivers_all',
-        label: `2. Drivers & Gadi (${drivers.length})`,
+        label: adminLang === 'hi' ? `ड्राइवर्स (${drivers.length})` : `Drivers (${drivers.length})`,
         icon: UserCheck,
         badge: pendingDriversCount > 0 ? pendingDriversCount : null,
         tabs: [
-          { id: 'drivers_all', label: `All Drivers (${drivers.length})` },
+          { id: 'drivers_all', label: `All (${drivers.length})` },
           { id: 'drivers_pending', label: `Pending (${pendingDriversCount})` },
-          { id: 'drivers_approved', label: 'Approved' },
-          { id: 'drivers_disapproved', label: `Rejected (${disapprovedDriversCount})` },
-          { id: 'drivers_docs', label: 'Documents' },
-          { id: 'fleet_drivers', label: 'Assign Gadi / Fleet' },
-          { id: 'drivers_blocked', label: 'Blocked' },
-          { id: 'drivers_withdrawals', label: 'Withdrawals & Bank' },
-          { id: 'wallet_deadlines', label: 'Wallet Deadlines' },
-          { id: 'vehicle_monitor', label: 'Live Vehicles & GPS' },
-          { id: 'incentives_manage', label: 'Incentive Campaigns' },
-          { id: 'ratings_audit', label: 'Dual Ratings Audit' },
-          { id: 'drivers_ratings', label: 'Ratings' },
+          { id: 'fleet_drivers', label: 'Assign Gadi' },
+          { id: 'wallet_deadlines', label: 'Wallet' },
         ],
       },
       {
         id: 'trips',
         defaultView: 'trips_all',
-        label: `3. Orders & Trips (${customerBookings.length})`,
+        label: adminLang === 'hi' ? `बुकिंग्स (${customerBookings.length})` : `Bookings (${customerBookings.length})`,
         icon: Map,
         tabs: [
-          { id: 'trips_all', label: 'All Rides & Orders' },
-          { id: 'trips_scheduled', label: 'Scheduled' },
-          { id: 'trips_completed', label: 'Completed' },
-          { id: 'trips_cancelled', label: 'Cancelled' },
+          { id: 'trips_all', label: 'Ambulance Orders' },
           { id: 'trips_beds', label: `Bed Requests (${bedCount})` },
-          { id: 'live_locations', label: 'Live Map' },
         ],
       },
       {
         id: 'users',
         defaultView: 'users_list',
-        label: `4. Customers & SOS (${customers.length})`,
+        label: adminLang === 'hi' ? `कस्टमर (${customers.length})` : `Customers (${customers.length})`,
         icon: Users,
-        tabs: [
-          { id: 'users_list', label: `All Customers (${customers.length})` },
-          { id: 'emergency_sos', label: 'SOS / Helpline' },
-          { id: 'custom_notifications', label: 'Send Notification' },
-          { id: 'promo_code', label: 'Promo Codes' },
-          { id: 'complaints', label: 'Complaints' },
-          { id: 'chat', label: 'Chat' },
-        ],
+        tabs: [],
       },
       {
         id: 'hospitals',
         defaultView: 'hospitals_manage',
-        label: `5. Hospitals & Rehab`,
+        label: adminLang === 'hi' ? `हॉस्पिटल (${hospitals.length})` : `Hospitals (${hospitals.length})`,
         icon: Building2,
-        tabs: [
-          { id: 'hospitals_manage', label: `Hospitals & Wallet (${hospitals.length})` },
-          { id: 'hospitals_wallet_docs', label: 'Docs, Approval & Deadlines' },
-          { id: 'geofencing', label: 'Geofencing Zones' },
-        ],
+        tabs: [],
       },
       {
         id: 'fair_location',
         defaultView: 'location_fare_lock',
-        label: '6. Fair & Location Lock',
+        label: adminLang === 'hi' ? 'रेट और लोकेशन' : 'Fare & Location',
         icon: MapPin,
         tabs: [
-          { id: 'location_fare_lock', label: 'Location Lock + Google Map' },
-          { id: 'gadi_number_fare', label: 'Gadi Number Fare (035r51)' },
-          { id: 'fare_manager', label: 'Vehicle Fares' },
-          { id: 'set_price', label: 'Extra Charges (O2 / Shift / Rental)' },
-          { id: 'service_locations', label: 'Service Locations Map' },
-          { id: 'admins_list', label: 'Admin Password & Roles' },
+          { id: 'location_fare_lock', label: 'Location Lock' },
+          { id: 'fare_manager', label: 'Fares' },
+          { id: 'admins_list', label: 'Password' },
         ],
       },
     ]
