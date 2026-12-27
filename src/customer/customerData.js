@@ -494,7 +494,6 @@ export const HOSPITAL_ALL_11_AMBULANCES = [
 })
 
 export const AMBULANCE_SIZE_VEHICLES = [
-  { id: 'bls_omni_ac', name: 'Omni AC', shortName: 'Omni AC', subCategory: 'Micro', acType: 'AC', etaMin: 3, price: 1200, perKmDefault: 26, desc: 'Compact AC city ambulance' },
   { id: 'bls_omni', name: 'Omni Non-AC', shortName: 'Omni Non-AC', subCategory: 'Micro', acType: 'Non-AC', etaMin: 3, price: 1100, perKmDefault: 25, desc: 'Compact Non-AC city ambulance' },
   { id: 'bls_eeco', name: 'Eco AC / Non-AC', shortName: 'Eco', subCategory: 'Micro', acType: 'AC / Non-AC', etaMin: 4, price: 1200, perKmDefault: 25, desc: 'Standard city ambulance' },
   { id: 'bls_bolero', name: 'Bolero', shortName: 'Bolero', subCategory: 'Mini', acType: 'AC', etaMin: 6, price: 1700, perKmDefault: 28, desc: 'Rugged suspension • Family seat' },

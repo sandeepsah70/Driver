@@ -679,13 +679,13 @@ export function CustomerHomeScreen({
   const displayedRides =
     homeModeTab === 'rental'
       ? [
-          { cat: 'Rental', id: 'bls_omni_ac', title: 'Micro Rental (Omni / Eco)', etaMin: 4, price: 1100 },
+          { cat: 'Rental', id: 'bls_omni', title: 'Micro Rental (Omni Non-AC / Eco)', etaMin: 4, price: 1100 },
           { cat: 'Rental', id: 'bls_bolero', title: 'Mini Rental (Bolero / Tavera / Innova)', etaMin: 6, price: 1700 },
           { cat: 'Rental', id: 'bls_tempo', title: 'Big Rental (Tempo Traveller / Winger)', etaMin: 8, price: 2400 },
         ]
       : homeModeTab === 'outstation'
       ? [
-          { cat: 'Outstation', id: 'bls_omni_ac', title: 'Micro Outstation (Omni / Eco)', etaMin: 8, price: 1100 },
+          { cat: 'Outstation', id: 'bls_omni', title: 'Micro Outstation (Omni Non-AC / Eco)', etaMin: 8, price: 1100 },
           { cat: 'Outstation', id: 'bls_bolero', title: 'Mini Outstation (Bolero / Tavera / Innova)', etaMin: 10, price: 1700 },
           { cat: 'Outstation', id: 'bls_tempo', title: 'Big Outstation (Tempo Traveller / Winger)', etaMin: 12, price: 2400 },
         ]
@@ -812,7 +812,7 @@ export function CustomerHomeScreen({
             type="button"
             onClick={() => {
               setHomeModeTab('rental')
-              setPickedRide({ cat: 'Rental', id: 'bls_omni_ac' })
+              onBookSelection('Rental', 'bls_omni')
             }}
             className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'rental'
@@ -832,7 +832,7 @@ export function CustomerHomeScreen({
             type="button"
             onClick={() => {
               setHomeModeTab('outstation')
-              setPickedRide({ cat: 'Outstation', id: 'bls_eeco' })
+              onBookSelection('Outstation', 'bls_omni')
             }}
             className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'outstation'

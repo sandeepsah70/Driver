@@ -119,6 +119,7 @@ export function BookAmbulanceScreen({
     const withinLimit = cat === 'Outstation' ? true : maxKm <= 0 || tripDistanceKm <= maxKm
     return {
       ...v,
+      name: cat === 'Dead Body' && v.id === 'bls_omni' ? 'Omni' : v.name,
       price: base,
       perKmRate: perKm,
       maxKm,
@@ -257,8 +258,8 @@ export function BookAmbulanceScreen({
         </a>
       </div>
 
-      {/* Step-by-Step Route Map */}
-      {showRouteMap && (
+      {/* Step-by-Step Route Map (hide map above tabs on Rental/Outstation so 3 category buttons sit cleanly at the TOP!) */}
+      {showRouteMap && cat !== 'Rental' && cat !== 'Outstation' && (
         <div className="space-y-2.5">
           <GoogleLiveAmbulanceMap
             pickup={state.pickupAddress}
