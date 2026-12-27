@@ -53,6 +53,7 @@ import {
   unlockHospitalAudio,
 } from './hospitalStore'
 import { playAlertTone } from '../lib/bookingSettlement'
+import { triggerBrowserNotification } from '../lib/supabaseClient'
 import {
   formatDeadlineRemaining,
   isHospitalEligibleForBookings,
@@ -308,6 +309,10 @@ export default function HospitalApp() {
       playedHospNotifIdsRef.current.add(fresh.id)
       const ok = playAlertTone('new_booking')
       setAudioBlocked(!ok)
+      triggerBrowserNotification(
+        `New Bed Booking (${fresh.id})`,
+        `${maskPersonName(fresh.patientName)} • ${fresh.bedType} • ${fresh.disease} • ${fresh.paymentScheme}`
+      )
     }
     return () => {
       stopHospitalRingtone()
@@ -431,8 +436,17 @@ export default function HospitalApp() {
       },
       minRequiredBalance: 0,
       walletDeadlineIso: '',
-      walletBalance: 0,
-      walletHistory: [],
+      walletBalance: 1500,
+      isDemoBalance: true,
+      walletHistory: [
+        {
+          id: `HW-DEMO-${Date.now()}`,
+          title: 'Demo Testing Initial Balance (Not Real Payment)',
+          type: 'credit',
+          amount: 1500,
+          date: new Date().toLocaleString('en-IN'),
+        },
+      ],
       commissionPct: 5,
       isOnline: true,
       // Phase 14: New registrations start Pending until Admin reviews docs & approves!
@@ -1441,7 +1455,12 @@ export default function HospitalApp() {
                 </p>
               </div>
               <div className="text-right">
-                <div className="text-[11px] font-bold text-slate-400">Available Balance</div>
+                <div className="text-[11px] font-bold text-slate-400">
+                  Available Balance
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-extrabold">
+                    Demo Testing Balance
+                  </span>
+                </div>
                 <div
                   className={`text-2xl font-extrabold ${
                     Number(currentHospital.walletBalance ?? 0) >= Number(currentHospital.minRequiredBalance ?? 0)
@@ -1947,11 +1966,36 @@ export default function HospitalApp() {
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-slate-700">
-                    Patient / Case: <strong className="text-slate-900">{activePopupReq.disease}</strong>
+                    Booking ID: <strong className="font-mono text-slate-900">{activePopupReq.id}</strong>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      activePopupReq.otpVerified
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    OTP: {activePopupReq.otpVerified ? 'Verified ✓' : 'Pending'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-700">
+                    Customer: <strong className="text-slate-900">{maskPersonName(activePopupReq.patientName)}</strong>
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {activePopupReq.createdAt ? new Date(activePopupReq.createdAt).toLocaleString('en-IN') : ''}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-slate-700">
+                    Hospital / Bed: <strong className="text-slate-900">{activePopupReq.targetHospitalName} • {activePopupReq.bedType}</strong>
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
                     {activePopupReq.paymentScheme}
                   </span>
+                </div>
+                <div className="font-semibold text-slate-700">
+                  Case / Disease: <strong className="text-slate-900">{activePopupReq.disease}</strong>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                   <span>

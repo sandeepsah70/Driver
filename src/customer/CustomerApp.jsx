@@ -745,11 +745,26 @@ export default function CustomerApp() {
     docFileType,
     paymentScheme,
     goToAmbulance,
+    openAmbulanceFlowOnly,
     linkedVehicle,
   }) => {
+    const hospDrop = `${hospital.name}, ${hospital.area}`
+    // Button 2 ("Book Ambulance") opens Ambulance Booking Flow directly without duplicate bed record
+    if (openAmbulanceFlowOnly) {
+      setShowBookRouteMap(true)
+      setState((p) => ({
+        ...p,
+        dropAddress: hospDrop,
+        selectedCategory: 'BLS',
+        selectedVehicleId: 'bls_eeco',
+        activeTab: 'book',
+      }))
+      window.history.pushState({ saiseva: true, screen: 'app', tab: 'book' }, '')
+      showToast(`Hospital "${hospital.name}" set as Drop — select your Ambulance!`, 'info')
+      return
+    }
     const admissionOtp = String(Math.floor(1000 + Math.random() * 9000))
     const bedId = `BED-${Math.floor(1000 + Math.random() * 9000)}`
-    const hospDrop = `${hospital.name}, ${hospital.area}`
     const bedRecord = {
       id: bedId,
       kind: hospital.kind || 'Hospital Bed',
@@ -1161,6 +1176,23 @@ export default function CustomerApp() {
             <CustomerBookingsScreen
               state={state}
               hospitalRequests={hospitalRequests}
+              onVerifyHospitalOtp={async (reqObj, enteredOtp) => {
+                const clean = String(enteredOtp || '').trim()
+                const expected = String(reqObj.admissionOtp || '').trim()
+                if (!clean || clean !== expected) {
+                  showToast('Invalid Hospital OTP — please enter the exact 4-digit OTP.', 'error')
+                  return false
+                }
+                const nextReqs = hospitalRequests.map((r) =>
+                  r.id === reqObj.id
+                    ? { ...r, otpVerified: true, otpVerifiedAt: Date.now() }
+                    : r
+                )
+                setHospitalRequests(nextReqs)
+                await saveHospitalRequests(nextReqs)
+                showToast('Hospital OTP Verified! Status synced with Hospital Panel.', 'success')
+                return true
+              }}
               onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}
               onShowPassToast={() =>

@@ -31,7 +31,8 @@ function buildSeedHospitals() {
     commissionPct: 5,
     commissionFixed: 50,
     commissionMode: 'both',
-    walletBalance: 500,
+    walletBalance: 1500,
+    isDemoBalance: true,
     walletHistory: [],
     createdAt: '2026-12-01T00:00:00.000Z',
   }))
@@ -57,7 +58,8 @@ function buildSeedHospitals() {
     commissionPct: 5,
     commissionFixed: 50,
     commissionMode: 'both',
-    walletBalance: 500,
+    walletBalance: 1500,
+    isDemoBalance: true,
     walletHistory: [],
     createdAt: '2026-12-01T00:00:00.000Z',
   }))

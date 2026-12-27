@@ -631,6 +631,7 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
 export function CustomerHomeScreen({
   state,
   adminConfig,
+  hideBedAndRentalCards = false,
   onBookSelection,
   onOpenBedBooking,
   onDetectGps,
@@ -924,41 +925,43 @@ export function CustomerHomeScreen({
         </button>
       </div>
 
-      {/* Animated Bed Booking Button + Time Rental Card Below */}
-      <div className="mt-3 grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:gap-3">
-        <button
-          type="button"
-          onClick={onOpenBedBooking}
-          className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 text-left shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 cursor-pointer space-y-2 animate-pulse-ring"
-        >
-          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-lime-300 text-slate-950 text-[9px] font-extrabold animate-bounce">
-            2 OPTIONS
-          </span>
-          <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-            <BedDouble className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <div className="font-display font-extrabold text-sm">Bed Booking</div>
-            <div className="text-[11px] text-blue-100">Hospital &amp; Rehab Center</div>
-          </div>
-        </button>
+      {/* Animated Bed Booking Button + Time Rental Card Below (hidden inside Hospital Panel) */}
+      {!hideBedAndRentalCards && (
+        <div className="mt-3 grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:gap-3">
+          <button
+            type="button"
+            onClick={onOpenBedBooking}
+            className="relative overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 text-left shadow-md hover:shadow-lg transition transform hover:-translate-y-0.5 cursor-pointer space-y-2 animate-pulse-ring"
+          >
+            <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-lime-300 text-slate-950 text-[9px] font-extrabold animate-bounce">
+              2 OPTIONS
+            </span>
+            <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
+              <BedDouble className="w-6 h-6 text-white" />
+            </div>
+            <div>
+              <div className="font-display font-extrabold text-sm">Bed Booking</div>
+              <div className="text-[11px] text-blue-100">Hospital &amp; Rehab Center</div>
+            </div>
+          </button>
 
-        <button
-          type="button"
-          onClick={() =>
-            onBookSelection('Rental', AMBULANCE_CATALOG.Rental?.[0]?.id || 'rent_eeco')
-          }
-          className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
-        >
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-600 flex items-center justify-center">
-            <Navigation className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="font-display font-bold text-sm text-slate-900">Time Rental</div>
-            <div className="text-[11px] text-slate-500">Book by Hours (2h–24h)</div>
-          </div>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() =>
+              onBookSelection('Rental', AMBULANCE_CATALOG.Rental?.[0]?.id || 'rent_eeco')
+            }
+            className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-600 flex items-center justify-center">
+              <Navigation className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="font-display font-bold text-sm text-slate-900">Time Rental</div>
+              <div className="text-[11px] text-slate-500">Book by Hours (2h–24h)</div>
+            </div>
+          </button>
+        </div>
+      )}
     </div>
   )
 }
@@ -1346,7 +1349,7 @@ export function BedBookingScreen({
               </div>
             </div>
 
-            <div className="pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1363,7 +1366,32 @@ export function BedBookingScreen({
                 className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 shadow-sm"
               >
                 <ShieldCheck className="w-4 h-4 text-lime-200" />
-                Bed Reserve Booking
+                Reserve Bed
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onConfirmBed({
+                    hospital: selectedPlace,
+                    bedType: selectedPlace.kind === 'Rehab / Physiotherapy' ? 'Rehab Bed' : 'Hospital Bed',
+                    patientName: patientName.trim() || 'Patient',
+                    disease: disease.trim() || 'Emergency Transfer',
+                    docMode,
+                    docFileName,
+                    docFileDataUrl,
+                    docFileType,
+                    paymentScheme,
+                    goToAmbulance: true,
+                    openAmbulanceFlowOnly: true,
+                    linkedVehicle: null,
+                  })
+                  setSelectedPlace(null)
+                }}
+                className="w-full py-3.5 rounded-xl bg-[#0B4DD8] hover:bg-blue-700 text-white font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 shadow-sm"
+              >
+                <Navigation className="w-4 h-4 text-lime-200" />
+                Book Ambulance
               </button>
             </div>
           </div>
@@ -1427,7 +1455,7 @@ export function BedBookingScreen({
                 }}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
               >
-                OK, Reserve Bed
+                OK, Confirm Booking
               </button>
             </div>
           </div>

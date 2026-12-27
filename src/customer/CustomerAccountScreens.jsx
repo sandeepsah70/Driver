@@ -35,10 +35,12 @@ export function CustomerBookingsScreen({
   onOpenBook,
   onShowPassToast,
   hospitalRequests = [],
+  onVerifyHospitalOtp,
   onCallVirtual,
 }) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
   const [billStatus, setBillStatus] = useState('')
+  const [otpDrafts, setOtpDrafts] = useState({})
 
   const handleBillAction = async (booking, action) => {
     if (action === 'download') {
@@ -209,27 +211,57 @@ export function CustomerBookingsScreen({
 
                   {(liveReq.admissionOtp || b.otp) && liveReq.kind !== 'Ambulance Order' && (
                     <div
-                      className={`px-3 py-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                      className={`px-3 py-2 rounded-lg border space-y-2 ${
                         liveReq.otpVerified || liveReq.status === 'Admitted'
                           ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                           : 'bg-amber-50 border-amber-300 text-amber-950'
                       }`}
                     >
-                      <div>
-                        <span className="font-bold block">
-                          {liveReq.otpVerified || liveReq.status === 'Admitted'
-                            ? 'Hospital OTP Matched • Admitted'
-                            : 'Hospital Admission OTP (Desk par batayein)'}
-                        </span>
-                        <span className="text-[10px] opacity-80">
-                          {liveReq.otpVerified || liveReq.status === 'Admitted'
-                            ? 'Admission verified & settled cleanly'
-                            : 'Hospital panel me yeh OTP match hone par hi commission katega'}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="font-bold block">
+                            {liveReq.otpVerified || liveReq.status === 'Admitted'
+                              ? 'OTP Verification Status: Verified ✓'
+                              : 'Hospital Admission OTP (Pending Verification)'}
+                          </span>
+                          <span className="text-[10px] opacity-80">
+                            {liveReq.otpVerified || liveReq.status === 'Admitted'
+                              ? 'Synced live with Hospital Panel'
+                              : 'Enter OTP below or share at Hospital Desk'}
+                          </span>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-lime-300 font-mono font-extrabold text-sm tracking-widest">
+                          {liveReq.admissionOtp || b.otp}
                         </span>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-lime-300 font-mono font-extrabold text-sm tracking-widest">
-                        {liveReq.admissionOtp || b.otp}
-                      </span>
+                      {!(liveReq.otpVerified || liveReq.status === 'Admitted') && onVerifyHospitalOtp && (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={otpDrafts[liveReq.id] || ''}
+                            onChange={(e) =>
+                              setOtpDrafts((p) => ({
+                                ...p,
+                                [liveReq.id]: e.target.value.replace(/\D/g, '').slice(0, 4),
+                              }))
+                            }
+                            placeholder="Enter 4-digit OTP"
+                            className="flex-1 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await onVerifyHospitalOtp(liveReq, otpDrafts[liveReq.id])
+                              if (ok) setOtpDrafts((p) => ({ ...p, [liveReq.id]: '' }))
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
+                          >
+                            Verify OTP
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

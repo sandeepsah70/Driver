@@ -1,24 +1,27 @@
-import React, { useEffect, useState } from 'react'
-import { Building2, CheckCircle2, Clock } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { Building2, Check, CheckCircle2, Clock, ShieldCheck, X } from 'lucide-react'
 import { checkAreaAllowed } from '../admin/adminConfig'
 import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { BookAmbulanceScreen } from '../customer/CustomerBookingAndTracking'
 import { AMBULANCE_CATALOG, HELPLINE_NUMBER } from '../customer/customerData'
 import { CustomerHomeScreen } from '../customer/CustomerHomeAndAuth'
+import { playAlertTone } from '../lib/bookingSettlement'
 import {
+  fetchBookingTelemetryMap,
   maskToVirtualPhone,
+  respondToRentalFareOffer,
   supabase,
   syncCustomerBooking,
+  triggerBrowserNotification,
 } from '../lib/supabaseClient'
 
 /**
  * Hospital Panel → Dispatch Ambulance Order:
- * REUSES the EXACT Customer App booking flow (`CustomerHomeScreen` -> `BookAmbulanceScreen`),
- * identical categories (BLS / Swargath / ICU / Rental / Outstation / Micro / Mini / Big),
- * identical add-ons (Oxygen qty, Shifting Boys, Freezer Box, Dead Body, Patient Age, Customer Notes),
- * identical `Select Driver & Fare` modal, and identical `syncCustomerBooking` backend so
- * Driver App displays the EXACT SAME popup, sound, offer box & lifecycle status flow!
+ * - Reuses EXACT Customer App Ambulance/Rental/Outstation UI (`CustomerHomeScreen` -> `BookAmbulanceScreen`)
+ * - Hides `Bed Booking` & `Time Rental` bottom cards inside Hospital Panel
+ * - Real-time Driver Offer Amount Popup + Normal Single-Ring Sound + Accept/Reject (with mandatory reason)
+ * - Displays complete confirmed Driver Details after Hospital accepts offer
  */
 export function HospitalAmbulanceDispatchPanel({
   currentHospital,
@@ -30,8 +33,15 @@ export function HospitalAmbulanceDispatchPanel({
   const defaultPickup = [currentHospital?.name, currentHospital?.area].filter(Boolean).join(', ')
   const [step, setStep] = useState('home') // 'home' | 'book'
   const [liveStatuses, setLiveStatuses] = useState({})
+  const [liveTelemetry, setLiveTelemetry] = useState({})
+  const [offerBusy, setOfferBusy] = useState(false)
+  const [rejectOfferMode, setRejectOfferMode] = useState(false)
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectError, setRejectError] = useState('')
+  const [dismissedOfferIds, setDismissedOfferIds] = useState([])
+  const playedOfferIdsRef = useRef(new Set())
 
-  const [bookingState, setBookingState] = useState({
+  const [bookingState, setBookingState] = useState(() => ({
     pickupAddress: defaultPickup,
     dropAddress: '',
     pickupCoords: null,
@@ -56,36 +66,78 @@ export function HospitalAmbulanceDispatchPanel({
       patientAge: '',
       customerNotes: '',
     },
-  })
+  }))
 
-  // Live status sync for orders dispatched by this Hospital (zero duplicates)
+  // Real-time sync of dispatched Hospital orders + Driver Offers (telemetry)
   useEffect(() => {
     const ids = (sentOrders || []).map((o) => o?.id).filter(Boolean)
     if (!ids.length) return
     let active = true
     const syncStatuses = async () => {
       try {
-        const { data } = await supabase
-          .from('customer_bookings')
-          .select('id,status,stage,driver_name,vehicle_number,fare')
-          .in('id', ids)
-        if (!active || !Array.isArray(data)) return
-        const map = {}
-        data.forEach((r) => {
-          map[r.id] = r
-        })
-        setLiveStatuses(map)
+        const [{ data }, telMap] = await Promise.all([
+          supabase
+            .from('customer_bookings')
+            .select('id,status,stage,driver_id,driver_name,driver_phone,vehicle_name,vehicle_number,fare')
+            .in('id', ids),
+          fetchBookingTelemetryMap(),
+        ])
+        if (!active) return
+        if (Array.isArray(data)) {
+          const map = {}
+          data.forEach((r) => {
+            map[r.id] = r
+          })
+          setLiveStatuses(map)
+        }
+        if (telMap && typeof telMap === 'object') {
+          setLiveTelemetry(telMap)
+          for (const id of ids) {
+            const offer = telMap[id]?.rentalFareOffer || telMap[id]?.priceQuote
+            if (
+              offer?.status === 'pending_customer_approval' &&
+              offer?.offerId &&
+              !playedOfferIdsRef.current.has(offer.offerId)
+            ) {
+              playedOfferIdsRef.current.add(offer.offerId)
+              playAlertTone('quote_received')
+              triggerBrowserNotification(
+                `Driver Offer Received (₹${offer.offeredFare})`,
+                `${offer.driverName} offered ₹${offer.offeredFare} for ${id} (${offer.vehicleModel || 'Ambulance'})`
+              )
+              showToast?.(
+                `Driver ${offer.driverName} offered ₹${offer.offeredFare} for ${id}!`,
+                'info'
+              )
+            }
+          }
+        }
       } catch {
         // ignore offline
       }
     }
     syncStatuses()
-    const timer = window.setInterval(syncStatuses, 4000)
+    const timer = window.setInterval(syncStatuses, 3000)
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [sentOrders])
+  }, [sentOrders, showToast])
+
+  // Find active pending Driver Offer popup awaiting Hospital Accept/Reject
+  const activeOfferEntry = (() => {
+    for (const ord of sentOrders || []) {
+      const offer = liveTelemetry[ord.id]?.rentalFareOffer || liveTelemetry[ord.id]?.priceQuote
+      if (
+        offer?.status === 'pending_customer_approval' &&
+        offer?.offerId &&
+        !dismissedOfferIds.includes(offer.offerId)
+      ) {
+        return { order: ord, offer }
+      }
+    }
+    return null
+  })()
 
   const detectGps = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -149,7 +201,6 @@ export function HospitalAmbulanceDispatchPanel({
 
     const booking = {
       id: bookingId,
-      // Use identical kind: 'Ambulance' so Driver App renders the EXACT SAME booking popup & sound!
       kind: 'Ambulance',
       source: 'hospital',
       isHospitalBooking: true,
@@ -262,7 +313,7 @@ export function HospitalAmbulanceDispatchPanel({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 font-extrabold text-blue-950">
             <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
-            <span>Dispatch Source: {currentHospital.name}</span>
+            <span>Ambulance Booking • Source: {currentHospital.name}</span>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
             Same Customer App Flow
@@ -284,11 +335,12 @@ export function HospitalAmbulanceDispatchPanel({
         </div>
       </div>
 
-      {/* Exact Customer App UI & Flow: Home (Ambulance | Rental | Outstation) -> BookAmbulanceScreen */}
+      {/* Exact Customer App UI (Bed Booking & Time Rental cards hidden in Hospital Panel) */}
       {step === 'home' ? (
         <CustomerHomeScreen
           state={bookingState}
           adminConfig={adminConfig}
+          hideBedAndRentalCards
           onBookSelection={(cat, vehicleId) => {
             if (cat !== 'Rental' && cat !== 'Outstation') {
               const areaCheck = checkAreaAllowed(
@@ -314,9 +366,7 @@ export function HospitalAmbulanceDispatchPanel({
             setStep('book')
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
-          onOpenBedBooking={() =>
-            showToast?.('Use "Incoming Requests" tab in Hospital Panel to manage Bed Bookings.', 'info')
-          }
+          onOpenBedBooking={() => {}}
           onDetectGps={detectGps}
           onUpdateLocations={(patch) => setBookingState((p) => ({ ...p, ...patch }))}
         />
@@ -352,54 +402,275 @@ export function HospitalAmbulanceDispatchPanel({
         />
       )}
 
-      {/* Live Dispatched Orders Status Tracker */}
+      {/* Live Dispatched Orders & Confirmed Driver Details */}
       {sentOrders.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-2xs">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-sm text-slate-900">
               Dispatched Ambulance Orders ({sentOrders.length})
             </h3>
             <span className="text-[10px] font-bold text-emerald-700 inline-flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Synced Live
+              <CheckCircle2 className="w-3.5 h-3.5" /> Live Synced
             </span>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {sentOrders.slice(0, 10).map((ord) => {
               const live = liveStatuses[ord.id] || {}
+              const tel = liveTelemetry[ord.id] || {}
               const st = live.status || ord.status || 'Pending Fare Offer'
-              const drvName = live.driver_name || ord.driverName || 'Searching Driver...'
-              const fareVal = live.fare ?? ord.fare
+              const isConfirmed = Boolean(
+                (live.driver_id && live.driver_id !== 'PENDING' && !String(live.driver_id).startsWith('DEMO-DRV-')) ||
+                  tel.rentalOfferStatus === 'accepted'
+              )
+              const fareVal = tel.agreedFare ?? live.fare ?? ord.fare
+              const drvName = tel.driverName || live.driver_name || ord.driverName || 'Searching Driver...'
+              const drvMobile = tel.driverVirtualPhone || live.driver_phone || maskToVirtualPhone(HELPLINE_NUMBER)
+              const vehNum = tel.vehicleNumber || live.vehicle_number || ord.vehicleNumber || 'Assigning...'
+              const vehModel = tel.vehicleModel || live.vehicle_name || ord.vehicleName
+
               return (
                 <div
                   key={ord.id}
-                  className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2"
+                  className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                    isConfirmed
+                      ? 'bg-emerald-50/70 border-emerald-300'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                      <span>{ord.id}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px]">
-                        {ord.category}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                        <span>{ord.id}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px]">
+                          {ord.category}
+                        </span>
+                        <span className="text-slate-600">{vehModel}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate max-w-md">
+                        {ord.pickup} → {ord.drop}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-extrabold text-emerald-700 text-sm">
+                        ₹{Number(fareVal || 0).toLocaleString('en-IN')}
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isConfirmed
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" /> {st}
                       </span>
-                      <span className="text-slate-600">{ord.vehicleName}</span>
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate max-w-md">
-                      {ord.pickup} → {ord.drop}
+                  </div>
+
+                  {isConfirmed && (
+                    <div className="rounded-lg bg-white border border-emerald-200 p-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                      <div>
+                        <span className="text-slate-400 block">Driver Name</span>
+                        <strong className="text-slate-900">{drvName}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Driver Contact</span>
+                        <strong className="text-emerald-700 font-mono">{drvMobile}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Ambulance Reg No.</span>
+                        <strong className="font-mono text-slate-900">{vehNum}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Ambulance Type</span>
+                        <strong className="text-slate-900">{vehModel}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Driver Rating &amp; Trips</span>
+                        <strong className="text-amber-600">
+                          {tel.driverRating || 4.9} ★ • {tel.driverTripsCount || 128} trips
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block">Final Accepted Amount</span>
+                        <strong className="text-emerald-700">₹{Number(fareVal || 0).toLocaleString('en-IN')}</strong>
+                      </div>
                     </div>
-                    <div className="text-[10px] text-slate-600 font-semibold mt-0.5">
+                  )}
+
+                  {!isConfirmed && (
+                    <div className="text-[10px] text-slate-600 font-semibold">
                       Driver: {drvName} • Pickup OTP: <strong>{ord.otp}</strong>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-extrabold text-emerald-700">
-                      ₹{Number(fareVal || 0).toLocaleString('en-IN')}
-                    </div>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
-                      <Clock className="w-3 h-3" /> {st}
-                    </span>
-                  </div>
+                  )}
                 </div>
               )
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Driver Offer Amount Approval Popup (Hospital Panel) */}
+      {activeOfferEntry && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-emerald-500 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
+                  <ShieldCheck className="w-3.5 h-3.5" /> Driver Offer Received
+                </span>
+                <h3 className="font-display text-xl font-extrabold text-slate-900 mt-1">
+                  Approve Ambulance Fare
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Booking ID: <strong>{activeOfferEntry.order.id}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setDismissedOfferIds((p) => [...p, activeOfferEntry.offer.offerId])
+                }
+                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-1">
+              <div className="text-xs font-bold text-slate-700">
+                {activeOfferEntry.offer.driverName} • {activeOfferEntry.offer.vehicleModel}
+              </div>
+              <div className="text-[11px] font-mono font-bold text-slate-600">
+                {activeOfferEntry.offer.vehicleNumber}
+              </div>
+              <div className="font-display text-4xl font-extrabold text-emerald-700 pt-1">
+                ₹{Number(activeOfferEntry.offer.offeredFare || 0).toLocaleString('en-IN')}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Distance: {activeOfferEntry.offer.distanceKm || activeOfferEntry.order.distanceKm} km
+              </div>
+            </div>
+
+            {!rejectOfferMode ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={offerBusy}
+                  onClick={async () => {
+                    if (offerBusy) return
+                    setOfferBusy(true)
+                    try {
+                      const res = await respondToRentalFareOffer(
+                        activeOfferEntry.order.id,
+                        'accept',
+                        activeOfferEntry.offer
+                      )
+                      if (!res.ok) {
+                        showToast?.(res.error || 'Could not accept driver offer', 'error')
+                        return
+                      }
+                      playAlertTone('booking_confirmed')
+                      setLiveTelemetry((prev) => ({
+                        ...prev,
+                        [activeOfferEntry.order.id]: {
+                          ...(prev[activeOfferEntry.order.id] || {}),
+                          rentalOfferStatus: 'accepted',
+                          agreedFare: res.fare,
+                          driverName: activeOfferEntry.offer.driverName,
+                          vehicleNumber: activeOfferEntry.offer.vehicleNumber,
+                          vehicleModel: activeOfferEntry.offer.vehicleModel,
+                        },
+                      }))
+                      showToast?.(
+                        `Offer Accepted (₹${res.fare})! Driver ${activeOfferEntry.offer.driverName} confirmed.`,
+                        'success'
+                      )
+                    } finally {
+                      setOfferBusy(false)
+                    }
+                  }}
+                  className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  <Check className="w-4 h-4" />
+                  {offerBusy ? 'Confirming...' : 'Accept Offer'}
+                </button>
+                <button
+                  type="button"
+                  disabled={offerBusy}
+                  onClick={() => {
+                    setRejectReason('')
+                    setRejectError('')
+                    setRejectOfferMode(true)
+                  }}
+                  className="py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  <X className="w-4 h-4" />
+                  Reject Offer
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label className="text-xs font-extrabold text-slate-800 block">
+                  Reject Reason (Required) *
+                </label>
+                <textarea
+                  rows={2}
+                  value={rejectReason}
+                  onChange={(e) => {
+                    setRejectReason(e.target.value)
+                    setRejectError('')
+                  }}
+                  placeholder="e.g. Price too high / Budget is lower..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-red-500 resize-none"
+                />
+                {rejectError && (
+                  <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
+                    {rejectError}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRejectOfferMode(false)}
+                    className="py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={offerBusy}
+                    onClick={async () => {
+                      const clean = rejectReason.trim()
+                      if (clean.length < 2) {
+                        setRejectError('Please enter a reject reason.')
+                        return
+                      }
+                      setOfferBusy(true)
+                      try {
+                        const res = await respondToRentalFareOffer(
+                          activeOfferEntry.order.id,
+                          'reject',
+                          activeOfferEntry.offer,
+                          clean
+                        )
+                        if (!res.ok) {
+                          showToast?.(res.error || 'Could not reject offer', 'error')
+                          return
+                        }
+                        setRejectOfferMode(false)
+                        setDismissedOfferIds((p) => [...p, activeOfferEntry.offer.offerId])
+                        showToast?.('Offer rejected & Driver notified.', 'info')
+                      } finally {
+                        setOfferBusy(false)
+                      }
+                    }}
+                    className="py-2 rounded-xl bg-red-600 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Submit Reject
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
