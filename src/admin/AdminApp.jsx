@@ -627,16 +627,30 @@ export default function AdminApp() {
       showToast('Failed to update booking status', 'error')
       return
     }
-    // Also mark telemetry stage + local closed list + BroadcastChannel so Driver stops ringing immediately!
+    // Also mark telemetry stage in booking_live_telemetry + BroadcastChannel so Driver stops ringing immediately!
     if (isCancelOrClose || isComplete) {
       try {
-        await supabase.from('admin_settings').upsert({
-          key: `booking_tel_${bookingId}`,
-          value: JSON.stringify({
-            bookingId,
+        const { data: telRow } = await supabase
+          .from('admin_settings')
+          .select('value')
+          .eq('key', 'booking_live_telemetry')
+          .maybeSingle()
+        const prevMap = telRow?.value
+          ? typeof telRow.value === 'string'
+            ? JSON.parse(telRow.value)
+            : telRow.value
+          : {}
+        const nextMap = {
+          ...prevMap,
+          [bookingId]: {
+            ...(prevMap[bookingId] || {}),
             stage: isCancelOrClose ? 'cancelled' : 'completed',
-            updatedAt: nowIso,
-          }),
+            updatedAt: Date.now(),
+          },
+        }
+        await supabase.from('admin_settings').upsert({
+          key: 'booking_live_telemetry',
+          value: JSON.stringify(nextMap),
           updated_at: nowIso,
         })
       } catch {

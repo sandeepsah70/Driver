@@ -815,15 +815,22 @@ export async function syncCustomerBooking(customerUser, booking) {
       oxygen: Boolean(booking.oxygen ?? booking.addons?.oxygen),
       ac: Boolean(booking.ac ?? booking.addons?.ac),
       freezerBox: Boolean(booking.freezerBox ?? booking.addons?.freezerBox),
+      deadBodySupport: Boolean(booking.deadBodySupport ?? booking.addons?.deadBodySupport),
       shiftingBoys: Number(booking.shiftingBoys ?? booking.addons?.shiftingBoys ?? 0),
       patientShifting: Boolean(booking.patientShifting ?? booking.addons?.patientShifting),
       bedShifting: Boolean(booking.bedShifting ?? booking.addons?.bedShifting),
       customerNotes: String(booking.customerNotes ?? booking.addons?.customerNotes ?? '').trim(),
     }
+    const selMeta = booking.selectedDriverMeta || null
     await upsertBookingTelemetry(booking.id, {
       addonsDetail,
       addonsBreakdown: extractBookingAddonsList({ ...booking, addonsDetail }),
       customerNotes: addonsDetail.customerNotes,
+      selectedDriverId: selMeta?.driverId || (String(booking.driverId || '').startsWith('DEMO-DRV-') ? booking.driverId : null),
+      selectedDriverName: selMeta?.driverName || (String(booking.driverName || '').replace(/^Requested:\s*/i, '').trim() || null),
+      selectedVehicleNumber: selMeta?.vehicleNumber || booking.vehicleNumber || null,
+      acMode: selMeta?.acMode || null,
+      deadBodySupport: addonsDetail.deadBodySupport,
       linkedBedId: booking.linkedBedId || null,
       isHospitalBooking: Boolean(booking.linkedBedId || booking.kind === 'Hospital Ambulance'),
     })
@@ -906,16 +913,18 @@ export function resolveOrderServiceKeys(r) {
   const text = `${cat} ${vName}`
   const keys = new Set()
 
+  // Always include mode key if Rental/Outstation, AND also include matching vehicle/category key
+  // so e.g. Outstation + N-ICU reaches both Outstation AND ICU drivers!
   if (text.includes('rental') || cat === 'rental') {
-    return ['local_rental']
+    keys.add('local_rental')
   }
   if (text.includes('outstation') || cat === 'outstation') {
-    return ['outstation_rental']
+    keys.add('outstation_rental')
   }
   if (text.includes('swargarath') || text.includes('swargath') || text.includes('special van')) {
     keys.add('swargarath')
   }
-  if (text.includes('dead body') || text.includes('mortuary') || text.includes('freezer')) {
+  if (text.includes('dead body') || text.includes('mortuary') || text.includes('freezer') || r?.dead_body_support) {
     keys.add('dead_body_van')
   }
   if (
@@ -931,26 +940,27 @@ export function resolveOrderServiceKeys(r) {
   if (text.includes('traveller') || text.includes('tempo') || text.includes('big')) {
     keys.add('big_ambulance')
   }
-  if (keys.size > 0) {
-    return Array.from(keys)
-  }
   if (text.includes('micro') || text.includes('omni')) {
-    return ['micro_ambulance']
+    keys.add('micro_ambulance')
   }
-  if (text.includes('non ac') || text.includes('non-ac')) keys.add('mini_non_ac')
+  if (text.includes('non ac') || text.includes('non-ac')) {
+    keys.add('mini_non_ac')
+  }
   if (
-    text.includes('bls') ||
-    text.includes('normal') ||
-    text.includes('mini') ||
-    text.includes('eeco') ||
-    text.includes('eco') ||
     text.includes('bolero') ||
     text.includes('tavera') ||
     text.includes('innova') ||
     text.includes('winger') ||
+    text.includes('eeco') ||
+    text.includes('eco') ||
+    text.includes('mini') ||
+    text.includes('normal') ||
     text.includes('oxygen') ||
-    keys.size === 0
+    (text.includes('bls') && !text.includes('omni') && !text.includes('micro'))
   ) {
+    keys.add('mini_ambulance')
+  }
+  if (keys.size === 0) {
     keys.add('mini_ambulance')
   }
   return Array.from(keys)
@@ -1015,7 +1025,16 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
     bedShifting: merged.bedShifting,
     shiftingBoys: merged.shiftingBoys,
     freezerBox: merged.freezerBox,
-    deadBodySupport: !!r.dead_body_support,
+    deadBodySupport: Boolean(r.dead_body_support || telAddons.deadBodySupport || telemetry?.deadBodySupport),
+    selectedDriverName:
+      telemetry?.selectedDriverName ||
+      (String(r.driver_id || '').startsWith('DEMO-DRV-')
+        ? String(r.driver_name || '').replace(/^Requested:\s*/i, '').trim()
+        : ''),
+    selectedVehicleNumber:
+      telemetry?.selectedVehicleNumber ||
+      (r.vehicle_number && r.vehicle_number !== 'Assigning...' ? r.vehicle_number : ''),
+    acMode: telemetry?.acMode || '',
     customerNotes: merged.customerNotes,
     addonsDetail: merged,
     addonsList,

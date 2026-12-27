@@ -95,6 +95,8 @@ export function extractBookingAddonsList(b = {}, addonPricing = {}) {
   const oxygen = Boolean(b.oxygen ?? addons.oxygen)
   const ac = Boolean(b.ac ?? addons.ac)
   const freezerBox = Boolean(b.freezerBox ?? b.freezer_box ?? addons.freezerBox)
+  const deadBodySupport = Boolean(b.deadBodySupport ?? b.dead_body_support ?? addons.deadBodySupport)
+  const deadBodyPrice = Number(addonPricing.deadBodySupportPrice ?? 600)
   const shiftingBoys = Number(b.shiftingBoys ?? b.shifting_boys ?? addons.shiftingBoys ?? 0)
   const patientShifting = Boolean(b.patientShifting ?? addons.patientShifting)
   const bedShifting = Boolean(b.bedShifting ?? addons.bedShifting)
@@ -133,6 +135,14 @@ export function extractBookingAddonsList(b = {}, addonPricing = {}) {
       label: 'Fridge / Freezer Box Shifting',
       qty: 1,
       price: fridgePrice,
+    })
+  }
+  if (deadBodySupport) {
+    list.push({
+      key: 'deadBodySupport',
+      label: 'Dead Body Support',
+      qty: 1,
+      price: deadBodyPrice,
     })
   }
   if (rentalHours > 0) {

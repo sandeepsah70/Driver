@@ -2047,6 +2047,24 @@ export function App() {
                 <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">
                   {activeIncomingPopup.category || 'BLS'}
                 </span>
+                {activeIncomingPopup.acMode && (
+                  <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800">
+                    {activeIncomingPopup.acMode}
+                  </span>
+                )}
+                {activeIncomingPopup.selectedDriverName && (
+                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 font-extrabold">
+                    Selected: {activeIncomingPopup.selectedDriverName}
+                    {activeIncomingPopup.selectedVehicleNumber
+                      ? ` • ${activeIncomingPopup.selectedVehicleNumber}`
+                      : ''}
+                  </span>
+                )}
+                {activeIncomingPopup.deadBodySupport && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-white">
+                    Dead Body Support
+                  </span>
+                )}
                 {Number(activeIncomingPopup.rentalHours || 0) > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold">
                     Rental: {activeIncomingPopup.rentalHours}h • {activeIncomingPopup.distanceKm} km
