@@ -148,62 +148,72 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
         return
       }
       setBusy(true)
-      const res = await registerCustomerWithPassword({
-        name: name.trim(),
-        mobile: digits,
-        password,
-        email: email.trim(),
-      })
-      setBusy(false)
-      if (!res.ok) {
-        showToast(res.error || 'Could not complete customer signup', 'error')
-        return
-      }
-      if (res.needsOtpVerification) {
-        setOtpCode('')
-        setOtpPhase({
-          phone10: digits,
-          otpPreview: res.otpPreview || '',
-          pendingCustomer: res.customer || { name: name.trim(), mobile: digits, email: email.trim() },
+      try {
+        const res = await registerCustomerWithPassword({
+          name: name.trim(),
+          mobile: digits,
+          password,
+          email: email.trim(),
         })
-        showToast('OTP generated! Verify your mobile number to activate account.', 'info')
+        if (!res.ok) {
+          showToast(res.error || 'Could not complete customer signup', 'error')
+          return
+        }
+        if (res.needsOtpVerification) {
+          setOtpCode('')
+          setOtpPhase({
+            phone10: digits,
+            otpPreview: res.otpPreview || '',
+            pendingCustomer: res.customer || { name: name.trim(), mobile: digits, email: email.trim() },
+          })
+          showToast('OTP generated! Verify your mobile number to activate account.', 'info')
+          return
+        }
+        showToast(`Account created & verified! Welcome, ${res.customer.name}`, 'success')
+        onLoginSuccess({
+          id: res.customer.id,
+          name: res.customer.name,
+          mobile: res.customer.mobile,
+          email: res.customer.email || '',
+        })
+      } catch {
+        showToast('Server slow ya unreachable hai — 10 second baad dubara try karein.', 'error')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
+
+    setBusy(true)
+    try {
+      const res = await loginCustomerWithPassword(digits, password)
+      if (!res.ok) {
+        if (res.needsOtpVerification) {
+          const otpReq = await requestPortalOtp('customer', digits, 'signup')
+          setOtpCode('')
+          setOtpPhase({
+            phone10: digits,
+            otpPreview: otpReq?.otp_preview || res.otpPreview || '',
+            pendingCustomer: res.customer || { mobile: digits },
+          })
+          showToast('Please verify your mobile OTP to activate your account.', 'info')
+          return
+        }
+        showToast(res.error || 'Invalid Phone Number or Password', 'error')
         return
       }
-      showToast(`Account created & verified! Welcome, ${res.customer.name}`, 'success')
+      showToast(`Welcome back, ${res.customer.name}!`, 'success')
       onLoginSuccess({
         id: res.customer.id,
         name: res.customer.name,
         mobile: res.customer.mobile,
         email: res.customer.email || '',
       })
-      return
+    } catch {
+      showToast('Server slow ya unreachable hai — 10 second baad dubara try karein.', 'error')
+    } finally {
+      setBusy(false)
     }
-
-    setBusy(true)
-    const res = await loginCustomerWithPassword(digits, password)
-    setBusy(false)
-    if (!res.ok) {
-      if (res.needsOtpVerification) {
-        const otpReq = await requestPortalOtp('customer', digits, 'signup')
-        setOtpCode('')
-        setOtpPhase({
-          phone10: digits,
-          otpPreview: otpReq?.otp_preview || res.otpPreview || '',
-          pendingCustomer: res.customer || { mobile: digits },
-        })
-        showToast('Please verify your mobile OTP to activate your account.', 'info')
-        return
-      }
-      showToast(res.error || 'Invalid Phone Number or Password', 'error')
-      return
-    }
-    showToast(`Welcome back, ${res.customer.name}!`, 'success')
-    onLoginSuccess({
-      id: res.customer.id,
-      name: res.customer.name,
-      mobile: res.customer.mobile,
-      email: res.customer.email || '',
-    })
   }
 
   const handleVerifySignupOtp = async (e) => {
@@ -215,41 +225,50 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
       return
     }
     setBusy(true)
-    const vRes = await verifyPortalOtp('customer', otpPhase.phone10, 'signup', code)
-    if (!vRes.ok) {
+    try {
+      const vRes = await verifyPortalOtp('customer', otpPhase.phone10, 'signup', code)
+      if (!vRes.ok) {
+        showToast(vRes.error || 'Invalid or expired OTP', 'error')
+        return
+      }
+      // Now complete authenticated login
+      const loginRes = await loginCustomerWithPassword(otpPhase.phone10, password)
+      if (!loginRes.ok) {
+        setOtpPhase(null)
+        setAuthTab('login')
+        showToast('Mobile verified! Please login with your phone & password.', 'success')
+        return
+      }
+      showToast(`Mobile verified! Welcome, ${loginRes.customer.name}`, 'success')
+      onLoginSuccess({
+        id: loginRes.customer.id,
+        name: loginRes.customer.name,
+        mobile: loginRes.customer.mobile,
+        email: loginRes.customer.email || '',
+      })
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
       setBusy(false)
-      showToast(vRes.error || 'Invalid or expired OTP', 'error')
-      return
     }
-    // Now complete authenticated login
-    const loginRes = await loginCustomerWithPassword(otpPhase.phone10, password)
-    setBusy(false)
-    if (!loginRes.ok) {
-      setOtpPhase(null)
-      setAuthTab('login')
-      showToast('Mobile verified! Please login with your phone & password.', 'success')
-      return
-    }
-    showToast(`Mobile verified! Welcome, ${loginRes.customer.name}`, 'success')
-    onLoginSuccess({
-      id: loginRes.customer.id,
-      name: loginRes.customer.name,
-      mobile: loginRes.customer.mobile,
-      email: loginRes.customer.email || '',
-    })
   }
 
   const handleResendOtp = async () => {
     if (!otpPhase?.phone10) return
     setBusy(true)
-    const r = await requestPortalOtp('customer', otpPhase.phone10, 'signup')
-    setBusy(false)
-    if (!r.ok) {
-      showToast(r.error || 'Could not resend OTP', 'error')
-      return
+    try {
+      const r = await requestPortalOtp('customer', otpPhase.phone10, 'signup')
+      if (!r.ok) {
+        showToast(r.error || 'Could not resend OTP', 'error')
+        return
+      }
+      setOtpPhase((p) => (p ? { ...p, otpPreview: r.otp_preview || '' } : p))
+      showToast('New 6-digit OTP generated!', 'success')
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
+      setBusy(false)
     }
-    setOtpPhase((p) => (p ? { ...p, otpPreview: r.otp_preview || '' } : p))
-    showToast('New 6-digit OTP generated!', 'success')
   }
 
   const handleSendResetOtp = async () => {
@@ -259,15 +278,20 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
       return
     }
     setResetBusy(true)
-    const r = await requestPortalOtp('customer', digits, 'reset')
-    setResetBusy(false)
-    if (!r.ok) {
-      showToast(r.error || 'Mobile number not found or OTP failed', 'error')
-      return
+    try {
+      const r = await requestPortalOtp('customer', digits, 'reset')
+      if (!r.ok) {
+        showToast(r.error || 'Mobile number not found or OTP failed', 'error')
+        return
+      }
+      setResetOtpSent(true)
+      setResetOtpPreview(r.otp_preview || '')
+      showToast('Reset OTP generated! Enter OTP & new password.', 'info')
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
+      setResetBusy(false)
     }
-    setResetOtpSent(true)
-    setResetOtpPreview(r.otp_preview || '')
-    showToast('Reset OTP generated! Enter OTP & new password.', 'info')
   }
 
   const handleResetPasswordSubmit = async (e) => {
@@ -282,20 +306,25 @@ export function CustomerAuthScreen({ initialUser, onBack, onLoginSuccess, showTo
       return
     }
     setResetBusy(true)
-    const res = await resetPortalPasswordWithOtp('customer', digits, resetCode.trim(), resetNewPass)
-    setResetBusy(false)
-    if (!res.ok) {
-      showToast(res.error || 'Could not reset password', 'error')
-      return
+    try {
+      const res = await resetPortalPasswordWithOtp('customer', digits, resetCode.trim(), resetNewPass)
+      if (!res.ok) {
+        showToast(res.error || 'Could not reset password', 'error')
+        return
+      }
+      setResetOpen(false)
+      setResetOtpSent(false)
+      setResetCode('')
+      setResetNewPass('')
+      setMobile(digits)
+      setPassword('')
+      setAuthTab('login')
+      showToast('Password reset successful! Login with your new password.', 'success')
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
+      setResetBusy(false)
     }
-    setResetOpen(false)
-    setResetOtpSent(false)
-    setResetCode('')
-    setResetNewPass('')
-    setMobile(digits)
-    setPassword('')
-    setAuthTab('login')
-    showToast('Password reset successful! Login with your new password.', 'success')
   }
 
   if (otpPhase) {

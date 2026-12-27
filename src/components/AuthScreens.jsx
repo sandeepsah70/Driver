@@ -125,41 +125,50 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
       return
     }
     setSubmitting(true)
-    const res = await loginDriverWithPassword(digits, password)
-    setSubmitting(false)
-    if (!res.ok) {
-      if (res.needsOtpVerification && res.phone10) {
-        setPendingOtpPhone(res.phone10)
-        const otpRes = await requestPortalOtp('driver', res.phone10, 'signup')
-        setOtpHint(otpRes?.otp_preview || '')
+    try {
+      const res = await loginDriverWithPassword(digits, password)
+      if (!res.ok) {
+        if (res.needsOtpVerification && res.phone10) {
+          setPendingOtpPhone(res.phone10)
+          const otpRes = await requestPortalOtp('driver', res.phone10, 'signup')
+          setOtpHint(otpRes?.otp_preview || '')
+        }
+        showToast(res.error || 'Login failed', 'error')
+        return
       }
-      showToast(res.error || 'Login failed', 'error')
-      return
+      showToast(`Welcome back, ${res.driver.name}!`, 'success')
+      onSuccess(res)
+    } catch {
+      showToast('Server slow ya unreachable hai — 10 second baad dubara try karein.', 'error')
+    } finally {
+      setSubmitting(false)
     }
-    showToast(`Welcome back, ${res.driver.name}!`, 'success')
-    onSuccess(res)
   }
 
   const handleVerifyPendingOtp = async (e) => {
     e.preventDefault()
     const phoneForLogin = pendingOtpPhone
     setSubmitting(true)
-    const vRes = await verifyPortalOtp('driver', phoneForLogin, 'signup', pendingOtpCode)
-    if (!vRes?.ok) {
+    try {
+      const vRes = await verifyPortalOtp('driver', phoneForLogin, 'signup', pendingOtpCode)
+      if (!vRes?.ok) {
+        showToast(vRes?.error || 'Invalid OTP', 'error')
+        return
+      }
+      setPendingOtpPhone('')
+      setPendingOtpCode('')
+      setOtpHint('')
+      const loginRes = await loginDriverWithPassword(phoneForLogin, password)
+      if (loginRes.ok) {
+        showToast('Mobile verified! Account activated — Welcome!', 'success')
+        onSuccess(loginRes)
+      } else {
+        showToast(loginRes?.error || 'Mobile verified! Please press Login now.', 'info')
+      }
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
       setSubmitting(false)
-      showToast(vRes?.error || 'Invalid OTP', 'error')
-      return
-    }
-    setPendingOtpPhone('')
-    setPendingOtpCode('')
-    setOtpHint('')
-    const loginRes = await loginDriverWithPassword(phoneForLogin, password)
-    setSubmitting(false)
-    if (loginRes.ok) {
-      showToast('Mobile verified! Account activated — Welcome!', 'success')
-      onSuccess(loginRes)
-    } else {
-      showToast(loginRes?.error || 'Mobile verified! Please press Login now.', 'info')
     }
   }
 
@@ -358,24 +367,28 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
                     showToast('Enter valid 10-digit mobile', 'error')
                     return
                   }
-                  if (!resetOtpSent) {
-                    const r = await requestPortalOtp('driver', p10, 'reset')
-                    if (!r?.ok) {
-                      showToast(r?.error || 'Mobile not registered', 'error')
+                  try {
+                    if (!resetOtpSent) {
+                      const r = await requestPortalOtp('driver', p10, 'reset')
+                      if (!r?.ok) {
+                        showToast(r?.error || 'Mobile not registered', 'error')
+                        return
+                      }
+                      setResetHint(r.otp_preview || '')
+                      setResetOtpSent(true)
+                      showToast('Password reset OTP generated!', 'success')
                       return
                     }
-                    setResetHint(r.otp_preview || '')
-                    setResetOtpSent(true)
-                    showToast('Password reset OTP generated!', 'success')
-                    return
+                    const res = await resetPortalPasswordWithOtp('driver', p10, resetOtp, resetNewPwd)
+                    if (!res?.ok) {
+                      showToast(res?.error || 'Reset failed', 'error')
+                      return
+                    }
+                    setForgotOpen(false)
+                    showToast('Password reset! Please login with your new password.', 'success')
+                  } catch {
+                    showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
                   }
-                  const res = await resetPortalPasswordWithOtp('driver', p10, resetOtp, resetNewPwd)
-                  if (!res?.ok) {
-                    showToast(res?.error || 'Reset failed', 'error')
-                    return
-                  }
-                  setForgotOpen(false)
-                  showToast('Password reset! Please login with your new password.', 'success')
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-green-600 text-white text-sm font-semibold cursor-pointer"
               >
@@ -465,20 +478,25 @@ export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, o
       return
     }
     setSubmitting(true)
-    const regInfo = await registerDriverWithPassword({ driver, vehicle, docs })
-    setSubmitting(false)
-    if (!regInfo?.ok) {
-      if (regInfo?.needsOtpVerification && regInfo.phone10) {
-        setOtpStepPhone(regInfo.phone10)
-        const resend = await requestPortalOtp('driver', regInfo.phone10, 'signup')
-        setOtpHint(resend?.otp_preview || '')
+    try {
+      const regInfo = await registerDriverWithPassword({ driver, vehicle, docs })
+      if (!regInfo?.ok) {
+        if (regInfo?.needsOtpVerification && regInfo.phone10) {
+          setOtpStepPhone(regInfo.phone10)
+          const resend = await requestPortalOtp('driver', regInfo.phone10, 'signup')
+          setOtpHint(resend?.otp_preview || '')
+        }
+        showToast(regInfo?.error || 'Registration failed', 'error')
+        return
       }
-      showToast(regInfo?.error || 'Registration failed', 'error')
-      return
+      setOtpStepPhone(regInfo.phone10)
+      setOtpHint(regInfo.otpPreview || '')
+      showToast('Account created! Verify the 6-digit OTP to activate.', 'success')
+    } catch {
+      showToast('Server slow ya unreachable hai — 10 second baad dubara try karein.', 'error')
+    } finally {
+      setSubmitting(false)
     }
-    setOtpStepPhone(regInfo.phone10)
-    setOtpHint(regInfo.otpPreview || '')
-    showToast('Account created! Verify the 6-digit OTP to activate.', 'success')
   }
 
   const handleVerifySignupOtp = async () => {
@@ -487,21 +505,25 @@ export function RegistrationFlow({ initialVehicle, initialDocs, onBackToLogin, o
       return
     }
     setSubmitting(true)
-    const vRes = await verifyPortalOtp('driver', otpStepPhone, 'signup', otpCode)
-    if (!vRes?.ok) {
+    try {
+      const vRes = await verifyPortalOtp('driver', otpStepPhone, 'signup', otpCode)
+      if (!vRes?.ok) {
+        showToast(vRes?.error || 'Invalid OTP', 'error')
+        return
+      }
+      const loginRes = await loginDriverWithPassword(otpStepPhone, driver.password)
+      if (!loginRes?.ok) {
+        showToast('Verified! Please Login now.', 'success')
+        onBackToLogin()
+        return
+      }
+      showToast('OTP Verified & Driver Account Activated!', 'success')
+      onComplete(loginRes)
+    } catch {
+      showToast('Server slow ya unreachable hai — dubara try karein.', 'error')
+    } finally {
       setSubmitting(false)
-      showToast(vRes?.error || 'Invalid OTP', 'error')
-      return
     }
-    const loginRes = await loginDriverWithPassword(otpStepPhone, driver.password)
-    setSubmitting(false)
-    if (!loginRes?.ok) {
-      showToast('Verified! Please Login now.', 'success')
-      onBackToLogin()
-      return
-    }
-    showToast('OTP Verified & Driver Account Activated!', 'success')
-    onComplete(loginRes)
   }
 
   if (otpStepPhone) {

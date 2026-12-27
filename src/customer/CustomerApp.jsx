@@ -149,11 +149,12 @@ export default function CustomerApp() {
           if (active) setState((p) => ({ ...p, screen: 'splash' }))
           return
         }
-        const { data: prof } = await supabase
+        const { data: prof, error: profErr } = await supabase
           .from('customer_profiles')
           .select('customer_id, role, phone_verified, is_active')
           .eq('auth_user_id', uid)
           .maybeSingle()
+        if (profErr) return
         if (!prof || prof.role !== 'customer' || !prof.phone_verified || !prof.is_active) {
           await signOutPortalSession()
           if (active) setState((p) => ({ ...p, screen: 'splash' }))
@@ -216,7 +217,9 @@ export default function CustomerApp() {
       }
     }
     refreshHospitalData()
-    const timer = window.setInterval(refreshHospitalData, 3000)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshHospitalData()
+    }, 12000)
     return () => window.clearInterval(timer)
   }, [])
 
@@ -413,7 +416,7 @@ export default function CustomerApp() {
     }
 
     syncActive()
-    const timer = window.setInterval(syncActive, 2500)
+    const timer = window.setInterval(syncActive, 8000)
     const channel = supabase
       .channel(`cust-track-${activeId}`)
       .on(

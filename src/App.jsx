@@ -329,11 +329,12 @@ export function App() {
           if (active) setState((p) => ({ ...p, screen: 'splash' }))
           return
         }
-        const { data: prof } = await supabase
+        const { data: prof, error: profErr } = await supabase
           .from('driver_profiles')
           .select('driver_id, role, phone_verified, is_active')
           .eq('auth_user_id', uid)
           .maybeSingle()
+        if (profErr) return
         if (!prof || prof.role !== 'driver' || !prof.phone_verified || !prof.is_active) {
           await signOutPortalSession()
           if (active) setState((p) => ({ ...p, screen: 'splash' }))
@@ -444,7 +445,7 @@ export function App() {
       }
     }
     pullDriverAdminUpdates()
-    const poll = window.setInterval(pullDriverAdminUpdates, 5000)
+    const poll = window.setInterval(pullDriverAdminUpdates, 15000)
     const channel = supabase
       .channel(`driver-admin-sync-${driverId}`)
       .on(
@@ -730,7 +731,7 @@ export function App() {
     }
 
     pullCustomerOrders()
-    const poll = window.setInterval(pullCustomerOrders, 2500)
+    const poll = window.setInterval(pullCustomerOrders, 8000)
     const channel = supabase
       .channel('driver-live-customer-orders')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_bookings' }, () => {

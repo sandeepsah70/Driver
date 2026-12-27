@@ -268,7 +268,7 @@ export default function HospitalApp() {
 
     const pollTimer = window.setInterval(() => {
       syncAll(false)
-    }, 3000)
+    }, 10000)
 
     let bc = null
     try {
@@ -401,7 +401,7 @@ export default function HospitalApp() {
       }
     }
     syncHamb()
-    const timer = window.setInterval(syncHamb, 2500)
+    const timer = window.setInterval(syncHamb, 10000)
     return () => {
       active = false
       window.clearInterval(timer)

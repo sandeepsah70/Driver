@@ -14,7 +14,7 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV
 
 const fetchWithTimeout = (input, init = {}) => {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 6500)
+  const timer = setTimeout(() => controller.abort(), 15000)
   if (init?.signal) {
     if (init.signal.aborted) controller.abort()
     else init.signal.addEventListener('abort', () => controller.abort(), { once: true })
@@ -23,6 +23,11 @@ const fetchWithTimeout = (input, init = {}) => {
 }
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false,
+  },
   global: { fetch: fetchWithTimeout },
 })
 
@@ -261,7 +266,18 @@ function classifyAuthError(errMsg) {
   if (m.includes('too many requests') || m.includes('rate limit')) {
     return 'Too many login attempts. Please wait 1 minute and try again.'
   }
-  if (m.includes('failed to fetch') || m.includes('network') || m.includes('timeout')) {
+  if (
+    m.includes('abort') ||
+    m.includes('timed out') ||
+    m.includes('timeout') ||
+    m.includes('502') ||
+    m.includes('503') ||
+    m.includes('504') ||
+    m.includes('522')
+  ) {
+    return 'Server slow ya temporarily unavailable hai (timeout). 10 second baad dubara try karein — agar problem rahe to Supabase project restart karein.'
+  }
+  if (m.includes('failed to fetch') || m.includes('fetch failed') || m.includes('network')) {
     return 'Network error — please check your internet connection and retry.'
   }
   return ''

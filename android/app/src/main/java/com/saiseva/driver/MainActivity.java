@@ -69,11 +69,18 @@ public class MainActivity extends BridgeActivity {
             settings.setBuiltInZoomControls(false);
             settings.setDisplayZoomControls(false);
             settings.setSupportZoom(false);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
             settings.setTextZoom(100);
             webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
             webView.addJavascriptInterface(new SaiSevaNativeBridge(), "SaiSevaNative");
             if ("com.saiseva.customer".equals(getPackageName())) {
-                webView.post(() -> webView.loadUrl("https://localhost/customer/index.html"));
+                webView.post(() -> {
+                    String current = webView.getUrl();
+                    if (current == null || !current.contains("/customer/")) {
+                        webView.loadUrl("https://localhost/customer/index.html");
+                    }
+                });
             }
         }
 

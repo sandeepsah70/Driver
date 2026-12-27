@@ -50,7 +50,7 @@ public class DutyForegroundService extends Service implements LocationListener {
     private static final int ORDER_NOTIF_ID = 7002;
     private static final String PREFS_NAME = "sai_seva_duty_prefs";
     private static final String PREF_ALERTED_IDS = "alerted_order_ids_csv";
-    private static final long POLL_INTERVAL_MS = 8000L;
+    private static final long POLL_INTERVAL_MS = 15000L;
     private static final long STALE_ORDER_MAX_AGE_MS = 10L * 60L * 1000L; // Ignore orders older than 10 min
 
     private PowerManager.WakeLock wakeLock;
