@@ -1163,7 +1163,21 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
     rentalHours: merged.rentalHours,
     rentalStartTime: merged.rentalStartTime,
     paymentMode: r.payment_mode || r.payment_scheme || 'Cash / UPI',
-    isHospitalBooking: Boolean(telemetry?.isHospitalBooking || r.kind === 'Hospital Ambulance'),
+    isHospitalBooking: Boolean(
+      String(r.id || '').startsWith('HAMB-') ||
+        telemetry?.isHospitalBooking ||
+        telemetry?.source === 'hospital' ||
+        r.kind === 'Hospital Ambulance'
+    ),
+    bookingSource:
+      String(r.id || '').startsWith('HAMB-') ||
+      telemetry?.isHospitalBooking ||
+      telemetry?.source === 'hospital' ||
+      r.kind === 'Hospital Ambulance'
+        ? 'hospital'
+        : 'customer',
+    linkedHospitalName:
+      telemetry?.linkedHospitalName || telemetry?.hospitalDetails?.name || '',
     rating: 4.9,
     pickup: r.pickup || 'Pickup Location',
     drop: r.drop_location || 'Drop Location',

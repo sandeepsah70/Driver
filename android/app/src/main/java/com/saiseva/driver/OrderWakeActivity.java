@@ -95,14 +95,15 @@ public class OrderWakeActivity extends Activity {
         card.setBackground(cardBg);
         card.setPadding(dp(20), dp(24), dp(20), dp(20));
 
+        boolean isHospitalOrder = orderId.startsWith("HAMB-");
         TextView badge = new TextView(this);
-        badge.setText("URGENT AMBULANCE ORDER");
+        badge.setText(isHospitalOrder ? "HOSPITAL AMBULANCE ORDER" : "CUSTOMER AMBULANCE ORDER");
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(12);
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         badge.setGravity(Gravity.CENTER);
         GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setColor(Color.parseColor("#DC2626"));
+        badgeBg.setColor(Color.parseColor(isHospitalOrder ? "#1D4ED8" : "#DC2626"));
         badgeBg.setCornerRadius(dp(99));
         badge.setBackground(badgeBg);
         badge.setPadding(dp(12), dp(6), dp(12), dp(6));

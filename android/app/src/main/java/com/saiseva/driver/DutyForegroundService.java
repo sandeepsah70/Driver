@@ -30,6 +30,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -48,7 +49,9 @@ public class DutyForegroundService extends Service implements LocationListener {
     private static final int DUTY_NOTIF_ID = 7001;
     private static final int ORDER_NOTIF_ID = 7002;
     private static final String PREFS_NAME = "sai_seva_duty_prefs";
+    private static final String PREF_ALERTED_IDS = "alerted_order_ids_csv";
     private static final long POLL_INTERVAL_MS = 8000L;
+    private static final long STALE_ORDER_MAX_AGE_MS = 10L * 60L * 1000L; // Ignore orders older than 10 min
 
     private PowerManager.WakeLock wakeLock;
     private LocationManager locationManager;
@@ -65,6 +68,12 @@ public class DutyForegroundService extends Service implements LocationListener {
         @Override
         public void run() {
             if (!running) return;
+            boolean onDuty = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean("on_duty", false);
+            if (!onDuty) {
+                stopDutyInternal();
+                stopSelf();
+                return;
+            }
             if (!supabaseUrl.isEmpty() && !supabaseKey.isEmpty()) {
                 executor.execute(() -> checkPendingOrders());
             }
@@ -77,7 +86,38 @@ public class DutyForegroundService extends Service implements LocationListener {
         super.onCreate();
         handler = new Handler(Looper.getMainLooper());
         executor = Executors.newSingleThreadExecutor();
+        loadAlertedIds();
         createNotificationChannels();
+    }
+
+    private void loadAlertedIds() {
+        try {
+            String csv = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(PREF_ALERTED_IDS, "");
+            if (csv != null && !csv.isEmpty()) {
+                for (String id : csv.split(",")) {
+                    if (!id.trim().isEmpty()) alertedOrderIds.add(id.trim());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void persistAlertedId(String id) {
+        alertedOrderIds.add(id);
+        try {
+            StringBuilder sb = new StringBuilder();
+            int count = 0;
+            for (String item : alertedOrderIds) {
+                if (count++ >= 120) break;
+                if (sb.length() > 0) sb.append(",");
+                sb.append(item);
+            }
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                    .edit()
+                    .putString(PREF_ALERTED_IDS, sb.toString())
+                    .apply();
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -101,15 +141,20 @@ public class DutyForegroundService extends Service implements LocationListener {
             ed.putString(EXTRA_SUPABASE_URL, supabaseUrl);
             ed.putString(EXTRA_SUPABASE_KEY, supabaseKey);
             ed.putBoolean("on_duty", true);
+            ed.putLong("duty_started_ts", System.currentTimeMillis());
             ed.apply();
         } else {
             SharedPreferences sp = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!sp.getBoolean("on_duty", false)) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             driverId = sp.getString(EXTRA_DRIVER_ID, "");
             supabaseUrl = sp.getString(EXTRA_SUPABASE_URL, "");
             supabaseKey = sp.getString(EXTRA_SUPABASE_KEY, "");
         }
 
-        Notification notification = buildDutyNotification("Online • Live GPS & Order Alerts Active");
+        Notification notification = buildDutyNotification("Online • Customer + Hospital Alerts Active");
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(DUTY_NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         } else {
@@ -142,7 +187,7 @@ public class DutyForegroundService extends Service implements LocationListener {
                 "Urgent New Booking Alerts",
                 NotificationManager.IMPORTANCE_HIGH
         );
-        alertChannel.setDescription("High-priority wake alerts for incoming ambulance orders");
+        alertChannel.setDescription("High-priority wake alerts for incoming Customer & Hospital ambulance orders");
         alertChannel.enableVibration(true);
         alertChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(alertChannel);
@@ -183,7 +228,7 @@ public class DutyForegroundService extends Service implements LocationListener {
             if (pm != null && (wakeLock == null || !wakeLock.isHeld())) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SaiSevaDriver:DutyWakeLock");
                 wakeLock.setReferenceCounted(false);
-                wakeLock.acquire(12 * 60 * 60 * 1000L); // up to 12h shift
+                wakeLock.acquire(12 * 60 * 60 * 1000L);
             }
         } catch (Exception e) {
             Log.w(TAG, "WakeLock failed", e);
@@ -226,12 +271,25 @@ public class DutyForegroundService extends Service implements LocationListener {
     @Override
     public void onStatusChanged(String provider, int status, Bundle extras) {}
 
+    private long parseUpdatedAtMs(String iso) {
+        try {
+            if (iso == null || iso.isEmpty()) return 0L;
+            return Instant.parse(iso).toEpochMilli();
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
     private void checkPendingOrders() {
+        // Strict Duty OFF guard: never wake driver if Off Duty
+        if (!running || !getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean("on_duty", false)) {
+            return;
+        }
         HttpURLConnection conn = null;
         try {
             String endpoint = supabaseUrl + "/rest/v1/customer_bookings"
                     + "?select=id,status,stage,category,pickup,drop_location,fare,driver_id,updated_at"
-                    + "&order=updated_at.desc&limit=10";
+                    + "&order=updated_at.desc&limit=12";
             URL url = new URL(endpoint);
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
@@ -250,7 +308,7 @@ public class DutyForegroundService extends Service implements LocationListener {
             br.close();
 
             JSONArray arr = new JSONArray(sb.toString());
-            // Check if this driver is already locked on an active booking
+            // Strict Driver 1-booking lock check
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
@@ -258,15 +316,22 @@ public class DutyForegroundService extends Service implements LocationListener {
                 String st = o.optString("status", "");
                 if (!driverId.isEmpty() && driverId.equals(dId)
                         && ("Accepted".equalsIgnoreCase(st) || "Ongoing".equalsIgnoreCase(st) || "Arrived".equalsIgnoreCase(st))) {
-                    return; // Driver strictly locked on 1 active booking
+                    return;
                 }
             }
 
+            long now = System.currentTimeMillis();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
                 if (o == null) continue;
                 String id = o.optString("id", "");
                 if (id.isEmpty() || alertedOrderIds.contains(id) || id.startsWith("BED-")) continue;
+                // Only wake for genuinely fresh Customer (AMB-*) or Hospital (HAMB-*) orders
+                long updatedMs = parseUpdatedAtMs(o.optString("updated_at", ""));
+                if (updatedMs > 0L && (now - updatedMs) > STALE_ORDER_MAX_AGE_MS) {
+                    persistAlertedId(id); // Remember stale order so it never rings later
+                    continue;
+                }
                 String st = o.optString("status", "");
                 String stg = o.optString("stage", "");
                 if (!("Pending Fare Offer".equalsIgnoreCase(st)
@@ -275,16 +340,12 @@ public class DutyForegroundService extends Service implements LocationListener {
                         || "searching".equalsIgnoreCase(stg))) {
                     continue;
                 }
-                alertedOrderIds.add(id);
-                if (alertedOrderIds.size() > 150) {
-                    alertedOrderIds.clear();
-                    alertedOrderIds.add(id);
-                }
+                persistAlertedId(id);
                 String pickup = o.optString("pickup", "Pickup Location");
                 String drop = o.optString("drop_location", "Destination");
                 String fare = String.valueOf(o.optInt("fare", 0));
                 showWakeOrderNotification(this, id, pickup, drop, fare);
-                break; // Alert one order at a time
+                break;
             }
         } catch (Exception e) {
             Log.w(TAG, "Order poll failed: " + e.getMessage());
@@ -294,6 +355,9 @@ public class DutyForegroundService extends Service implements LocationListener {
     }
 
     public static void showWakeOrderNotification(Context ctx, String orderId, String pickup, String drop, String fare) {
+        boolean isHospital = orderId != null && orderId.startsWith("HAMB-");
+        String title = (isHospital ? "HOSPITAL AMBULANCE ORDER • ₹" : "CUSTOMER AMBULANCE ORDER • ₹") + fare;
+
         Intent wakeIntent = new Intent(ctx, OrderWakeActivity.class);
         wakeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -311,7 +375,7 @@ public class DutyForegroundService extends Service implements LocationListener {
         );
 
         Notification notif = new NotificationCompat.Builder(ctx, ALERT_CHANNEL_ID)
-                .setContentTitle("NEW AMBULANCE ORDER • ₹" + fare)
+                .setContentTitle(title)
                 .setContentText(pickup + " → " + drop)
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -330,7 +394,6 @@ public class DutyForegroundService extends Service implements LocationListener {
         try {
             ctx.startActivity(wakeIntent);
         } catch (Exception ignored) {
-            // Android 14+ may rely on fullScreenIntent when backgrounded
         }
     }
 

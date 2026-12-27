@@ -1338,7 +1338,8 @@ const DARK_GOOGLE_MAP_STYLES = [
  */
 export function DriverDarkHomeMap({
   coords,
-  fallbackPlace = 'Indore, Madhya Pradesh',
+  isOnline = true,
+  fallbackPlace = 'Bhubaneswar, Odisha',
   todayEarnings = 0,
   ridesCompleted = 0,
   vehiclesAvailable = 1,
@@ -1347,6 +1348,8 @@ export function DriverDarkHomeMap({
   onOpenTrips,
   onOpenVehicle,
 }) {
+  const [tileStyle, setTileStyle] = useState('dark') // 'dark' | 'day' | 'gmap'
+  const [tileZoom, setTileZoom] = useState(14)
   const mapRef = useRef(null)
   const gMapObjRef = useRef(null)
   const markerRef = useRef(null)
@@ -1461,9 +1464,18 @@ export function DriverDarkHomeMap({
         }`}
       />
 
-      {/* Crisp Dark Google Road Tiles (pixel-exact, zero stretching, zero API billing needed) */}
-      {!sdkReady && (() => {
-        const z = 14
+      {/* Crisp Ola Partner-Style Google Road Map (Dark / Day / Live Google iframe, zero billing key needed) */}
+      {!sdkReady && tileStyle === 'gmap' ? (
+        <iframe
+          title="Driver Live Google Map"
+          src={`https://maps.google.com/maps?q=${encodeURIComponent(
+            `${center.lat},${center.lng}`
+          )}&z=${tileZoom}&output=embed`}
+          className="absolute inset-0 w-full h-full border-0 block"
+          referrerPolicy="no-referrer-when-downgrade"
+        />
+      ) : !sdkReady ? (() => {
+        const z = tileZoom
         const wc = latLngToWorld(center.lat, center.lng, z)
         const centerTx = Math.floor(wc.x / 256)
         const centerTy = Math.floor(wc.y / 256)
@@ -1483,10 +1495,14 @@ export function DriverDarkHomeMap({
           }
         }
         return (
-          <div className="absolute inset-0 bg-[#1b2838] flex items-center justify-center overflow-hidden">
+          <div className={`absolute inset-0 flex items-center justify-center overflow-hidden ${tileStyle === 'day' ? 'bg-slate-200' : 'bg-[#1b2838]'}`}>
             <div
               className="absolute inset-0 pointer-events-none"
-              style={{ filter: 'invert(90%) hue-rotate(185deg) saturate(0.75) brightness(0.88) contrast(1.05)' }}
+              style={
+                tileStyle === 'dark'
+                  ? { filter: 'invert(90%) hue-rotate(185deg) saturate(0.75) brightness(0.88) contrast(1.05)' }
+                  : undefined
+              }
             >
               {darkTiles.map((t) => (
                 <img
@@ -1511,29 +1527,85 @@ export function DriverDarkHomeMap({
               ))}
             </div>
             <div className="relative z-10 flex flex-col items-center">
-              <div className="w-24 h-24 rounded-full bg-blue-500/20 border border-blue-400/50 flex items-center justify-center animate-pulse">
+              <div className={`w-24 h-24 rounded-full border flex items-center justify-center ${isOnline ? 'bg-emerald-500/20 border-emerald-400/70 animate-pulse' : 'bg-slate-500/20 border-slate-400/60'}`}>
                 <div className="flex flex-col items-center">
-                  <AmbulanceIllustration className="w-14 h-9 drop-shadow-lg" sirenOn />
-                  <span className="w-3.5 h-3.5 rounded-full bg-blue-500 border-2 border-white shadow -mt-1" />
+                  <AmbulanceIllustration className="w-14 h-9 drop-shadow-lg" sirenOn={isOnline} />
+                  <span className={`w-3.5 h-3.5 rounded-full border-2 border-white shadow -mt-1 ${isOnline ? 'bg-emerald-500' : 'bg-slate-500'}`} />
                 </div>
               </div>
             </div>
           </div>
         )
-      })()}
+      })() : null}
 
-      {/* Top-Right Recenter GPS Button */}
-      <button
-        type="button"
-        onClick={() => {
-          onDetectGps?.()
-          if (gMapObjRef.current) gMapObjRef.current.panTo(center)
-        }}
-        className="absolute top-4 right-4 z-20 w-11 h-11 rounded-xl bg-slate-200/95 hover:bg-white text-slate-800 shadow-lg flex items-center justify-center cursor-pointer"
-        title="Center on Current GPS"
-      >
-        <Crosshair className="w-5 h-5" />
-      </button>
+      {/* Top-Left Live Partner Status + Day/Dark/Google Switcher */}
+      <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5 items-start">
+        <div
+          className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-lg border flex items-center gap-1.5 ${
+            isOnline
+              ? 'bg-slate-900/90 text-lime-300 border-emerald-500/50'
+              : 'bg-slate-900/85 text-slate-300 border-slate-600'
+          }`}
+        >
+          <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-lime-400 animate-pulse' : 'bg-slate-400'}`} />
+          <span>{isOnline ? 'ONLINE • Customer + Hospital Live' : 'OFFLINE • No Orders'}</span>
+        </div>
+        {!sdkReady && (
+          <div className="flex bg-white/95 p-0.5 rounded-full shadow-md border border-slate-200 text-[10px] font-extrabold">
+            {[
+              { id: 'dark', label: 'Dark' },
+              { id: 'day', label: 'Day' },
+              { id: 'gmap', label: 'Google' },
+            ].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setTileStyle(m.id)}
+                className={`px-2.5 py-0.5 rounded-full cursor-pointer transition ${
+                  tileStyle === m.id ? 'bg-slate-900 text-lime-300' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Top-Right Recenter GPS + Zoom +/- Controls (Ola Partner Map UX) */}
+      <div className="absolute top-3 right-3 z-20 flex flex-col gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            onDetectGps?.()
+            if (gMapObjRef.current) gMapObjRef.current.panTo(center)
+          }}
+          className="w-10 h-10 rounded-xl bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center cursor-pointer border border-slate-200"
+          title="Center on Current GPS"
+        >
+          <Crosshair className="w-5 h-5 text-blue-700" />
+        </button>
+        {!sdkReady && (
+          <div className="flex flex-col bg-white/95 rounded-xl shadow-lg border border-slate-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setTileZoom((z) => Math.min(18, z + 1))}
+              className="w-10 h-9 flex items-center justify-center text-slate-800 hover:bg-slate-100 cursor-pointer border-b border-slate-200"
+              aria-label="Zoom in"
+            >
+              <Plus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTileZoom((z) => Math.max(10, z - 1))}
+              className="w-10 h-9 flex items-center justify-center text-slate-800 hover:bg-slate-100 cursor-pointer"
+              aria-label="Zoom out"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {/* Bottom 3 White Floating Summary Cards (Matching Screenshot 1) */}
       <div className="absolute inset-x-3 bottom-4 z-20 grid grid-cols-3 gap-2.5">

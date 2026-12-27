@@ -68,26 +68,7 @@ export function HomeScreen({
 
   return (
     <div className="space-y-4">
-      {/* If Driver is OFF DUTY while live Customer Bookings are waiting */}
-      {!state.isOnline && waitingLiveOrdersCount > 0 && (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
-          <div>
-            <div className="text-xs font-extrabold text-amber-900">
-              {waitingLiveOrdersCount} Live Customer Booking{waitingLiveOrdersCount > 1 ? 's' : ''} Waiting!
-            </div>
-            <div className="text-[11px] font-semibold text-amber-700 mt-0.5">
-              You are currently OFF DUTY — Go Online to receive Pickup &amp; Drop details with sound
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onToggleOnline}
-            className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shrink-0 cursor-pointer"
-          >
-            Go ON DUTY
-          </button>
-        </div>
-      )}
+      {/* Duty OFF: clean offline card — do NOT show stale waiting orders when driver is OFF DUTY */}
 
       {/* Priority Incoming New Inquiry Card right at top of Home Page (Only when Driver is UNLOCKED) */}
       {topInquiry && (
@@ -97,6 +78,15 @@ export function HomeScreen({
               <span className="px-2.5 py-1 rounded-full bg-red-600 text-white text-[11px] font-extrabold flex items-center gap-1 animate-pulse">
                 <ShieldAlert className="w-3.5 h-3.5" />
                 {t.newInquiry} ({state.availableInquiries.length})
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold text-white ${
+                  topInquiry.isHospitalBooking ? 'bg-blue-700' : 'bg-emerald-700'
+                }`}
+              >
+                {topInquiry.isHospitalBooking
+                  ? `HOSPITAL${topInquiry.linkedHospitalName ? `: ${topInquiry.linkedHospitalName}` : ''}`
+                  : 'CUSTOMER'}
               </span>
               <span
                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
@@ -422,10 +412,11 @@ export function HomeScreen({
         </div>
       )}
 
-      {/* Dark-Theme Live Google Map with Ambulance Marker + Floating KPI Cards (Matching Screenshot 1) */}
+      {/* Ola Partner-Style Live Google Road Map (Day / Dark / Google Live + Zoom + GPS Recenter + Dual Source Badge) */}
       <DriverDarkHomeMap
         coords={coords}
-        fallbackPlace={state.goToAddress || 'Indore, Madhya Pradesh'}
+        isOnline={state.isOnline}
+        fallbackPlace={state.goToAddress || 'Bhubaneswar, Odisha'}
         todayEarnings={state.todayEarnings}
         ridesCompleted={state.tripHistory.filter((h) => h.status === 'Completed').length}
         vehiclesAvailable={state.activeTrip ? 0 : state.isOnline ? 1 : 0}

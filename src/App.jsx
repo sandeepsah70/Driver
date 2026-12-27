@@ -233,6 +233,11 @@ export function App() {
     }, 3000)
   }, [])
 
+  const isOnlineRef = React.useRef(state.isOnline)
+  useEffect(() => {
+    isOnlineRef.current = state.isOnline
+  }, [state.isOnline])
+
   // Keep tripHistoryRef + closedTripIdsRef always fresh (prevents stale closure bringing back completed trips!)
   useEffect(() => {
     tripHistoryRef.current = state.tripHistory || []
@@ -598,14 +603,27 @@ export function App() {
         return
       }
 
-      // 2. Driver is UNLOCKED: Fetch only Pending / Unassigned bookings matching Admin-assigned categories (excluding ALL closed/history trips!)
+      // STRICT DUTY OFF LOCK: When Driver is OFF DUTY, NEVER fetch new bookings, NEVER ring, NEVER show waiting orders!
+      if (!isOnlineRef.current) {
+        stopOrderRingtone()
+        stopNativeOrderAlarm()
+        setRingingOrderId(null)
+        setState((prev) =>
+          prev.availableInquiries.length > 0 ? { ...prev, availableInquiries: [] } : prev
+        )
+        return
+      }
+
+      // 2. Driver is UNLOCKED & ON DUTY: Fetch only Pending / Unassigned bookings (Customer AMB-* & Hospital HAMB-*)
       const pending = await fetchPendingCustomerOrders({
         driverId,
         fallbackEnabledServices: state.enabledServices,
         fallbackVehicleName: state.vehicle?.name || '',
         excludeIds: excludedIds,
       })
-      const cleanPending = pending.filter((o) => o?.id && !excludedIds.has(String(o.id)))
+      const cleanPending = pending.filter(
+        (o) => o?.id && !excludedIds.has(String(o.id)) && !rejectedOrderIdsRef.current.has(String(o.id))
+      )
       // Check if any Price Quote / Rental Offer sent by this driver was rejected by Customer
       for (const ord of cleanPending) {
         fetchBookingTelemetry(ord.id).then((tel) => {
@@ -657,7 +675,7 @@ export function App() {
       const freshOrder = brandNewOrders[0] || null
 
       setState((prev) => {
-        if (prev.activeTrip || completingTripRef.current) {
+        if (!prev.isOnline || prev.activeTrip || completingTripRef.current) {
           return prev.availableInquiries.length ? { ...prev, availableInquiries: [] } : prev
         }
         let hasBrandNew = false
@@ -744,7 +762,7 @@ export function App() {
       supabase.removeChannel(channel)
       if (bc) bc.close()
     }
-  }, [state.screen, state.activeTrip?.id, state.driver?.driverId, orderSoundEnabled, showToast])
+  }, [state.screen, state.isOnline, state.activeTrip?.id, state.driver?.driverId, orderSoundEnabled, showToast])
 
   // STRICT SINGLE-RING CONTROLLER:
   // Ring ONLY when `ringingOrderId` is actively set for a genuinely NEW, unquoted, undismissed order.
@@ -967,6 +985,10 @@ export function App() {
         stopOrderRingtone()
         stopNativeOrderAlarm()
         setRingingOrderId(null)
+        setDismissedPopupIds((dPrev) => {
+          const ids = (prev.availableInquiries || []).map((o) => o?.id).filter(Boolean)
+          return Array.from(new Set([...dPrev, ...ids]))
+        })
       }
       showToast(
         nextOnline ? 'You are now On Duty & Online' : 'You are now Off Duty',
@@ -2333,8 +2355,16 @@ export function App() {
                   <ShieldAlert className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold text-red-600 uppercase tracking-wider leading-none">
-                    New Booking Alert
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold text-white uppercase tracking-wider leading-none ${
+                        activeIncomingPopup.isHospitalBooking ? 'bg-blue-700' : 'bg-emerald-700'
+                      }`}
+                    >
+                      {activeIncomingPopup.isHospitalBooking
+                        ? `HOSPITAL ORDER${activeIncomingPopup.linkedHospitalName ? ` • ${activeIncomingPopup.linkedHospitalName}` : ''}`
+                        : 'CUSTOMER ORDER'}
+                    </span>
                   </div>
                   <div className="font-display font-extrabold text-sm sm:text-base text-slate-900 truncate mt-0.5">
                     {activeIncomingPopup.serviceType}
