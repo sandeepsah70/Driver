@@ -32,6 +32,10 @@ android {
             dimension "app"
             applicationId "com.saiseva.customer"
         }
+        hospital {
+            dimension "app"
+            applicationId "com.saiseva.hospital"
+        }
     }
     buildTypes {
         release {

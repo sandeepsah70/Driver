@@ -47,6 +47,10 @@ import { HELPLINE_NUMBER } from '../customer/customerData'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import { HospitalAmbulanceDispatchPanel } from './HospitalAmbulanceDispatchPanel'
 import {
+  startNativeHospitalService,
+  stopNativeHospitalService,
+} from '../lib/nativeAndroidBridge'
+import {
   calcHospitalCommissionFee,
   computeAutoForwardedRequests,
   DEFAULT_HOSPITALS,
@@ -352,7 +356,11 @@ export default function HospitalApp() {
 
   // Always-active Driver Offer watcher across ALL Hospital Panel tabs (Incoming, Dispatch, Wallet, Accept)
   useEffect(() => {
-    if (!currentHospitalId) return
+    if (!currentHospitalId) {
+      stopNativeHospitalService()
+      return
+    }
+    startNativeHospitalService(currentHospitalId)
     let active = true
     const syncHamb = async () => {
       try {
@@ -894,8 +902,39 @@ export default function HospitalApp() {
     showToast('Call forwarded to next hospital in queue', 'info')
   }
 
+  // Android hardware / gesture Back button support for Hospital APK
+  useEffect(() => {
+    window.__saiSevaHandleNativeBack = () => {
+      if (docPreviewModal) {
+        setDocPreviewModal(null)
+        return true
+      }
+      if (virtualCallModal) {
+        setVirtualCallModal(null)
+        return true
+      }
+      if (cancelModal) {
+        setCancelModal(null)
+        return true
+      }
+      if (hospNavModal) {
+        setHospNavModal(null)
+        return true
+      }
+      if (activeTab !== 'incoming') {
+        setActiveTab('incoming')
+        return true
+      }
+      return false
+    }
+    return () => {
+      delete window.__saiSevaHandleNativeBack
+    }
+  }, [docPreviewModal, virtualCallModal, cancelModal, hospNavModal, activeTab])
+
   const handleLogout = () => {
     stopHospitalRingtone()
+    stopNativeHospitalService()
     setCurrentHospitalId('')
     try {
       sessionStorage.removeItem(HOSPITAL_SESSION_KEY)
@@ -2321,8 +2360,8 @@ export default function HospitalApp() {
         const timeLabel = `${Math.floor(secLeft / 60)}:${String(secLeft % 60).padStart(2, '0')}`
         const pct = Math.min(100, (secLeft / HOSPITAL_ACCEPT_TIMEOUT_SEC) * 100)
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-500 ring-4 ring-rose-500/25 space-y-4">
+          <div className="saiseva-modal-overlay fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="saiseva-modal-scroll bg-white rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border-2 border-rose-500 ring-4 ring-rose-500/25 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center animate-bounce shrink-0">
@@ -2494,8 +2533,8 @@ export default function HospitalApp() {
 
       {/* Always-Active Driver Offer Price Approval Popup (works on ANY Hospital tab!) */}
       {activeHospDriverOffer && (
-        <div className="fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-emerald-500 space-y-4">
+        <div className="saiseva-modal-overlay fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="saiseva-modal-scroll bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-emerald-500 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
@@ -2569,8 +2608,28 @@ export default function HospitalApp() {
                       )
                       setDismissedHospOfferIds((p) => [...p, acceptedOffer.offerId])
                       setActiveTab('accepted')
+                      // Auto-open live turn-by-turn Ambulance tracking modal immediately after Accept Offer
+                      setHospNavModal({
+                        order: {
+                          ...activeHospDriverOffer.order,
+                          status: 'Accepted',
+                          stage: 'accepted',
+                          fare: res.fare,
+                          driver_id: acceptedOffer.driverId,
+                          driver_name: acceptedOffer.driverName,
+                          vehicle_number: acceptedOffer.vehicleNumber || activeHospDriverOffer.order.vehicle_number,
+                        },
+                        tel: {
+                          ...(hospAmbTelemetry[acceptedOrdId] || {}),
+                          driverName: acceptedOffer.driverName,
+                          driverCoords:
+                            hospAmbTelemetry[acceptedOrdId]?.driverCoords ||
+                            acceptedOffer.driverCoords ||
+                            null,
+                        },
+                      })
                       showToast(
-                        `Deal Done (₹${res.fare})! Driver ${acceptedOffer.driverName} confirmed.`,
+                        `Deal Done (₹${res.fare})! Driver ${acceptedOffer.driverName} confirmed — Live Map opened.`,
                         'success'
                       )
                     } finally {
@@ -2721,6 +2780,9 @@ export default function HospitalApp() {
       <InAppNavigationModal
         open={Boolean(hospNavModal)}
         onClose={() => setHospNavModal(null)}
+        role="customer"
+        isInTrip={hospNavModal?.order?.stage === 'in_trip'}
+        lastUpdatedAt={hospNavModal?.tel?.driverGpsAt || null}
         title={
           hospNavModal?.order
             ? `${hospNavModal.order.id} • Live Pickup & Route Tracking`
@@ -2764,8 +2826,8 @@ export default function HospitalApp() {
 
       {/* Hospital Accepted Booking Mandatory Cancel Reason Modal */}
       {cancelModal && (
-        <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
+        <div className="saiseva-modal-overlay fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="saiseva-modal-scroll bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
             <div>
               <h3 className="font-display text-lg font-extrabold text-slate-900">
                 Cancel {cancelModal.type === 'hamb' ? 'Ambulance Order' : 'Bed Booking'}

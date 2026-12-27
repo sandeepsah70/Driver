@@ -91,6 +91,13 @@ public class MainActivity extends BridgeActivity {
                         webView.loadUrl("https://localhost/customer/index.html");
                     }
                 });
+            } else if ("com.saiseva.hospital".equals(getPackageName())) {
+                webView.post(() -> {
+                    String current = webView.getUrl();
+                    if (current == null || !current.contains("/hosptial/")) {
+                        webView.loadUrl("https://localhost/customer/admin/hosptial/index.html");
+                    }
+                });
             }
         }
 
@@ -178,6 +185,27 @@ public class MainActivity extends BridgeActivity {
         public void stopDutyService() {
             Intent svc = new Intent(MainActivity.this, DutyForegroundService.class);
             svc.setAction(DutyForegroundService.ACTION_STOP);
+            startService(svc);
+        }
+
+        @JavascriptInterface
+        public void startHospitalService(String hospitalId, String supabaseUrl, String supabaseKey) {
+            Intent svc = new Intent(MainActivity.this, HospitalForegroundService.class);
+            svc.setAction(HospitalForegroundService.ACTION_START);
+            svc.putExtra(HospitalForegroundService.EXTRA_HOSPITAL_ID, hospitalId != null ? hospitalId : "");
+            svc.putExtra(HospitalForegroundService.EXTRA_SUPABASE_URL, supabaseUrl != null ? supabaseUrl : "");
+            svc.putExtra(HospitalForegroundService.EXTRA_SUPABASE_KEY, supabaseKey != null ? supabaseKey : "");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+        }
+
+        @JavascriptInterface
+        public void stopHospitalService() {
+            Intent svc = new Intent(MainActivity.this, HospitalForegroundService.class);
+            svc.setAction(HospitalForegroundService.ACTION_STOP);
             startService(svc);
         }
 

@@ -81,3 +81,23 @@ export function requestNativeBatteryExemption() {
     return false
   }
 }
+
+export function startNativeHospitalService(hospitalId) {
+  if (!isNativeDriverApk()) return false
+  try {
+    window.SaiSevaNative.startHospitalService(String(hospitalId || ''), SUPABASE_URL, SUPABASE_KEY)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function stopNativeHospitalService() {
+  if (!isNativeDriverApk()) return false
+  try {
+    window.SaiSevaNative.stopHospitalService()
+    return true
+  } catch {
+    return false
+  }
+}
