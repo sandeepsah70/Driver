@@ -179,6 +179,28 @@ export default function HospitalApp() {
   const [hospRejectError, setHospRejectError] = useState('')
   const [dismissedHospOfferIds, setDismissedHospOfferIds] = useState([])
   const playedHospOfferIdsRef = React.useRef(new Set())
+  const [hospCancelledPopup, setHospCancelledPopup] = useState(null) // { id, by, reason, kind }
+  const seenHospCancelIdsRef = React.useRef((() => {
+    try {
+      const raw = localStorage.getItem('sai_seva_hosp_seen_cancels_v1')
+      const arr = raw ? JSON.parse(raw) : []
+      return new Set(Array.isArray(arr) ? arr.map(String) : [])
+    } catch {
+      return new Set()
+    }
+  })())
+  const markHospCancelSeen = React.useCallback((id) => {
+    if (!id) return
+    seenHospCancelIdsRef.current.add(String(id))
+    try {
+      localStorage.setItem(
+        'sai_seva_hosp_seen_cancels_v1',
+        JSON.stringify(Array.from(seenHospCancelIdsRef.current).slice(-200))
+      )
+    } catch {
+      // ignore
+    }
+  }, [])
   const markBedHandled = React.useCallback((id) => {
     if (!id) return
     handledBedIdsRef.current.add(String(id))
@@ -209,7 +231,7 @@ export default function HospitalApp() {
 
   const syncAll = useCallback(async (forceCfg = false) => {
     const startedAt = Date.now()
-    const shouldFetchCfg = forceCfg || startedAt - lastCfgSyncTsRef.current > 30000
+    const shouldFetchCfg = forceCfg || startedAt - lastCfgSyncTsRef.current > 60000
     const [accts, reqs, cfgRes] = await Promise.all([
       fetchHospitalAccounts(),
       fetchHospitalRequests(),
@@ -385,7 +407,23 @@ export default function HospitalApp() {
           })
           setHospAmbOrders(mine)
           for (const r of mine) {
-            const offer = telMap?.[r.id]?.rentalFareOffer || telMap?.[r.id]?.priceQuote
+            const telRow = telMap?.[r.id] || {}
+            // Detect Driver cancellation of Hospital-booked ambulance -> show popup ONCE with reason
+            if (
+              String(r.status || '') === 'Cancelled' &&
+              telRow?.cancelledBy !== 'hospital' &&
+              !seenHospCancelIdsRef.current.has(String(r.id))
+            ) {
+              markHospCancelSeen(r.id)
+              playAlertTone('booking_cancelled')
+              setHospCancelledPopup({
+                id: r.id,
+                by: telRow?.cancelledBy === 'customer' ? 'Customer' : 'Driver',
+                reason: String(telRow?.cancelReason || 'Cancelled by driver — no reason entered.'),
+                kind: 'Ambulance Booking',
+              })
+            }
+            const offer = telRow?.rentalFareOffer || telRow?.priceQuote
             if (
               offer?.status === 'pending_customer_approval' &&
               offer?.offerId &&
@@ -409,12 +447,19 @@ export default function HospitalApp() {
       }
     }
     syncHamb()
-    const timer = window.setInterval(syncHamb, 10000)
+    const timer = window.setInterval(syncHamb, 6000)
+    const hambChannel = supabase
+      .channel(`hospital-hamb-realtime-${currentHospitalId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_bookings' }, () => {
+        syncHamb()
+      })
+      .subscribe()
     return () => {
       active = false
       window.clearInterval(timer)
+      supabase.removeChannel(hambChannel)
     }
-  }, [currentHospitalId, hospSentOrders, showToast])
+  }, [currentHospitalId, hospSentOrders, showToast, markHospCancelSeen])
 
   const activeHospDriverOffer = useMemo(() => {
     for (const r of hospAmbOrders) {
@@ -1923,6 +1968,46 @@ export default function HospitalApp() {
                           </div>
                           {isConfirmed && !isClosed && (
                             <div className="space-y-2">
+                              {/* Pickup OTP / Drop OTP Box for Hospital Staff -> Driver Verification */}
+                              {ord.stage !== 'in_trip' ? (
+                                <div className="rounded-xl bg-amber-50 border-2 border-amber-300 px-3 py-2.5 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <KeyRound className="w-4 h-4 text-amber-700 shrink-0" />
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                                        {ord.stage === 'arrived'
+                                          ? 'Driver Pickup par aa gaye — OTP dein!'
+                                          : ord.stage === 'otp_verified'
+                                          ? 'Pickup OTP Verified ✓'
+                                          : 'Pickup Start OTP (Driver ko batayein)'}
+                                      </div>
+                                      <div className="text-[11px] font-semibold text-slate-600 truncate">
+                                        {tel.driverName || ord.driver_name || 'Assigned Driver'} • {tel.vehicleNumber || ord.vehicle_number || 'Ambulance'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="font-mono text-lg font-extrabold px-2.5 py-1 rounded-lg bg-white border border-amber-400 text-slate-900 tracking-widest shrink-0">
+                                    {ord.otp || tel.pickupOtp || '----'}
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="rounded-xl bg-emerald-50 border-2 border-emerald-300 px-3 py-2.5 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                                    <div className="min-w-0">
+                                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+                                        Trip Ongoing • Drop OTP (Hospital / Destination)
+                                      </div>
+                                      <div className="text-[11px] font-semibold text-slate-600 truncate">
+                                        {tel.driverName || ord.driver_name || 'Assigned Driver'} • {tel.vehicleNumber || ord.vehicle_number || 'Ambulance'}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="font-mono text-lg font-extrabold px-2.5 py-1 rounded-lg bg-white border border-emerald-400 text-emerald-900 tracking-widest shrink-0">
+                                    {tel.dropOtp || '----'}
+                                  </span>
+                                </div>
+                              )}
                               <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
                                 <GoogleLiveAmbulanceMap
                                   pickup={ord.pickup}
@@ -1934,14 +2019,14 @@ export default function HospitalApp() {
                                   heightClass="h-44 sm:h-52"
                                 />
                               </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div className="grid grid-cols-2 gap-2">
                                 <button
                                   type="button"
                                   onClick={() => setHospNavModal({ order: ord, tel })}
-                                  className="w-full py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                                  className="w-full py-2.5 px-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                                 >
-                                  <MapPin className="w-3.5 h-3.5" />
-                                  Navigate to Pickup Location (In-App Map)
+                                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Live Map</span>
                                 </button>
                                 <button
                                   type="button"
@@ -1950,10 +2035,10 @@ export default function HospitalApp() {
                                     setCancelReasonErr('')
                                     setCancelModal({ type: 'hamb', item: ord })
                                   }}
-                                  className="w-full py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                  className="w-full py-2.5 px-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                  Cancel Booking
+                                  <X className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Cancel</span>
                                 </button>
                               </div>
                             </div>
@@ -2872,6 +2957,43 @@ export default function HospitalApp() {
                 {cancelBusy ? 'Cancelling...' : 'Confirm Cancel'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Cancellation Reason Alert Popup for Hospital App */}
+      {hospCancelledPopup && (
+        <div className="saiseva-modal-overlay fixed inset-0 z-[80] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="saiseva-modal-scroll bg-white rounded-3xl max-w-sm w-full p-5 text-center shadow-2xl border-2 border-red-500 space-y-4">
+            <div className="w-14 h-14 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center">
+              <X className="w-8 h-8 stroke-[2.5]" />
+            </div>
+            <div className="space-y-1">
+              <div className="inline-flex px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-extrabold uppercase">
+                {hospCancelledPopup.kind} Cancelled
+              </div>
+              <h3 className="font-display text-xl font-extrabold text-red-700">
+                Cancelled by {hospCancelledPopup.by}
+              </h3>
+              <p className="text-xs font-semibold text-slate-600">
+                Booking ID: <strong>{hospCancelledPopup.id}</strong>
+              </p>
+            </div>
+            <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-left text-xs">
+              <span className="text-[10px] font-extrabold uppercase text-red-700 block">
+                Cancellation Reason
+              </span>
+              <span className="font-bold text-slate-900 break-words mt-0.5 block">
+                {hospCancelledPopup.reason}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHospCancelledPopup(null)}
+              className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-black text-white font-extrabold text-sm cursor-pointer"
+            >
+              OK, Got It
+            </button>
           </div>
         </div>
       )}
