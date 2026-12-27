@@ -72,6 +72,9 @@ public class MainActivity extends BridgeActivity {
             settings.setTextZoom(100);
             webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
             webView.addJavascriptInterface(new SaiSevaNativeBridge(), "SaiSevaNative");
+            if ("com.saiseva.customer".equals(getPackageName())) {
+                webView.post(() -> webView.loadUrl("https://localhost/customer/index.html"));
+            }
         }
 
         // Route Android hardware / gesture Back button into the React Driver App back stack first

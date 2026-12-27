@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sai Seva Ambulance</string>
+    <string name="title_activity_main">Sai Seva Ambulance</string>
+    <string name="package_name">com.saiseva.customer</string>
+    <string name="custom_url_scheme">com.saiseva.customer</string>
+</resources>

@@ -525,7 +525,29 @@ export default function CustomerApp() {
       window.history.pushState({ saiseva: true, screen: 'app', tab: 'home' }, '')
     }
     window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
+    window.__saiSevaHandleNativeBack = () => {
+      if (drawerOpen) {
+        setDrawerOpen(false)
+        return true
+      }
+      if (activeCall) {
+        setActiveCall(null)
+        return true
+      }
+      if (state.screen === 'auth') {
+        setState((prev) => ({ ...prev, screen: 'splash' }))
+        return true
+      }
+      if (state.screen === 'app' && state.activeTab !== 'home') {
+        setState((prev) => ({ ...prev, activeTab: 'home' }))
+        return true
+      }
+      return false
+    }
+    return () => {
+      window.removeEventListener('popstate', onPopState)
+      delete window.__saiSevaHandleNativeBack
+    }
   }, [drawerOpen, activeCall, state.screen, state.activeTab])
 
   const detectGps = () => {
