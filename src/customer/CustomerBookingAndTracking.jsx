@@ -5,7 +5,6 @@ import {
   Box,
   Check,
   CheckCircle2,
-  Clock,
   Download,
   FileText,
   KeyRound,
@@ -21,7 +20,6 @@ import {
   ShieldCheck,
   Snowflake,
   Star,
-  User,
   Users,
   Wind,
 } from 'lucide-react'
@@ -40,7 +38,6 @@ import {
   AMBULANCE_CATALOG,
   getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
-  RENTAL_TIME_SLOTS,
   SOS_NUMBER,
 } from './customerData'
 
@@ -50,21 +47,42 @@ export function BookAmbulanceScreen({
   bookedVehicleNames = [],
   showRouteMap = false,
   onBack,
-  onUpdateField,
-  onSelectCategory,
   onSelectVehicle,
   onToggleAddon,
   onChangeAddonField,
   onConfirmBooking,
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
+  const [blsSubFilter, setBlsSubFilter] = useState(() => {
+    const picked = (AMBULANCE_CATALOG.BLS || []).find((v) => v.id === state.selectedVehicleId)
+    return picked?.subCategory || 'Micro'
+  }) // 'Micro' | 'Mini' | 'Big'
+  const [deadBodySubFilter, setDeadBodySubFilter] = useState('All') // 'All' | 'Micro' | 'Mini' | 'Big Ambulance' | 'Swarguthaa Special Van'
+
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
     pickupCoords: state.pickupCoords || null,
     dropCoords: state.dropCoords || null,
   })
-  const cat = state.selectedCategory || 'BLS'
-  const rawVehicles = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
+
+  // Normalize category cleanly: ONLY Normal Ambulance ('BLS') or Dead Body / Swarguthaa ('Dead Body')
+  const isDeadBodyFlow = state.selectedCategory === 'Dead Body'
+  const cat = isDeadBodyFlow ? 'Dead Body' : 'BLS'
+
   const fareOverrides = adminConfig?.vehicleFares || []
+  const addonPricing = adminConfig?.addonAndSpecialPricing || {}
+  const oxygenPrice = Number(addonPricing.oxygenPrice ?? 250)
+  const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
+  const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
+  const fridgeBoxAvailable = addonPricing.fridgeBoxAvailable !== false
+  const swarguthaaPrice = Number(addonPricing.swarguthaaSpecialVanPrice ?? 1800)
+  const swarguthaaAvailable = addonPricing.swarguthaaSpecialVanAvailable !== false
+  const acPrice = Number(addonPricing.acPrice ?? 200)
+
+  const distanceLimits = adminConfig?.categoryDistanceLimits || {}
+  const microMaxKm = Math.max(1, Number(distanceLimits.microMaxKm ?? 40))
+  const miniMaxKm = Math.max(1, Number(distanceLimits.miniMaxKm ?? 50))
+  const bigMaxKm = Math.max(1, Number(distanceLimits.bigMaxKm ?? 100))
+
   const pCoords =
     state.pickupCoords ||
     parseOrLookupLocalCoords(state.pickupAddress, { lat: 22.7196, lng: 75.8577 })
@@ -72,90 +90,100 @@ export function BookAmbulanceScreen({
     state.dropCoords ||
     parseOrLookupLocalCoords(state.dropAddress, { lat: 22.7533, lng: 75.8937 })
   const tripDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
-  const defaultPerKmByCat = {
-    BLS: 25,
-    ICU: 60,
-    'Dead Body': 30,
-    Rental: 25,
-  }
-  const vehicles = rawVehicles
+
+  // PART 1: Normal Ambulance BLS vehicles grouped strictly into Micro, Mini & Big
+  const NORMAL_BLS_IDS = [
+    'bls_omni',
+    'bls_eeco',
+    'bls_bolero',
+    'bls_travello',
+    'bls_innova',
+    'bls_tempo',
+    'bls_winger',
+  ]
+  const rawPool = isDeadBodyFlow
+    ? AMBULANCE_CATALOG['Dead Body'] || []
+    : (AMBULANCE_CATALOG.BLS || []).filter((v) => NORMAL_BLS_IDS.includes(v.id))
+
+  const defaultPerKmByCat = { BLS: 25, 'Dead Body': 30 }
+
+  const allMappedVehicles = rawPool
     .map((v) => {
       const ov = fareOverrides.find(
         (f) => f.id === v.id || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
       )
-      if (!ov) {
-        return {
-          ...v,
-          perKmRate: defaultPerKmByCat[cat] || 25,
-        }
-      }
+      const isSwarguthaa = v.id === 'db_swargarath'
+      const baseFromAdmin = isSwarguthaa
+        ? swarguthaaPrice
+        : ov
+        ? Number(ov.baseFare || v.price)
+        : Number(v.price)
+      const hiddenByAdmin = isSwarguthaa
+        ? !swarguthaaAvailable
+        : ov
+        ? ov.active === false
+        : false
       return {
         ...v,
-        price: Number(ov.baseFare || v.price),
-        perKmRate: Number(ov.perKm || defaultPerKmByCat[cat] || 25),
-        hourlyRate: ov.hourlyRate > 0 ? Number(ov.hourlyRate) : v.hourlyRate,
-        hiddenByAdmin: ov.active === false,
+        price: baseFromAdmin,
+        perKmRate: Number(ov?.perKm || defaultPerKmByCat[cat] || 25),
+        hiddenByAdmin,
       }
     })
     .filter((v) => !v.hiddenByAdmin)
+
+  const vehicles = isDeadBodyFlow
+    ? deadBodySubFilter === 'All'
+      ? allMappedVehicles
+      : allMappedVehicles.filter((v) => v.subCategory === deadBodySubFilter)
+    : allMappedVehicles.filter((v) => v.subCategory === blsSubFilter)
+
   const chosenVehicle =
-    vehicles.find((v) => v.id === state.selectedVehicleId) || vehicles[0] || rawVehicles[0]
+    vehicles.find((v) => v.id === state.selectedVehicleId) ||
+    allMappedVehicles.find((v) => v.id === state.selectedVehicleId) ||
+    vehicles[0] ||
+    allMappedVehicles[0]
 
-  const addonPricing = adminConfig?.addonAndSpecialPricing || {}
-  const oxygenPrice = Number(addonPricing.oxygenPrice ?? 250)
-  const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
-  const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
-  const acPrice = Number(addonPricing.acPrice ?? 200)
-  const patientShiftingPrice = Number(addonPricing.patientShiftingPrice ?? 400)
-  const bedShiftingPrice = Number(addonPricing.bedShiftingPrice ?? 500)
-  const rentalBaseFare = Number(addonPricing.rentalBaseFare ?? 1000)
-  const rentalHourlyRate = Number(addonPricing.rentalHourlyRate ?? 500)
-
-  const getVehiclePriceBreakdown = (veh) => {
-    const ov = fareOverrides.find(
-      (f) => f.id === veh.id || f.vehicleName?.toLowerCase() === veh.name.toLowerCase()
-    )
-    const perKm = Number(veh.perKmRate || ov?.perKm || defaultPerKmByCat[cat] || 25)
-    if (cat === 'Rental') {
-      const hrFare =
-        ov && Number(ov.hourlyRate) > 0
-          ? Number(ov.hourlyRate) * (state.rentalHours || 2)
-          : Math.max(rentalBaseFare, rentalHourlyRate * (state.rentalHours || 2))
-      const kmExtra = Math.round(tripDistanceKm * perKm)
-      return { base: hrFare, perKm, kmCharge: kmExtra, total: hrFare + kmExtra }
-    }
-    const base = Number(veh.price || 500)
-    const kmCharge = Math.round(tripDistanceKm * perKm)
-    return { base, perKm, kmCharge, total: base + kmCharge }
+  const getMaxKmForSubCat = (sub) => {
+    const s = String(sub || '').toLowerCase()
+    if (s === 'micro') return microMaxKm
+    if (s === 'mini') return miniMaxKm
+    if (s === 'big') return bigMaxKm
+    return 0
   }
 
-  const getVehiclePrice = (veh) => getVehiclePriceBreakdown(veh).total
+  const activeMaxKm = isDeadBodyFlow ? 0 : getMaxKmForSubCat(chosenVehicle?.subCategory || blsSubFilter)
+  const exceedsDistanceLimit = !isDeadBodyFlow && activeMaxKm > 0 && tripDistanceKm > activeMaxKm
 
-  const chosenBreakdown = chosenVehicle
-    ? getVehiclePriceBreakdown(chosenVehicle)
-    : { base: 1200, perKm: 25, kmCharge: Math.round(tripDistanceKm * 25), total: 1200 + Math.round(tripDistanceKm * 25) }
-  const basePrice = chosenBreakdown.total
+  const getVehiclePrice = (veh) => {
+    const perKm = Number(veh?.perKmRate || defaultPerKmByCat[cat] || 25)
+    return Number(veh?.price || 500) + Math.round(tripDistanceKm * perKm)
+  }
+
+  const basePrice = chosenVehicle ? getVehiclePrice(chosenVehicle) : 1200
 
   let addonsTotal = 0
-  if ((cat === 'BLS' || cat === 'Rental') && state.addons.oxygen) {
-    addonsTotal += oxygenPrice
-  }
-  if (cat !== 'ICU' && state.addons.ac) {
-    addonsTotal += acPrice
-  }
-  if (cat === 'Dead Body' && state.addons.freezerBox) {
-    addonsTotal += fridgeBoxPrice
-  }
-  if (state.addons.patientShifting) {
-    addonsTotal += patientShiftingPrice
-  }
-  if (state.addons.bedShifting) {
-    addonsTotal += bedShiftingPrice
-  }
+  if (!isDeadBodyFlow && state.addons.oxygen) addonsTotal += oxygenPrice
+  if (state.addons.ac) addonsTotal += acPrice
+  if (isDeadBodyFlow && fridgeBoxAvailable && state.addons.freezerBox) addonsTotal += fridgeBoxPrice
   const shiftingCount = Number(state.addons.shiftingBoys || 0)
   addonsTotal += shiftingCount * shiftingBoyPrice
 
   const totalFare = basePrice + addonsTotal
+
+  const BLS_SUB_TABS = [
+    { key: 'Micro', label: 'Micro Ambulance', maxKm: microMaxKm, vehiclesHint: 'Omni, Eeco' },
+    { key: 'Mini', label: 'Mini Ambulance', maxKm: miniMaxKm, vehiclesHint: 'Bolero, Travello, Innova' },
+    { key: 'Big', label: 'Big Ambulance', maxKm: bigMaxKm, vehiclesHint: 'Tempo Traveller, Winger' },
+  ]
+
+  const DEAD_BODY_SUB_TABS = [
+    { key: 'All', label: `All (${allMappedVehicles.length})` },
+    { key: 'Micro', label: 'Micro' },
+    { key: 'Mini', label: 'Mini' },
+    { key: 'Big Ambulance', label: 'Big Ambulance' },
+    { key: 'Swarguthaa Special Van', label: 'Swarguthaa Special Van' },
+  ]
 
   return (
     <div className="space-y-3.5 w-full max-w-full min-w-0">
@@ -169,7 +197,7 @@ export function BookAmbulanceScreen({
             <ArrowLeft className="w-5 h-5" />
           </button>
           <h2 className="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
-            {showRouteMap ? 'Route & Select Ambulance' : 'Book Ambulance'}
+            {isDeadBodyFlow ? 'Swarguthaa / Dead Body Booking' : 'Normal Ambulance (BLS)'}
           </h2>
         </div>
         <a
@@ -181,12 +209,12 @@ export function BookAmbulanceScreen({
         </a>
       </div>
 
-      {/* Step-by-Step Route Map with Moving Ambulance Photo (when tapped from Home Book button) */}
+      {/* Step-by-Step Route Map with Moving Ambulance Photo */}
       {showRouteMap && (
         <div className="space-y-2.5">
           <div className="bg-white rounded-2xl border border-slate-200 px-3 py-2 grid grid-cols-3 gap-1 text-center text-[10px] sm:text-xs font-bold">
             <div className="text-green-700">1. Route Map ✓</div>
-            <div className="text-slate-900">2. Select Ambulance</div>
+            <div className="text-slate-900">2. Select Vehicle</div>
             <div className="text-slate-400">3. Confirm &amp; Track</div>
           </div>
 
@@ -201,195 +229,196 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* 4 Category Tabs: BLS | ICU | Dead Body | Rental (Outstation removed from Customer App) */}
-      <div className="grid grid-cols-4 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs gap-1">
-        {['BLS', 'ICU', 'Dead Body', 'Rental'].map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => onSelectCategory(tab)}
-            className={`py-2 px-1 rounded-xl text-[11px] sm:text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-              cat === tab
-                ? 'bg-[#16A34A] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-50 bg-slate-50/70 sm:bg-transparent'
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
+      {/* PART 1: ONLY BLS Header + 3 Sub-Category Buttons (NO ICU / Dead Body / Rental!) */}
+      {!isDeadBodyFlow ? (
+        <div className="space-y-2.5">
+          <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs">
+            <div className="w-full py-2.5 px-3 rounded-xl bg-[#16A34A] text-white text-center font-display font-extrabold text-sm shadow-xs">
+              BLS — Normal Ambulance
+            </div>
+          </div>
 
-      {/* Distance-Based Fare Summary Banner */}
+          <div className="grid grid-cols-3 gap-2">
+            {BLS_SUB_TABS.map((sub) => {
+              const active = blsSubFilter === sub.key
+              return (
+                <button
+                  key={sub.key}
+                  type="button"
+                  onClick={() => {
+                    setBlsSubFilter(sub.key)
+                    const first = allMappedVehicles.find((v) => v.subCategory === sub.key)
+                    if (first) onSelectVehicle(first.id)
+                  }}
+                  className={`p-2.5 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    active
+                      ? 'border-[#16A34A] bg-emerald-50 text-emerald-950 shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
+                  }`}
+                >
+                  <div className="text-[11px] sm:text-xs font-extrabold leading-tight">
+                    {sub.label}
+                  </div>
+                  <div className="text-[10px] font-semibold text-slate-500 mt-0.5 truncate">
+                    {sub.vehiclesHint}
+                  </div>
+                  <div className="mt-1 inline-flex px-1.5 py-0.5 rounded bg-slate-900/5 text-[9px] font-extrabold text-emerald-800">
+                    Max {sub.maxKm} km
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        /* PART 2: Dead Body / Swarguthaa — NO BLS or ICU! 4 Dedicated Category Buttons + All (>=5 vehicles) */
+        <div className="space-y-2.5">
+          <div className="bg-indigo-950 text-white px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-extrabold">
+            <span>Swarguthaa / Dead Body Vehicle Categories</span>
+            <span className="px-2 py-0.5 rounded-full bg-white/15 text-lime-300 text-[10px]">
+              {allMappedVehicles.length} Vehicles
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {DEAD_BODY_SUB_TABS.map((sub) => {
+              const active = deadBodySubFilter === sub.key
+              return (
+                <button
+                  key={sub.key}
+                  type="button"
+                  onClick={() => {
+                    setDeadBodySubFilter(sub.key)
+                    const pool =
+                      sub.key === 'All'
+                        ? allMappedVehicles
+                        : allMappedVehicles.filter((v) => v.subCategory === sub.key)
+                    if (pool[0]) onSelectVehicle(pool[0].id)
+                  }}
+                  className={`px-3 py-2 rounded-xl text-[11px] sm:text-xs font-extrabold border-2 transition cursor-pointer ${
+                    active
+                      ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Clean Distance Summary Banner */}
       <div className="bg-emerald-50/80 border border-emerald-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="font-bold text-emerald-950">
           Pickup → Drop Distance:{' '}
           <span className="text-green-700 font-extrabold">{tripDistanceKm} km</span>
         </div>
-        <div className="font-semibold text-emerald-800">
-          {cat === 'Rental'
-            ? 'Driver Fare Offer • Approve before confirming'
-            : `Base ₹${chosenBreakdown.base.toLocaleString('en-IN')} + ${tripDistanceKm} km × ₹${chosenBreakdown.perKm}/km`}
-        </div>
+        {!isDeadBodyFlow && activeMaxKm > 0 && (
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+              exceedsDistanceLimit
+                ? 'bg-rose-600 text-white'
+                : 'bg-emerald-600 text-white'
+            }`}
+          >
+            {blsSubFilter} Limit: Max {activeMaxKm} km
+          </span>
+        )}
       </div>
 
-      {/* Rental Time & Duration Selector */}
-      {cat === 'Rental' && (
-        <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-green-700" />
-              <h3 className="font-display font-bold text-sm text-slate-900">
-                Select Rental Time Package
-              </h3>
-            </div>
-            <span className="text-xs font-bold text-green-700">
-              {state.rentalHours} Hours Selected
-            </span>
+      {/* Vehicle Options List (Photo + Name + Admin Price clearly shown) */}
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
+        {vehicles.length === 0 ? (
+          <div className="p-5 text-center text-xs font-bold text-slate-500">
+            No vehicles currently available in this category.
           </div>
-
-          <div className="flex flex-wrap gap-2">
-            {RENTAL_TIME_SLOTS.map((slot) => (
+        ) : (
+          vehicles.map((veh) => {
+            const selected = chosenVehicle?.id === veh.id
+            const price = getVehiclePrice(veh)
+            const specs = getVehicleMedicalSpecs(veh)
+            const isBooked = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
+            return (
               <button
-                key={slot.hours}
+                key={veh.id}
                 type="button"
-                onClick={() => onUpdateField('rentalHours', slot.hours)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
-                  state.rentalHours === slot.hours
-                    ? 'bg-[#16A34A] text-white border-green-600'
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                onClick={() => onSelectVehicle(veh.id)}
+                className={`w-full min-w-0 p-3 sm:p-3.5 flex flex-col gap-2 text-left transition cursor-pointer ${
+                  selected
+                    ? isDeadBodyFlow
+                      ? 'bg-indigo-50/60'
+                      : 'bg-emerald-50/60'
+                    : 'hover:bg-slate-50'
                 }`}
               >
-                {slot.label}
+                <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                    <div className="w-14 h-11 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+                      <AmbulanceIllustration className="w-14 h-9 sm:w-16 sm:h-10" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-display font-bold text-xs sm:text-sm text-slate-900">
+                          {veh.name}
+                        </span>
+                        {veh.subCategory && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
+                              isDeadBodyFlow
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : 'bg-blue-100 text-blue-800'
+                            }`}
+                          >
+                            {veh.subCategory}
+                          </span>
+                        )}
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold shrink-0 ${
+                            isBooked
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {isBooked ? 'Busy • Next Driver' : 'Available'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                        {veh.acType || specs.acType} • {tripDistanceKm} km • {veh.desc || specs.model}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
+                      ₹{price.toLocaleString('en-IN')}
+                    </span>
+                    <span
+                      className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                        selected
+                          ? isDeadBodyFlow
+                            ? 'border-indigo-700 bg-indigo-700'
+                            : 'border-green-600 bg-green-600'
+                          : 'border-slate-300'
+                      }`}
+                    >
+                      {selected && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white" />}
+                    </span>
+                  </div>
+                </div>
               </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                Custom Hours
-              </label>
-              <input
-                type="number"
-                min="1"
-                max="72"
-                value={state.rentalHours}
-                onChange={(e) =>
-                  onUpdateField('rentalHours', Math.max(1, parseInt(e.target.value || '1', 10)))
-                }
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-green-600"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
-                Pickup Time
-              </label>
-              <input
-                type="text"
-                value={state.rentalStartTime}
-                onChange={(e) => onUpdateField('rentalStartTime', e.target.value)}
-                placeholder="e.g. Immediate or 04:00 PM"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-green-600"
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Vehicle Options List with Full Medical Specs & Availability */}
-      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
-        {vehicles.map((veh) => {
-          const selected = chosenVehicle?.id === veh.id
-          const price = getVehiclePrice(veh)
-          const specs = getVehicleMedicalSpecs(veh)
-          const isBooked = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
-          return (
-            <button
-              key={veh.id}
-              type="button"
-              onClick={() => onSelectVehicle(veh.id)}
-              className={`w-full min-w-0 p-3 sm:p-3.5 flex flex-col gap-2 text-left transition cursor-pointer ${
-                selected ? 'bg-emerald-50/60' : 'hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
-                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                  <div className="w-12 h-10 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
-                    <AmbulanceIllustration className="w-12 h-8 sm:w-16 sm:h-10" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-display font-bold text-xs sm:text-sm text-slate-900 truncate max-w-full">
-                        {veh.name}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold shrink-0 ${
-                          isBooked
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-emerald-100 text-emerald-800'
-                        }`}
-                      >
-                        {isBooked ? 'Busy • Next Driver' : 'Available'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                      Model: {specs.model} • {specs.patientCapacity}
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {cat === 'Rental'
-                        ? `${state.rentalHours} hrs • ${tripDistanceKm} km (₹${veh.perKmRate || 25}/km) • ${specs.driverInfo}`
-                        : `${tripDistanceKm} km × ₹${veh.perKmRate || 25}/km + Base ₹${veh.price} • ${specs.driverInfo}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
-                    ₹{price.toLocaleString('en-IN')}
-                  </span>
-                  <span
-                    className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                      selected ? 'border-green-600 bg-green-600' : 'border-slate-300'
-                    }`}
-                  >
-                    {selected && <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-white" />}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1 text-[10px] font-bold">
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">{specs.acType}</span>
-                {specs.hasOxygen && (
-                  <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-700">Oxygen</span>
-                )}
-                {specs.hasICU && (
-                  <span className="px-2 py-0.5 rounded bg-red-50 text-red-700">ICU</span>
-                )}
-                {specs.hasVentilator && (
-                  <span className="px-2 py-0.5 rounded bg-purple-50 text-purple-700">Ventilator</span>
-                )}
-                {specs.hasCardiacMonitor && (
-                  <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800">Cardiac Monitor</span>
-                )}
-                {specs.hasNICU && (
-                  <span className="px-2 py-0.5 rounded bg-pink-50 text-pink-700">NICU Incubator</span>
-                )}
-                <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 truncate max-w-full">
-                  Equip: {specs.equipment.slice(0, 3).join(', ')}
-                </span>
-              </div>
-            </button>
-          )
-        })}
+            )
+          })
+        )}
       </div>
 
-      {/* Category-Aware Additional Options */}
+      {/* Additional Options (Patient Shifting, Bed Shifting, Extra/Base Distance removed!) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
         <h3 className="font-display font-bold text-sm text-slate-900">Additional Options</h3>
 
         <div className="divide-y divide-slate-100">
-          {/* Oxygen Support ONLY for BLS & Rental (Removed from ICU & Dead Body) */}
-          {(cat === 'BLS' || cat === 'Rental') && (
+          {/* Oxygen Support ONLY for Normal Ambulance (BLS) */}
+          {!isDeadBodyFlow && (
             <div className="py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
@@ -412,43 +441,15 @@ export function BookAmbulanceScreen({
             </div>
           )}
 
-          {/* ICU: Patient Age Input (instead of Oxygen Support) */}
-          {cat === 'ICU' && (
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                  <User className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900">
-                    Patient Age (Years)
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    Required for ICU Ventilator setup
-                  </div>
-                </div>
-              </div>
-              <input
-                type="number"
-                min="0"
-                max="120"
-                value={state.addons.patientAge || ''}
-                onChange={(e) => onChangeAddonField('patientAge', e.target.value)}
-                placeholder="Age"
-                className="w-24 px-3 py-2 rounded-xl border border-slate-300 text-center text-sm font-bold outline-none focus:border-green-600"
-              />
-            </div>
-          )}
-
-          {/* Dead Body: Freezer Box Option (instead of Oxygen Support) */}
-          {cat === 'Dead Body' && (
+          {/* Dead Body: Fridge Box (respects Admin availability & price!) */}
+          {isDeadBodyFlow && fridgeBoxAvailable && (
             <div className="py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
                   <Box className="w-4 h-4" />
                 </div>
                 <div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900">Freezer Box</div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">Fridge Box</div>
                   <div className="text-[11px] text-slate-500">+₹{fridgeBoxPrice} • Ice-cooled dead body box</div>
                 </div>
               </div>
@@ -457,7 +458,7 @@ export function BookAmbulanceScreen({
                 onClick={() => onToggleAddon('freezerBox')}
                 className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
                   state.addons.freezerBox
-                    ? 'bg-[#16A34A] justify-end'
+                    ? 'bg-indigo-700 justify-end'
                     : 'bg-slate-300 justify-start'
                 }`}
               >
@@ -466,31 +467,29 @@ export function BookAmbulanceScreen({
             </div>
           )}
 
-          {/* AC Facility (Removed for ICU category) */}
-          {cat !== 'ICU' && (
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
-                  <Snowflake className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
-                  <div className="text-[11px] text-slate-500">+₹{acPrice}</div>
-                </div>
+          {/* AC Facility */}
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                <Snowflake className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => onToggleAddon('ac')}
-                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                  state.addons.ac ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-white shadow" />
-              </button>
+              <div>
+                <div className="text-xs sm:text-sm font-bold text-slate-900">AC Facility</div>
+                <div className="text-[11px] text-slate-500">+₹{acPrice}</div>
+              </div>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={() => onToggleAddon('ac')}
+              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                state.addons.ac ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+              }`}
+            >
+              <span className="w-5 h-5 rounded-full bg-white shadow" />
+            </button>
+          </div>
 
-          {/* Shifting Boy Number / Quantity Input (Across all categories) */}
+          {/* Shifting Boy Count */}
           <div className="py-2.5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
@@ -498,10 +497,10 @@ export function BookAmbulanceScreen({
               </div>
               <div>
                 <div className="text-xs sm:text-sm font-bold text-slate-900">
-                  Shifting Boy (Number of Helpers)
+                  Shifting Boy (Helpers)
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  ₹{shiftingBoyPrice} per boy • Enter count needed
+                  ₹{shiftingBoyPrice} per boy
                 </div>
               </div>
             </div>
@@ -541,54 +540,42 @@ export function BookAmbulanceScreen({
             </div>
           </div>
 
-          {/* Patient Shifting Toggle */}
-          <div className="py-2.5 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-slate-900">Patient Shifting</div>
-              <div className="text-[11px] text-slate-500">+₹{patientShiftingPrice} • Stretcher / stair assist</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onToggleAddon('patientShifting')}
-              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                state.addons.patientShifting ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-white shadow" />
-            </button>
-          </div>
-
-          {/* Bed Shifting Toggle */}
-          <div className="py-2.5 flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs sm:text-sm font-bold text-slate-900">Bed Shifting</div>
-              <div className="text-[11px] text-slate-500">+₹{bedShiftingPrice} • ICU / Home bed transfer</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onToggleAddon('bedShifting')}
-              className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                state.addons.bedShifting ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-              }`}
-            >
-              <span className="w-5 h-5 rounded-full bg-white shadow" />
-            </button>
-          </div>
-
-          {/* Customer Requirements / Notes */}
-          <div className="py-2.5 space-y-1">
-            <label className="text-xs font-bold text-slate-700 block">
-              Customer Requirements / Notes (Sent to Driver)
+          {/* Customer Requirement Message Box (Sent directly to Driver!) */}
+          <div className="py-2.5 space-y-1.5">
+            <label className="text-xs font-extrabold text-slate-800 block">
+              Customer Requirement (Message for Driver)
             </label>
-            <input
+            <textarea
+              rows={2}
               value={state.addons.customerNotes || ''}
               onChange={(e) => onChangeAddonField('customerNotes', e.target.value)}
-              placeholder="e.g. 2nd floor, wheelchair, oxygen mask, urgent..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-green-600"
+              placeholder="Apni requirement likhein (e.g. 2nd floor, wheelchair, oxygen mask, urgent)..."
+              className="w-full px-3 py-2 rounded-xl border-2 border-slate-200 text-xs outline-none focus:border-green-600 resize-none"
             />
+            <p className="text-[10px] font-semibold text-emerald-700">
+              Ye message driver ke Accept button ke niche clearly show hoga.
+            </p>
           </div>
         </div>
       </div>
+
+      {/* Category Distance Limit Warning */}
+      {exceedsDistanceLimit && (
+        <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-3.5 flex items-start gap-2.5 text-xs text-amber-950">
+          <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-extrabold text-amber-800 text-sm">
+              Distance Limit Exceeded ({activeMaxKm} km Max)
+            </div>
+            <div className="font-semibold mt-0.5">
+              Aapki route distance <strong>{tripDistanceKm} km</strong> hai, jo{' '}
+              <strong>{chosenVehicle?.subCategory} Ambulance</strong> ke maximum limit (
+              <strong>{activeMaxKm} km</strong>) se zyada hai. Kripya{' '}
+              <strong>Mini</strong> ya <strong>Big Ambulance</strong> select karein.
+            </div>
+          </div>
+        </div>
+      )}
 
       {!areaCheck.allowed && (
         <div className="rounded-2xl bg-red-50 border-2 border-red-400 p-3.5 flex items-start gap-2.5 text-xs text-red-900">
@@ -609,52 +596,54 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* Confirm Book Ambulance CTA */}
+      {/* Clean Fare Summary Card (NO Base Distance Charge / Additional Total KM!) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 text-xs space-y-1.5">
         <div className="flex justify-between text-slate-600">
-          <span>Route Distance (Pickup → Drop)</span>
+          <span>Selected Vehicle</span>
+          <span className="font-bold text-slate-900">{chosenVehicle?.name || '-'}</span>
+        </div>
+        <div className="flex justify-between text-slate-600">
+          <span>Total Distance</span>
           <span className="font-bold text-slate-900">{tripDistanceKm} km</span>
-        </div>
-        <div className="flex justify-between text-slate-600">
-          <span>Base Fare ({chosenVehicle?.name})</span>
-          <span className="font-bold text-slate-900">₹{chosenBreakdown.base.toLocaleString('en-IN')}</span>
-        </div>
-        <div className="flex justify-between text-slate-600">
-          <span>Distance Charge ({tripDistanceKm} km × ₹{chosenBreakdown.perKm}/km)</span>
-          <span className="font-bold text-slate-900">₹{chosenBreakdown.kmCharge.toLocaleString('en-IN')}</span>
         </div>
         {addonsTotal > 0 && (
           <div className="flex justify-between text-slate-600">
-            <span>Add-ons (Oxygen / AC / Helpers)</span>
+            <span>Selected Add-ons</span>
             <span className="font-bold text-slate-900">₹{addonsTotal.toLocaleString('en-IN')}</span>
           </div>
         )}
         <div className="flex justify-between pt-1.5 border-t border-slate-100 text-sm font-extrabold text-green-800">
-          <span>{cat === 'Rental' ? 'Estimated Rental Fare' : 'Total KM-Based Fare'}</span>
+          <span>Total Fare</span>
           <span>₹{totalFare.toLocaleString('en-IN')}</span>
         </div>
       </div>
 
       <button
         type="button"
+        disabled={exceedsDistanceLimit}
         onClick={() => {
+          if (exceedsDistanceLimit) return
           if (!areaCheck.allowed) {
             onConfirmBooking(chosenVehicle, totalFare)
             return
           }
           setFareConfirmOpen(true)
         }}
-        className={`w-full py-4 rounded-2xl font-display font-extrabold text-base shadow-md transition cursor-pointer ${
-          areaCheck.allowed
-            ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
-            : 'bg-rose-600 hover:bg-rose-700 text-white'
+        className={`w-full py-4 rounded-2xl font-display font-extrabold text-base shadow-md transition ${
+          exceedsDistanceLimit
+            ? 'bg-slate-300 text-slate-600 cursor-not-allowed'
+            : !areaCheck.allowed
+            ? 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer'
+            : isDeadBodyFlow
+            ? 'bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer'
+            : 'bg-[#16A34A] hover:bg-[#15803D] text-white cursor-pointer'
         }`}
       >
-        {areaCheck.allowed
-          ? cat === 'Rental'
-            ? `Request Rental Fare Offer • ${tripDistanceKm} km`
-            : `Book Ambulance • ${tripDistanceKm} km • ₹${totalFare.toLocaleString('en-IN')}`
-          : 'ORDER NOT SERVICE AVAILABLE'}
+        {!areaCheck.allowed
+          ? 'ORDER NOT SERVICE AVAILABLE'
+          : exceedsDistanceLimit
+          ? `Exceeds ${activeMaxKm} km Limit`
+          : `Confirm Booking • ₹${totalFare.toLocaleString('en-IN')}`}
       </button>
 
       {/* Dynamic Fare Notice Popup */}

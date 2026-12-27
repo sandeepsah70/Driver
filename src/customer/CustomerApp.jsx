@@ -583,6 +583,27 @@ export default function CustomerApp() {
     const syncedDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
     const syncedEtaMin = Math.max(4, Math.round(syncedDistanceKm * 2.4))
 
+    // Enforce Admin Panel Maximum Distance Limit for Normal Ambulance (Micro / Mini / Big)
+    if (cat === 'BLS' && !opts.skipDistanceLimit) {
+      const limits = adminConfig?.categoryDistanceLimits || {}
+      const sub = String(vehicle?.subCategory || '').toLowerCase()
+      const maxKm =
+        sub === 'micro'
+          ? Number(limits.microMaxKm || 40)
+          : sub === 'mini'
+          ? Number(limits.miniMaxKm || 50)
+          : sub === 'big'
+          ? Number(limits.bigMaxKm || 100)
+          : 0
+      if (maxKm > 0 && syncedDistanceKm > maxKm) {
+        showToast(
+          `Distance ${syncedDistanceKm} km exceeds ${vehicle.subCategory} Ambulance limit of ${maxKm} km. Please choose a bigger ambulance or shorter route.`,
+          'error'
+        )
+        return
+      }
+    }
+
     const booking = {
       id: bookingId,
       kind: 'Ambulance',
@@ -599,15 +620,29 @@ export default function CustomerApp() {
       durationMin: cat === 'Rental' ? state.rentalHours * 60 : syncedEtaMin + 6,
       rentalHours: cat === 'Rental' ? state.rentalHours : null,
       rentalStartTime: cat === 'Rental' ? state.rentalStartTime : null,
-      oxygen: Boolean(state.addons.oxygen),
+      oxygen: cat === 'BLS' ? Boolean(state.addons.oxygen) : false,
       ac: Boolean(state.addons.ac),
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
-      patientShifting: Boolean(state.addons.patientShifting),
-      bedShifting: Boolean(state.addons.bedShifting),
+      patientShifting: false,
+      bedShifting: false,
       patientAge: cat === 'ICU' ? state.addons.patientAge : null,
-      freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
+      freezerBox:
+        cat === 'Dead Body' &&
+        adminConfig?.addonAndSpecialPricing?.fridgeBoxAvailable !== false
+          ? Boolean(state.addons.freezerBox)
+          : false,
       customerNotes: String(state.addons.customerNotes || '').trim(),
-      addons: { ...state.addons },
+      addons: {
+        oxygen: cat === 'BLS' ? Boolean(state.addons.oxygen) : false,
+        ac: Boolean(state.addons.ac),
+        shiftingBoys: Number(state.addons.shiftingBoys || 0),
+        freezerBox:
+          cat === 'Dead Body' &&
+          adminConfig?.addonAndSpecialPricing?.fridgeBoxAvailable !== false
+            ? Boolean(state.addons.freezerBox)
+            : false,
+        customerNotes: String(state.addons.customerNotes || '').trim(),
+      },
       deadBodySupport: false,
       customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,

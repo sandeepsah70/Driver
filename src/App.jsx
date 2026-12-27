@@ -2062,6 +2062,18 @@ export function App() {
               </button>
             </div>
 
+            {/* PART 1.5: Customer Requirement message clearly shown BELOW Accept button */}
+            {String(activeIncomingPopup.customerNotes || '').trim() ? (
+              <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 px-3.5 py-2.5 space-y-0.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                  Customer Requirement
+                </div>
+                <div className="text-xs sm:text-sm font-bold text-slate-900 break-words leading-snug">
+                  {activeIncomingPopup.customerNotes}
+                </div>
+              </div>
+            ) : null}
+
             <div className="flex items-center justify-between text-xs font-bold pt-1">
               <button
                 type="button"
@@ -2128,6 +2140,11 @@ export function App() {
                   {enterAmountInquiry.patientName} • {enterAmountInquiry.distanceKm} km •{' '}
                   {enterAmountInquiry.serviceType}
                 </p>
+                {String(enterAmountInquiry.customerNotes || '').trim() && (
+                  <div className="mt-2 rounded-xl bg-amber-50 border border-amber-300 px-2.5 py-1.5 text-[11px] font-bold text-amber-950 break-words">
+                    Requirement: {enterAmountInquiry.customerNotes}
+                  </div>
+                )}
               </div>
               <button
                 type="button"

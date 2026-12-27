@@ -1148,6 +1148,9 @@ export function AdminTripsAndUsersSection({
   const [editingFareId, setEditingFareId] = useState(null)
   const [fareEditDraft, setFareEditDraft] = useState(null)
   const [addonPricingDraft, setAddonPricingDraft] = useState(config.addonAndSpecialPricing || {})
+  const [distanceLimitsDraft, setDistanceLimitsDraft] = useState(
+    config.categoryDistanceLimits || { microMaxKm: 40, miniMaxKm: 50, bigMaxKm: 100 }
+  )
   const [newVehicleFare, setNewVehicleFare] = useState({ category: 'BLS', vehicleName: '', baseFare: 1200, hourlyRate: 0, perKm: 30, waitingPerMin: 5, adminCommissionPct: 10, hospitalCommissionPct: 5 })
   const [newVehicleType, setNewVehicleType] = useState({ name: '', capacity: '', price: 1200, commissionPct: 10, pricingMode: 'both' })
   const [editingVTypeId, setEditingVTypeId] = useState(null)
@@ -3495,29 +3498,188 @@ export function AdminTripsAndUsersSection({
     )
     return (
       <div className="space-y-5">
-        {/* OXYGEN, SHIFTING BOYS, FRIDGE BOX, RENTAL & OUTSTATION PRICING CARD */}
+        {/* OXYGEN, SHIFTING BOYS, FRIDGE BOX, SWARGUTHAA SPECIAL VAN & DISTANCE LIMITS CARD */}
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-base text-slate-800">
-                Oxygen, Shifting Boys, Fridge Box, Rental &amp; Outstation Pricing
+                Swarguthaa Special Van, Fridge Box, Add-On Prices &amp; Distance Limits
               </h2>
               <p className="text-xs text-slate-500">
-                Set prices for Oxygen, Shifting Boys (per boy), Fridge / Freezer Box, AC, Local Rental &amp; Outstation (live synced to Customer App)
+                Set prices &amp; availability for Swarguthaa Special Van &amp; Fridge Box, and Max KM limits for Micro / Mini / Big Ambulance (live synced to Customer App)
               </p>
             </div>
             <button
               type="button"
               onClick={() =>
                 onSaveConfig(
-                  { ...config, addonAndSpecialPricing: addonPricingDraft },
-                  'Add-on, Rental & Outstation prices saved & synced!'
+                  {
+                    ...config,
+                    addonAndSpecialPricing: addonPricingDraft,
+                    categoryDistanceLimits: {
+                      microMaxKm: Math.max(1, Number(distanceLimitsDraft.microMaxKm || 40)),
+                      miniMaxKm: Math.max(1, Number(distanceLimitsDraft.miniMaxKm || 50)),
+                      bigMaxKm: Math.max(1, Number(distanceLimitsDraft.bigMaxKm || 100)),
+                    },
+                  },
+                  'Prices, availability & category distance limits saved & synced!'
                 )
               }
               className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
             >
-              Save All Add-On &amp; Special Prices
+              Save Prices &amp; Distance Limits
             </button>
+          </div>
+
+          {/* PART 2.10: Swarguthaa Special Van & Fridge Box (Price + Availability Toggle) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-indigo-950 text-sm">
+                  Swarguthaa Special Van
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAddonPricingDraft((p) => ({
+                      ...p,
+                      swarguthaaSpecialVanAvailable:
+                        p.swarguthaaSpecialVanAvailable === false ? true : false,
+                    }))
+                  }
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition ${
+                    addonPricingDraft.swarguthaaSpecialVanAvailable === false
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {addonPricingDraft.swarguthaaSpecialVanAvailable === false
+                    ? 'Unavailable'
+                    : 'Available'}
+                </button>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">
+                  Swarguthaa Special Van Price (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={addonPricingDraft.swarguthaaSpecialVanPrice ?? 1800}
+                  onChange={(e) =>
+                    setAddonPricingDraft((p) => ({
+                      ...p,
+                      swarguthaaSpecialVanPrice: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-indigo-300 bg-white font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-sky-950 text-sm">
+                  Fridge Box (Dead Body Freezer)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAddonPricingDraft((p) => ({
+                      ...p,
+                      fridgeBoxAvailable: p.fridgeBoxAvailable === false ? true : false,
+                    }))
+                  }
+                  className={`px-3 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition ${
+                    addonPricingDraft.fridgeBoxAvailable === false
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {addonPricingDraft.fridgeBoxAvailable === false ? 'Unavailable' : 'Available'}
+                </button>
+              </div>
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">
+                  Fridge Box Price (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={addonPricingDraft.fridgeBoxPrice ?? 500}
+                  onChange={(e) =>
+                    setAddonPricingDraft((p) => ({
+                      ...p,
+                      fridgeBoxPrice: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-sky-300 bg-white font-bold"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* PART 1.6: Normal Ambulance Maximum Distance Limits (KM) */}
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-2.5">
+            <div className="text-xs font-extrabold text-emerald-950 uppercase tracking-wider">
+              Maximum Distance Limit (KM) — Normal Ambulance (BLS)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Micro Ambulance Max KM
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  value={distanceLimitsDraft.microMaxKm ?? 40}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({
+                      ...p,
+                      microMaxKm: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Mini Ambulance Max KM
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="1000"
+                  value={distanceLimitsDraft.miniMaxKm ?? 50}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({
+                      ...p,
+                      miniMaxKm: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">
+                  Big Ambulance Max KM
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="2000"
+                  value={distanceLimitsDraft.bigMaxKm ?? 100}
+                  onChange={(e) =>
+                    setDistanceLimitsDraft((p) => ({
+                      ...p,
+                      bigMaxKm: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-emerald-300 bg-white font-extrabold text-emerald-900"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
@@ -3539,17 +3701,6 @@ export function AdminTripsAndUsersSection({
                 value={addonPricingDraft.shiftingBoyPrice ?? 300}
                 onChange={(e) =>
                   setAddonPricingDraft((p) => ({ ...p, shiftingBoyPrice: Number(e.target.value) }))
-                }
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold"
-              />
-            </div>
-            <div>
-              <label className="font-bold text-slate-600 block mb-1">Fridge / Freezer Box Price (₹)</label>
-              <input
-                type="number"
-                value={addonPricingDraft.fridgeBoxPrice ?? 500}
-                onChange={(e) =>
-                  setAddonPricingDraft((p) => ({ ...p, fridgeBoxPrice: Number(e.target.value) }))
                 }
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 font-bold"
               />
