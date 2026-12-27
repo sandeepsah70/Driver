@@ -1574,8 +1574,8 @@ export default function CustomerApp() {
       {/* Full-Screen Driver Price Quote Approval Modal Popup (EXACTLY ONCE per offerId) */}
       {state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval' &&
         !dismissedQuoteIds.has(String(state.activeBooking?.rentalFareOffer?.offerId || '')) && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="relative bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-400 space-y-4">
+        <div className="saiseva-modal-overlay fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="saiseva-modal-scroll relative bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-400 space-y-4">
             <button
               type="button"
               onClick={() => markQuoteOfferHandled(state.activeBooking?.rentalFareOffer?.offerId)}

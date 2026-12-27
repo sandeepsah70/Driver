@@ -107,3 +107,25 @@ body.kb-open .saiseva-bottom-nav {
 body.kb-open .saiseva-main-pad {
   padding-bottom: 1.5rem !important;
 }
+
+body.kb-open .saiseva-modal-overlay {
+  align-items: flex-start !important;
+  padding-top: 0.75rem !important;
+  padding-bottom: 1rem !important;
+  overflow-y: auto !important;
+}
+
+.saiseva-modal-scroll {
+  max-height: calc(100dvh - 1.25rem);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Friendly touch & readability polish across all phone sizes (320px - 430px+) */
+* {
+  box-sizing: border-box;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.985);
+}

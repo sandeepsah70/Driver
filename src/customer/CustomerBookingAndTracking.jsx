@@ -236,11 +236,8 @@ export function BookAmbulanceScreen({
 
   const totalFare = basePrice + addonsTotal
 
-  // Enforce Outstation distance rule (Point 7C: Inside vs Outside 40 KM)
-  const outstationBlocked =
-    cat === 'Outstation' &&
-    ((outstationRuleMode === 'outside' && tripDistanceKm < outstationLimitKm) ||
-      (outstationRuleMode === 'inside' && tripDistanceKm > outstationLimitKm))
+  // Outstation minimum 40 KM rule removed so all Outstation bookings proceed freely
+  const outstationBlocked = false
 
   // Distance limit block removed temporarily so Micro / Mini / Big Ambulance bookings proceed freely
   const blsLimitBlocked = false

@@ -35,6 +35,7 @@ export function HomeScreen({
   const [goToModal, setGoToModal] = useState(false)
   const [tempGoTo, setTempGoTo] = useState(state.goToAddress || 'Civil Hospital, Indore')
   const [rentalOfferDrafts, setRentalOfferDrafts] = useState({})
+  const [homeAcceptedIds, setHomeAcceptedIds] = useState([])
 
   const coords = liveCoords
 
@@ -227,32 +228,20 @@ export function HomeScreen({
                 </div>
               )}
               <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
-                {topInquiry.bookingType} ({topInquiry.distanceKm} km): Enter your Price Quote (₹) — Customer must Accept before confirming.
+                {topInquiry.bookingType} ({topInquiry.distanceKm} km): Pehle Accept karein, phir apna final Price (₹) bhejein.
               </div>
-              <div className="space-y-2">
-                <input
-                  type="number"
-                  min="100"
-                  value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
-                  onChange={(e) =>
-                    setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
-                  }
-                  placeholder="Your Price Quote (₹)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
-                />
+              {!homeAcceptedIds.includes(topInquiry.id) ? (
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    disabled={quoteSendingBusy}
                     onClick={() =>
-                      onSendRentalOffer?.(
-                        topInquiry,
-                        Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
+                      setHomeAcceptedIds((prev) =>
+                        prev.includes(topInquiry.id) ? prev : [...prev, topInquiry.id]
                       )
                     }
-                    className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] sm:text-xs font-extrabold cursor-pointer disabled:opacity-60 text-center"
+                    className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] sm:text-xs font-extrabold cursor-pointer text-center"
                   >
-                    {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                    Accept Order
                   </button>
                   <button
                     type="button"
@@ -269,7 +258,50 @@ export function HomeScreen({
                     Details
                   </button>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="100"
+                    value={rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? ''}
+                    onChange={(e) =>
+                      setRentalOfferDrafts((p) => ({ ...p, [topInquiry.id]: e.target.value }))
+                    }
+                    placeholder="Enter Your Fare (₹)"
+                    className="w-full px-3.5 py-2.5 rounded-xl border-2 border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      disabled={quoteSendingBusy}
+                      onClick={() =>
+                        onSendRentalOffer?.(
+                          topInquiry,
+                          Number(rentalOfferDrafts[topInquiry.id] ?? topInquiry.fare ?? 0)
+                        )
+                      }
+                      className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-[11px] sm:text-xs font-extrabold cursor-pointer disabled:opacity-60 text-center"
+                    >
+                      {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRejectInquiry(topInquiry.id)}
+                      className="w-full py-2.5 px-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] sm:text-xs font-extrabold cursor-pointer text-center"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenInquiryDetails(topInquiry)}
+                      className="w-full py-2.5 px-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-[11px] sm:text-xs font-extrabold cursor-pointer text-center"
+                    >
+                      Details
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -658,6 +690,7 @@ export function TripsScreen({
   const [selectedTrip, setSelectedTrip] = useState(null)
   const [visibleCount, setVisibleCount] = useState(5)
   const [rentalDrafts, setRentalDrafts] = useState({})
+  const [tripAcceptedIds, setTripAcceptedIds] = useState([])
 
   const outstationInquiries = state.availableInquiries.filter(
     (i) => i.bookingType === 'Outstation'
@@ -786,29 +819,18 @@ export function TripsScreen({
                   <div className="text-[11px] font-bold text-emerald-800">
                     {sentQuotesMap[inq.id]?.status === 'rejected'
                       ? `Previous ₹${sentQuotesMap[inq.id].offeredFare} quote rejected${sentQuotesMap[inq.id].rejectReason ? ` (Reason: ${sentQuotesMap[inq.id].rejectReason})` : ''} — Send revised quote:`
-                      : 'Enter Price Quote (₹) — Customer approval required before confirming'}
+                      : 'Pehle Accept karein, phir apna Price Quote (₹) bhejein.'}
                   </div>
-                  <div className="space-y-2">
-                    <input
-                      type="number"
-                      min="100"
-                      value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
-                      onChange={(e) =>
-                        setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
-                      }
-                      placeholder="Your Price Quote (₹)"
-                      className="w-full px-3 py-2 rounded-xl border border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
-                    />
+                  {!tripAcceptedIds.includes(inq.id) ? (
                     <div className="grid grid-cols-3 gap-2">
                       <button
                         type="button"
-                        disabled={quoteSendingBusy}
                         onClick={() =>
-                          onSendRentalOffer?.(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
+                          setTripAcceptedIds((prev) => (prev.includes(inq.id) ? prev : [...prev, inq.id]))
                         }
-                        className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-[11px] sm:text-xs cursor-pointer disabled:opacity-60 text-center"
+                        className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-[11px] sm:text-xs cursor-pointer text-center"
                       >
-                        {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                        Accept Order
                       </button>
                       <button
                         type="button"
@@ -825,7 +847,47 @@ export function TripsScreen({
                         Details
                       </button>
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="100"
+                        value={rentalDrafts[inq.id] ?? String(inq.fare || '')}
+                        onChange={(e) =>
+                          setRentalDrafts((prev) => ({ ...prev, [inq.id]: e.target.value }))
+                        }
+                        placeholder="Enter Your Fare (₹)"
+                        className="w-full px-3 py-2 rounded-xl border-2 border-emerald-400 text-sm font-extrabold outline-none focus:border-green-600"
+                      />
+                      <div className="grid grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          disabled={quoteSendingBusy}
+                          onClick={() =>
+                            onSendRentalOffer?.(inq, Number(rentalDrafts[inq.id] ?? inq.fare ?? 0))
+                          }
+                          className="w-full py-2.5 px-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-[11px] sm:text-xs cursor-pointer disabled:opacity-60 text-center"
+                        >
+                          {quoteSendingBusy ? 'Sending...' : 'Send Quote'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRejectInquiry(inq.id)}
+                          className="w-full py-2.5 px-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-[11px] sm:text-xs cursor-pointer text-center"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenInquiryDetails(inq)}
+                          className="w-full py-2.5 px-1.5 rounded-xl border border-slate-300 text-slate-800 font-extrabold text-[11px] sm:text-xs hover:bg-slate-50 cursor-pointer text-center"
+                        >
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>
