@@ -1537,12 +1537,40 @@ export async function appendBookingChatMessage(bookingId, { from, senderName, te
   return upsertBookingTelemetry(bookingId, { chatMessages: nextList })
 }
 
+function reconcileLocalOrdersWithDbRows(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return
+  try {
+    const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    const byId = new Map()
+    if (Array.isArray(list)) {
+      list.forEach((item) => {
+        if (item?.id) byId.set(String(item.id), item)
+      })
+    }
+    rows.forEach((r) => {
+      if (!r?.id) return
+      const id = String(r.id)
+      const st = String(r.status || '').trim()
+      const stg = String(r.stage || '').trim().toLowerCase()
+      if (['Completed', 'Cancelled', 'Rejected'].includes(st) || ['completed', 'cancelled'].includes(stg)) {
+        addClosedOrderId(id)
+      }
+      byId.set(id, { ...(byId.get(id) || {}), ...r })
+    })
+    localStorage.setItem(LIVE_ORDERS_LOCAL_KEY, JSON.stringify(Array.from(byId.values()).slice(0, 60)))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export async function fetchDriverActiveBookingFromDb(driverId, excludeIds = null) {
   if (!driverId) return null
   const closedSet = getClosedOrderIdsSet()
   if (excludeIds) {
     excludeIds.forEach((id) => closedSet.add(String(id)))
   }
+  let dbRespondedCleanly = false
   try {
     const res = await withTimeout(
       supabase
@@ -1551,29 +1579,36 @@ export async function fetchDriverActiveBookingFromDb(driverId, excludeIds = null
         .eq('driver_id', driverId)
         .order('updated_at', { ascending: false })
         .limit(15),
-      3500,
+      4000,
       null
     )
-    const activeRow = (res?.data || []).find(
-      (r) => r?.id && !closedSet.has(String(r.id)) && isBookingRowActiveForDriver(r)
-    )
-    if (activeRow) {
-      const tel = await fetchBookingTelemetry(activeRow.id)
-      return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
+    if (res && !res.error && Array.isArray(res.data)) {
+      dbRespondedCleanly = true
+      reconcileLocalOrdersWithDbRows(res.data)
+      const activeRow = res.data.find(
+        (r) => r?.id && !closedSet.has(String(r.id)) && isBookingRowActiveForDriver(r)
+      )
+      if (activeRow) {
+        const tel = await fetchBookingTelemetry(activeRow.id)
+        return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
+      }
+      // DB is authoritative: if DB says this driver has NO active booking, NEVER fall back
+      // to stale localStorage rows that another device may have already cancelled/completed!
+      return null
     }
   } catch {
-    // fallback local
+    // fallback local only when DB request actually failed / timed out
   }
+  if (dbRespondedCleanly) return null
   try {
     const raw = localStorage.getItem(LIVE_ORDERS_LOCAL_KEY)
     const list = raw ? JSON.parse(raw) : []
-    const activeRow = (Array.isArray(list) ? list : []).find(
-      (r) =>
-        r?.id &&
-        !closedSet.has(String(r.id)) &&
-        r?.driver_id === driverId &&
-        isBookingRowActiveForDriver(r)
-    )
+    const activeRow = (Array.isArray(list) ? list : []).find((r) => {
+      if (!r?.id || closedSet.has(String(r.id)) || r?.driver_id !== driverId) return false
+      const ts = new Date(r.updated_at || r.created_at || 0).getTime()
+      if (ts > 0 && Date.now() - ts > 2 * 3600 * 1000) return false
+      return isBookingRowActiveForDriver(r)
+    })
     if (activeRow) {
       const tel = await fetchBookingTelemetry(activeRow.id)
       return { row: activeRow, trip: mapBookingRowToDriverTrip(activeRow, tel), telemetry: tel }
@@ -1667,6 +1702,7 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opt
 
   const virtualPhone = maskToVirtualPhone(driverInfo.driverMobile || '9876543210')
   const nowIso = new Date().toISOString()
+  const agreedFareNum = Number(driverInfo.agreedFare || 0)
   const patch = {
     status: 'Accepted',
     stage: 'on_way',
@@ -1674,9 +1710,11 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opt
     driver_name: driverInfo.driverName || 'Verified Driver',
     driver_phone: virtualPhone,
     vehicle_number: driverInfo.vehicleNumber || 'MP09 AB 1234',
+    ...(agreedFareNum > 0 ? { fare: Math.round(agreedFareNum) } : {}),
     updated_at: nowIso,
   }
 
+  let updatedRow = null
   try {
     const orFilter = [
       'driver_id.is.null',
@@ -1702,11 +1740,19 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opt
     if (error) {
       return { ok: false, reason: 'DB_UPDATE_ERROR', error: error.message }
     }
+    if (Array.isArray(data) && data[0]) {
+      updatedRow = data[0]
+    }
   } catch (err) {
     return { ok: false, reason: 'NETWORK_ERROR', error: err?.message }
   }
 
-  await updateBookingDispatchState(bookingId, patch)
+  const freshRow = updatedRow || { ...(currentRow || {}), ...patch, id: bookingId }
+  reconcileLocalOrdersWithDbRows([freshRow])
+  broadcastOrderSignal({ type: 'ORDER_STATUS', id: bookingId, patch })
+
+  const extraTel = opts.extraTelemetry && typeof opts.extraTelemetry === 'object' ? opts.extraTelemetry : {}
+  const dropOtp = opts.ensureDropOtp ? generateSeparateDropOtp(freshRow?.otp) : undefined
   const tel = await upsertBookingTelemetry(bookingId, {
     driverId: driverInfo.driverId,
     driverName: driverInfo.driverName || 'Verified Driver',
@@ -1719,11 +1765,13 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opt
     driverCoords: driverInfo.driverCoords || null,
     bookingTimelineStatus: 'Driver Accepted Your Booking',
     acceptedAt: Date.now(),
+    ...(dropOtp ? { dropOtp } : {}),
+    ...extraTel,
   })
 
-  const freshRow = (await fetchLiveBookingById(bookingId)) || { ...(currentRow || {}), ...patch, id: bookingId }
   return {
     ok: true,
+    dropOtp,
     trip: mapBookingRowToDriverTrip(freshRow, tel),
     telemetry: tel,
   }
@@ -1987,8 +2035,10 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
     return { ok: true, decision: 'rejected', rejectReason: cleanReason }
   }
 
-  // Accept Offer -> Atomically lock THAT SAME driver & confirm booking with agreed fare!
-  const agreedFare = Number(offer.offeredFare)
+  // Accept Offer -> Atomically lock THAT SAME driver & confirm booking with agreed fare in 1 atomic PATCH + 1 telemetry write!
+  const agreedFare = Math.round(Number(offer.offeredFare))
+  const acceptedAt = Date.now()
+  const acceptedOffer = { ...offer, status: 'accepted', respondedAt: acceptedAt }
   const claim = await claimBookingAtomicallyForDriver(
     bookingId,
     {
@@ -2003,7 +2053,20 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
       driverCoords: offer.driverCoords,
       agreedFare,
     },
-    { fromAcceptedOffer: true }
+    {
+      fromAcceptedOffer: true,
+      ensureDropOtp: true,
+      extraTelemetry: {
+        rentalFareOffer: acceptedOffer,
+        priceQuote: acceptedOffer,
+        rentalOfferStatus: 'accepted',
+        agreedFare,
+        dealDoneAt: acceptedAt,
+        driverEnRouteAt: acceptedAt,
+        offerRejectReason: '',
+        bookingTimelineStatus: 'Booking Confirmed',
+      },
+    }
   )
   if (!claim.ok) {
     const reasonMessages = {
@@ -2022,25 +2085,13 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
         'Could not confirm booking with this driver. Please try again.',
     }
   }
-  const freshRow = await fetchLiveBookingById(bookingId)
-  const dropOtp = generateSeparateDropOtp(freshRow?.otp)
-  await updateBookingDispatchState(bookingId, {
+  return {
+    ok: true,
+    decision: 'accepted',
     fare: agreedFare,
-    status: 'Accepted',
-    stage: 'on_way',
-  })
-  await upsertBookingTelemetry(bookingId, {
-    rentalFareOffer: { ...offer, status: 'accepted', respondedAt: Date.now() },
-    priceQuote: { ...offer, status: 'accepted', respondedAt: Date.now() },
-    rentalOfferStatus: 'accepted',
-    agreedFare,
-    dealDoneAt: Date.now(),
-    driverEnRouteAt: Date.now(),
-    dropOtp,
-    offerRejectReason: '',
-    bookingTimelineStatus: 'Booking Confirmed',
-  })
-  return { ok: true, decision: 'accepted', fare: agreedFare, dropOtp, offer }
+    dropOtp: claim.dropOtp || claim.telemetry?.dropOtp || '',
+    offer: acceptedOffer,
+  }
 }
 
 /**

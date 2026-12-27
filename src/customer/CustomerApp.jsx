@@ -35,6 +35,7 @@ import {
   SOS_NUMBER,
 } from './customerData'
 import {
+  addClosedOrderId,
   cancelBookingWithReason,
   ensureBookingDropOtp,
   fetchBookedVehicleAndDriverLocks,
@@ -96,6 +97,7 @@ export default function CustomerApp() {
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
   const [cancelledPopup, setCancelledPopup] = useState(null) // { id, driverName }
   const [quoteActionBusy, setQuoteActionBusy] = useState(false)
+  const quoteActionBusyRef = React.useRef(false)
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
   const SEEN_QUOTE_OFFERS_KEY = 'sai_seva_seen_quote_offers_v1'
@@ -344,6 +346,7 @@ export default function CustomerApp() {
       setState((prev) => {
         if (!prev.activeBooking || prev.activeBooking.id !== activeId) return prev
         if (st === 'Cancelled' || stg === 'cancelled') {
+          addClosedOrderId(activeId)
           const cancelled = {
             ...prev.activeBooking,
             status: 'Cancelled',
@@ -371,6 +374,7 @@ export default function CustomerApp() {
           }
         }
         if (mappedStage === 'completed') {
+          addClosedOrderId(activeId)
           const bd = tel?.commissionBreakdown || null
           const finished = {
             ...prev.activeBooking,
@@ -407,9 +411,17 @@ export default function CustomerApp() {
             transactions: [custTxn, ...prev.transactions.filter((tItem) => tItem.id !== custTxn.id)],
           }
         }
-        const isAssignedNow = Boolean(
-          (row?.driver_id && row.driver_id !== 'PENDING') || tel?.driverId
-        )
+        const rawDrv = String(row?.driver_id || '').trim()
+        const rawTelDrv = String(tel?.driverId || '').trim()
+        const isRealDrvId = (d) =>
+          Boolean(
+            d &&
+              d !== 'PENDING' &&
+              d !== 'UNASSIGNED' &&
+              !d.startsWith('DEMO-DRV-') &&
+              !d.startsWith('hosp-')
+          )
+        const isAssignedNow = isRealDrvId(rawDrv) || isRealDrvId(rawTelDrv)
         const nextDriverName = isAssignedNow
           ? tel?.driverName || row?.driver_name || prev.activeBooking.driverName
           : prev.activeBooking.driverName
@@ -450,7 +462,18 @@ export default function CustomerApp() {
           }
         }
 
-        const incomingOffer = tel?.rentalFareOffer || tel?.priceQuote || null
+        const isAlreadyConfirmedStage =
+          isAssignedNow &&
+          ['on_way', 'arrived', 'otp_verified', 'in_trip', 'completed'].includes(
+            String(nextStage || '')
+          )
+        const rawIncomingOffer = tel?.rentalFareOffer || tel?.priceQuote || null
+        const incomingOffer =
+          rawIncomingOffer &&
+          isAlreadyConfirmedStage &&
+          rawIncomingOffer.status === 'pending_customer_approval'
+            ? { ...rawIncomingOffer, status: 'accepted' }
+            : rawIncomingOffer
         if (
           incomingOffer?.status === 'pending_customer_approval' &&
           incomingOffer?.offerId &&
@@ -1173,61 +1196,68 @@ export default function CustomerApp() {
               customerName={state.user?.name || 'Customer'}
               onOpenLiveNav={() => setCustNavOpen(true)}
               onRespondRentalOffer={async (decision, offer, rejectReason = '') => {
-                if (!state.activeBooking?.id) return
-                const res = await respondToRentalFareOffer(
-                  state.activeBooking.id,
-                  decision,
-                  offer,
-                  rejectReason
-                )
-                if (!res.ok) {
-                  showToast(res.error || 'Could not respond to fare offer', 'error')
-                  return
-                }
-                if (offer?.offerId) markQuoteOfferHandled(offer.offerId)
-                if (decision === 'accept') {
-                  playAlertTone('booking_confirmed')
-                  const ts = Date.now()
-                  setState((p) => ({
-                    ...p,
-                    activeTab: 'tracking',
-                    activeBooking: p.activeBooking
-                      ? {
-                          ...p.activeBooking,
-                          fare: res.fare,
-                          agreedFare: res.fare,
-                          dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
-                          status: 'Accepted',
-                          stage: 'on_way',
-                          autoOpenMapTs: ts,
-                          driverAssigned: true,
-                          driverId: offer.driverId,
-                          driverName: offer.driverName,
-                          driverPhone: maskToVirtualPhone(offer.driverMobile),
-                          vehicleModel: offer.vehicleModel,
-                          vehicleNumber: offer.vehicleNumber,
-                          rentalFareOffer: { ...offer, status: 'accepted' },
-                        }
-                      : null,
-                  }))
-                  setCustNavOpen(true)
-                  showToast(`DEAL DONE (₹${res.fare})! Driver ${offer.driverName} confirmed — Live Map opened.`, 'success')
-                } else {
-                  setState((p) => ({
-                    ...p,
-                    activeBooking: p.activeBooking
-                      ? {
-                          ...p.activeBooking,
-                          status: 'Pending Fare Offer',
-                          rentalFareOffer: {
-                            ...offer,
-                            status: 'rejected',
-                            rejectReason,
-                          },
-                        }
-                      : null,
-                  }))
-                  showToast('Offer rejected & reason sent to driver.', 'info')
+                if (!state.activeBooking?.id || quoteActionBusyRef.current) return
+                quoteActionBusyRef.current = true
+                setQuoteActionBusy(true)
+                try {
+                  const res = await respondToRentalFareOffer(
+                    state.activeBooking.id,
+                    decision,
+                    offer,
+                    rejectReason
+                  )
+                  if (!res.ok) {
+                    showToast(res.error || 'Could not respond to fare offer', 'error')
+                    return
+                  }
+                  if (offer?.offerId) markQuoteOfferHandled(offer.offerId)
+                  if (decision === 'accept') {
+                    playAlertTone('booking_confirmed')
+                    const ts = Date.now()
+                    setState((p) => ({
+                      ...p,
+                      activeTab: 'tracking',
+                      activeBooking: p.activeBooking
+                        ? {
+                            ...p.activeBooking,
+                            fare: res.fare,
+                            agreedFare: res.fare,
+                            dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
+                            status: 'Accepted',
+                            stage: 'on_way',
+                            autoOpenMapTs: ts,
+                            driverAssigned: true,
+                            driverId: offer.driverId,
+                            driverName: offer.driverName,
+                            driverPhone: maskToVirtualPhone(offer.driverMobile),
+                            vehicleModel: offer.vehicleModel,
+                            vehicleNumber: offer.vehicleNumber,
+                            rentalFareOffer: { ...offer, status: 'accepted' },
+                          }
+                        : null,
+                    }))
+                    setCustNavOpen(true)
+                    showToast(`DEAL DONE (₹${res.fare})! Driver ${offer.driverName} confirmed — Live Map opened.`, 'success')
+                  } else {
+                    setState((p) => ({
+                      ...p,
+                      activeBooking: p.activeBooking
+                        ? {
+                            ...p.activeBooking,
+                            status: 'Pending Fare Offer',
+                            rentalFareOffer: {
+                              ...offer,
+                              status: 'rejected',
+                              rejectReason,
+                            },
+                          }
+                        : null,
+                    }))
+                    showToast('Offer rejected & reason sent to driver.', 'info')
+                  }
+                } finally {
+                  quoteActionBusyRef.current = false
+                  setQuoteActionBusy(false)
                 }
               }}
               onSubmitRating={(bookingId, stars, feedback = '') => {
@@ -1252,6 +1282,7 @@ export default function CustomerApp() {
                 showToast(`Thank you for rating ${stars} ★!`, 'success')
               }}
               onCancelBooking={(booking, reason = '') => {
+                addClosedOrderId(booking.id)
                 const cancelled = {
                   ...booking,
                   dateLabel: 'Today, Just now',
@@ -1269,10 +1300,6 @@ export default function CustomerApp() {
                   activeTab: 'bookings',
                 }))
                 cancelBookingWithReason(booking.id, reason, 'customer')
-                updateBookingDispatchState(booking.id, {
-                  status: 'Cancelled',
-                  stage: 'cancelled',
-                })
                 syncCustomerBooking(state.user, cancelled)
                 // Also cancel any matching Waiting hospital request so auto-forward stops
                 const nextReqs = hospitalRequests.map((r) =>
@@ -1635,7 +1662,8 @@ export default function CustomerApp() {
                   type="button"
                   disabled={quoteActionBusy}
                   onClick={async () => {
-                    if (quoteActionBusy) return
+                    if (quoteActionBusyRef.current || quoteActionBusy) return
+                    quoteActionBusyRef.current = true
                     setQuoteActionBusy(true)
                     try {
                       const offer = state.activeBooking.rentalFareOffer
@@ -1672,6 +1700,7 @@ export default function CustomerApp() {
                       setCustNavOpen(true)
                       showToast(`Booking Successful (₹${res.fare})! Driver is Coming — Live Map opened.`, 'success')
                     } finally {
+                      quoteActionBusyRef.current = false
                       setQuoteActionBusy(false)
                     }
                   }}
@@ -1729,7 +1758,8 @@ export default function CustomerApp() {
                         setPopupRejectError('Please enter a reason to reject.')
                         return
                       }
-                      if (quoteActionBusy) return
+                      if (quoteActionBusyRef.current || quoteActionBusy) return
+                      quoteActionBusyRef.current = true
                       setQuoteActionBusy(true)
                       try {
                         const offer = state.activeBooking.rentalFareOffer
@@ -1762,6 +1792,7 @@ export default function CustomerApp() {
                         }))
                         showToast('Offer rejected & reason sent to driver.', 'info')
                       } finally {
+                        quoteActionBusyRef.current = false
                         setQuoteActionBusy(false)
                       }
                     }}
