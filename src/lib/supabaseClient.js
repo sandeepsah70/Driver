@@ -1142,11 +1142,17 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
     driverFilter.excludeIds.forEach((id) => closedIds.add(String(id)))
   }
   const telMap = await fetchBookingTelemetryMap()
+  // TESTING OVERRIDE: route all Demo Driver selector bookings (DEMO-DRV-*) exclusively to Sandeep Sah
+  const TEST_DEMO_TARGET_DRIVER_ID = 'DRV-7042702156'
+
   return mergedAll
     .filter((r) => r?.id && !closedIds.has(String(r.id)))
     .filter((r) => isPendingAmbulanceOrderRow(r, telMap?.[r.id] || null))
     .filter((r) => {
       const targetDrv = String(r.driver_id || telMap?.[r.id]?.selectedDriverId || '').trim()
+      if (targetDrv.startsWith('DEMO-DRV-') && TEST_DEMO_TARGET_DRIVER_ID) {
+        return !driverFilter?.driverId || driverFilter.driverId === TEST_DEMO_TARGET_DRIVER_ID
+      }
       // If targeted to a real specific driver (not PENDING / not DEMO), route only to that driver
       if (
         driverFilter?.driverId &&
