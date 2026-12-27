@@ -765,11 +765,11 @@ export const POPULAR_AMBULANCES = [
 export const INITIAL_CUSTOMER_STATE = {
   screen: 'splash', // 'splash' | 'auth' | 'app'
   activeTab: 'home', // 'home' | 'book' | 'beds' | 'tracking' | 'bookings' | 'wallet' | 'account'
-  locationLabel: 'Indore, Madhya Pradesh',
-  pickupAddress: 'Indore, Madhya Pradesh',
-  dropAddress: 'Bombay Hospital, Indore',
+  locationLabel: 'Bhubaneswar, Odisha',
+  pickupAddress: '',
+  dropAddress: '',
   selectedCategory: 'BLS',
-  selectedVehicleId: 'bls_eeco',
+  selectedVehicleId: 'bls_omni',
   rentalHours: 2,
   rentalStartTime: 'Immediate',
   addons: {
