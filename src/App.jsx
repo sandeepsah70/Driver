@@ -91,6 +91,12 @@ import {
   requestOrderNotificationPermission,
   showPersistentOrderNotification,
 } from './lib/pushNotifications'
+import {
+  isNativeDriverApk,
+  startNativeDutyService,
+  stopNativeDutyService,
+  stopNativeOrderAlarm,
+} from './lib/nativeAndroidBridge'
 
 const STORAGE_KEY = 'ambulance_driver_ola_portal_v3'
 const SOUND_PLAYED_KEY = 'sai_seva_sound_played_orders_v1'
@@ -905,6 +911,37 @@ export function App() {
     })
   }, [drawerOpen, sosModalOpen, activeCall, enterAmountInquiry, quoteSuccessModal, cancelReasonPopup])
 
+  // Sync native Android APK Foreground Duty Service + hardware Back bridge
+  useEffect(() => {
+    if (!isNativeDriverApk()) return
+    if (state.screen === 'app' && state.isOnline && state.driver?.driverId) {
+      startNativeDutyService(state.driver.driverId)
+    } else {
+      stopNativeDutyService()
+    }
+  }, [state.screen, state.isOnline, state.driver?.driverId])
+
+  useEffect(() => {
+    window.__saiSevaHandleNativeBack = () => {
+      if (drawerOpen || sosModalOpen || activeCall || enterAmountInquiry || quoteSuccessModal || cancelReasonPopup) {
+        goBackInApp()
+        return true
+      }
+      if (state.screen === 'login' || state.screen === 'register') {
+        goBackInApp()
+        return true
+      }
+      if (state.screen === 'app' && state.activeTab !== 'home') {
+        goBackInApp()
+        return true
+      }
+      return false
+    }
+    return () => {
+      delete window.__saiSevaHandleNativeBack
+    }
+  }, [drawerOpen, sosModalOpen, activeCall, enterAmountInquiry, quoteSuccessModal, cancelReasonPopup, state.screen, state.activeTab, goBackInApp])
+
   // Keep mobile/browser Back button inside the Driver Portal (closes modals -> previous tab -> home)
   useEffect(() => {
     if (!window.history.state?.saisevaDriver) {
@@ -928,6 +965,7 @@ export function App() {
       const nextOnline = !prev.isOnline
       if (!nextOnline) {
         stopOrderRingtone()
+        stopNativeOrderAlarm()
         setRingingOrderId(null)
       }
       showToast(
