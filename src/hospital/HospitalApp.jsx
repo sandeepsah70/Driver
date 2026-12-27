@@ -34,7 +34,14 @@ import {
 } from '../admin/adminConfig'
 import { SaiSevaLogo } from '../components/BrandAssets'
 import { maskPersonName } from '../lib/invoiceUtils'
-import { supabase } from '../lib/supabaseClient'
+import {
+  fetchBookingTelemetryMap,
+  respondToRentalFareOffer,
+  supabase,
+  triggerBrowserNotification,
+} from '../lib/supabaseClient'
+import { GoogleLiveAmbulanceMap } from '../components/CityMap'
+import { HELPLINE_NUMBER } from '../customer/customerData'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import { HospitalAmbulanceDispatchPanel } from './HospitalAmbulanceDispatchPanel'
 import {
@@ -53,11 +60,31 @@ import {
   unlockHospitalAudio,
 } from './hospitalStore'
 import { playAlertTone } from '../lib/bookingSettlement'
-import { triggerBrowserNotification } from '../lib/supabaseClient'
 import {
   formatDeadlineRemaining,
   isHospitalEligibleForBookings,
 } from '../lib/masterRules'
+
+const HANDLED_BED_IDS_KEY = 'sai_seva_hosp_handled_beds_v1'
+function loadHandledBedIds() {
+  try {
+    const raw = localStorage.getItem(HANDLED_BED_IDS_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(arr) ? arr.filter(Boolean).map(String) : [])
+  } catch {
+    return new Set()
+  }
+}
+function persistHandledBedId(id) {
+  if (!id) return
+  try {
+    const set = loadHandledBedIds()
+    set.add(String(id))
+    localStorage.setItem(HANDLED_BED_IDS_KEY, JSON.stringify(Array.from(set).slice(-300)))
+  } catch {
+    // ignore
+  }
+}
 
 export default function HospitalApp() {
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
@@ -127,6 +154,23 @@ export default function HospitalApp() {
   const [walletRechargeAmt, setWalletRechargeAmt] = useState('500')
   const [hospSentOrders, setHospSentOrders] = useState([])
   const [dismissedPopupIds, setDismissedPopupIds] = useState([])
+  const handledBedIdsRef = React.useRef(loadHandledBedIds())
+  const [handledBedIdsVersion, setHandledBedIdsVersion] = useState(0)
+  const [hospAmbOrders, setHospAmbOrders] = useState([])
+  const [hospAmbTelemetry, setHospAmbTelemetry] = useState({})
+  const [hospOfferBusy, setHospOfferBusy] = useState(false)
+  const [hospRejectMode, setHospRejectMode] = useState(false)
+  const [hospRejectReason, setHospRejectReason] = useState('')
+  const [hospRejectError, setHospRejectError] = useState('')
+  const [dismissedHospOfferIds, setDismissedHospOfferIds] = useState([])
+  const playedHospOfferIdsRef = React.useRef(new Set())
+  const markBedHandled = React.useCallback((id) => {
+    if (!id) return
+    handledBedIdsRef.current.add(String(id))
+    persistHandledBedId(id)
+    setHandledBedIdsVersion((v) => v + 1)
+    setDismissedPopupIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
+  }, [])
   const [adminConfig, setAdminConfig] = useState(() => {
     try {
       const local = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
@@ -276,13 +320,87 @@ export default function HospitalApp() {
       requests.filter(
         (r) =>
           r.status === 'Waiting' &&
+          !handledBedIdsRef.current.has(String(r.id)) &&
           (r.targetHospitalId === currentHospitalId ||
             (r.isBroadcastAll &&
               Array.isArray(r.queueIds) &&
               r.queueIds.includes(currentHospitalId)))
       ),
-    [requests, currentHospitalId]
+    [requests, currentHospitalId, handledBedIdsVersion]
   )
+
+  // Always-active Driver Offer watcher across ALL Hospital Panel tabs (Incoming, Dispatch, Wallet, Accept)
+  useEffect(() => {
+    if (!currentHospitalId) return
+    let active = true
+    const syncHamb = async () => {
+      try {
+        const [{ data }, telMap] = await Promise.all([
+          supabase
+            .from('customer_bookings')
+            .select('id,status,stage,category,driver_id,driver_name,driver_phone,vehicle_name,vehicle_number,pickup,drop_location,distance_km,fare,otp,updated_at')
+            .ilike('id', 'HAMB-%')
+            .order('updated_at', { ascending: false })
+            .limit(30),
+          fetchBookingTelemetryMap(),
+        ])
+        if (!active) return
+        setHospAmbTelemetry(telMap || {})
+        if (Array.isArray(data)) {
+          const mine = data.filter((r) => {
+            const tel = telMap?.[r.id]
+            return (
+              tel?.linkedHospitalId === currentHospitalId ||
+              hospSentOrders.some((o) => o.id === r.id)
+            )
+          })
+          setHospAmbOrders(mine)
+          for (const r of mine) {
+            const offer = telMap?.[r.id]?.rentalFareOffer || telMap?.[r.id]?.priceQuote
+            if (
+              offer?.status === 'pending_customer_approval' &&
+              offer?.offerId &&
+              !playedHospOfferIdsRef.current.has(offer.offerId)
+            ) {
+              playedHospOfferIdsRef.current.add(offer.offerId)
+              playAlertTone('quote_received')
+              triggerBrowserNotification(
+                `Driver Offer Received (₹${offer.offeredFare})`,
+                `${offer.driverName} offered ₹${offer.offeredFare} for ${r.id}`
+              )
+              showToast(
+                `Driver ${offer.driverName} offered ₹${offer.offeredFare} for ${r.id}!`,
+                'info'
+              )
+            }
+          }
+        }
+      } catch {
+        // ignore offline
+      }
+    }
+    syncHamb()
+    const timer = window.setInterval(syncHamb, 2500)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [currentHospitalId, hospSentOrders, showToast])
+
+  const activeHospDriverOffer = useMemo(() => {
+    for (const r of hospAmbOrders) {
+      if (['Accepted', 'Ongoing', 'Completed', 'Cancelled'].includes(String(r.status || ''))) continue
+      const offer = hospAmbTelemetry[r.id]?.rentalFareOffer || hospAmbTelemetry[r.id]?.priceQuote
+      if (
+        offer?.status === 'pending_customer_approval' &&
+        offer?.offerId &&
+        !dismissedHospOfferIds.includes(offer.offerId)
+      ) {
+        return { order: r, offer }
+      }
+    }
+    return null
+  }, [hospAmbOrders, hospAmbTelemetry, dismissedHospOfferIds])
 
   const acceptedByMe = useMemo(
     () =>
@@ -469,7 +587,7 @@ export default function HospitalApp() {
   const handleAcceptRequest = async (req) => {
     syncGuardTsRef.current = Date.now()
     stopHospitalRingtone()
-    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
+    markBedHandled(req.id)
     const now = Date.now()
     const nextReqs = requests.map((r) =>
       r.id === req.id
@@ -615,7 +733,7 @@ export default function HospitalApp() {
   const handleRejectBedRequest = async (req) => {
     syncGuardTsRef.current = Date.now()
     stopHospitalRingtone()
-    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
+    markBedHandled(req.id)
     const now = Date.now()
     const nextReqs = requests.map((r) =>
       r.id === req.id
@@ -645,7 +763,7 @@ export default function HospitalApp() {
 
   const handleManualForward = async (req) => {
     stopHospitalRingtone()
-    setDismissedPopupIds((prev) => (prev.includes(req.id) ? prev : [...prev, req.id]))
+    markBedHandled(req.id)
     const now = Date.now()
     const forcedExpired = requests.map((r) =>
       r.id === req.id ? { ...r, expiresAt: now - 1 } : r
@@ -1390,15 +1508,13 @@ export default function HospitalApp() {
           </button>
         </div>
 
-        {/* Navigation Tabs */}
+        {/* Navigation Tabs — Exact Ordered Top Bar */}
         <div className="flex overflow-x-auto no-scrollbar sm:flex-wrap gap-2 border-b border-slate-200 pb-3">
           {[
-            { id: 'incoming', label: `Incoming Queue (${incomingForMe.length})` },
-            { id: 'book_ambulance', label: 'Dispatch Ambulance Order' },
+            { id: 'incoming', label: `Incoming (${incomingForMe.length})` },
+            { id: 'book_ambulance', label: 'Dispatch Ambulance' },
             { id: 'wallet', label: `Wallet (₹${Number(currentHospital.walletBalance ?? 0)})` },
-            { id: 'accepted', label: `Accepted (${acceptedByMe.length})` },
-            { id: 'missed', label: `Forwarded (${missedByMe.length})` },
-            { id: 'profile', label: 'Hospital Profile' },
+            { id: 'accepted', label: `Accept (${acceptedByMe.length + hospAmbOrders.filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed'].includes(String(o.status || ''))).length})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -1583,6 +1699,67 @@ export default function HospitalApp() {
         })()}
 
         {activeTab === 'accepted' && (
+          <div className="space-y-4">
+            {/* Confirmed / Live Tracked Hospital Ambulance Orders */}
+            {hospAmbOrders.filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || ''))).length > 0 && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  Ambulance Orders &amp; Live Tracking
+                </h3>
+                <div className="space-y-3">
+                  {hospAmbOrders
+                    .filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || '')))
+                    .map((ord) => {
+                      const tel = hospAmbTelemetry[ord.id] || {}
+                      const isConfirmed =
+                        ['Accepted', 'Ongoing', 'Arrived', 'Completed'].includes(String(ord.status || '')) ||
+                        tel.rentalOfferStatus === 'accepted'
+                      const isClosed = ord.status === 'Completed' || ord.status === 'Cancelled'
+                      const fareVal = tel.agreedFare ?? ord.fare
+                      return (
+                        <div key={ord.id} className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs space-y-2.5">
+                          <div className="flex flex-wrap justify-between gap-2">
+                            <div>
+                              <div className="font-extrabold text-slate-900">
+                                {ord.id} • {ord.category} • {tel.vehicleModel || ord.vehicle_name}
+                              </div>
+                              <div className="text-[11px] text-slate-600">{ord.pickup} → {ord.drop_location}</div>
+                            </div>
+                            <div className="text-right">
+                              <div className="font-extrabold text-emerald-700 text-sm">₹{Number(fareVal || 0).toLocaleString('en-IN')}</div>
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                                {ord.status === 'Accepted' ? 'Booking Confirmed' : ord.status}
+                              </span>
+                            </div>
+                          </div>
+                          {isConfirmed && !isClosed && (
+                            <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
+                              <GoogleLiveAmbulanceMap
+                                pickup={ord.pickup}
+                                drop={ord.drop_location}
+                                driverLiveCoords={tel.driverCoords || null}
+                                showNearbySwarm={false}
+                                animateLoop={false}
+                                progress={ord.stage === 'in_trip' ? 0.65 : ord.stage === 'arrived' ? 0.04 : 0.25}
+                                heightClass="h-44 sm:h-52"
+                              />
+                            </div>
+                          )}
+                          {isConfirmed && (
+                            <div className="rounded-lg bg-white border border-emerald-200 p-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                              <div><span className="text-slate-400 block">Driver Name</span><strong>{tel.driverName || ord.driver_name}</strong></div>
+                              <div><span className="text-slate-400 block">Driver Contact</span><strong className="font-mono text-emerald-700">{tel.driverVirtualPhone || ord.driver_phone || maskPhoneToVirtual(HELPLINE_NUMBER)}</strong></div>
+                              <div><span className="text-slate-400 block">Reg No.</span><strong className="font-mono">{tel.vehicleNumber || ord.vehicle_number}</strong></div>
+                              <div><span className="text-slate-400 block">Status</span><strong>{ord.status === 'Accepted' ? 'Booking Confirmed' : ord.status}</strong></div>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                </div>
+              </div>
+            )}
+
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
             <h3 className="font-display font-bold text-base text-slate-900">
               Accepted Customer Bed Bookings ({acceptedByMe.length})
@@ -1756,6 +1933,7 @@ export default function HospitalApp() {
                 )
               })
             )}
+          </div>
           </div>
         )}
 
@@ -2108,6 +2286,155 @@ export default function HospitalApp() {
           </div>
         )
       })()}
+
+      {/* Always-Active Driver Offer Price Approval Popup (works on ANY Hospital tab!) */}
+      {activeHospDriverOffer && (
+        <div className="fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-emerald-500 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
+                  <ShieldCheck className="w-3.5 h-3.5" /> Driver Price Offer
+                </span>
+                <h3 className="font-display text-xl font-extrabold text-slate-900 mt-1">
+                  Approve Ambulance Fare
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Booking ID: <strong>{activeHospDriverOffer.order.id}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setDismissedHospOfferIds((p) => [...p, activeHospDriverOffer.offer.offerId])
+                }
+                className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center space-y-1">
+              <div className="text-xs font-bold text-slate-700">
+                {activeHospDriverOffer.offer.driverName} • {activeHospDriverOffer.offer.vehicleModel}
+              </div>
+              <div className="text-[11px] font-mono font-bold text-slate-600">
+                {activeHospDriverOffer.offer.vehicleNumber}
+              </div>
+              <div className="font-display text-4xl font-extrabold text-emerald-700 pt-1">
+                ₹{Number(activeHospDriverOffer.offer.offeredFare || 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+
+            {!hospRejectMode ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={hospOfferBusy}
+                  onClick={async () => {
+                    if (hospOfferBusy) return
+                    setHospOfferBusy(true)
+                    try {
+                      const res = await respondToRentalFareOffer(
+                        activeHospDriverOffer.order.id,
+                        'accept',
+                        activeHospDriverOffer.offer
+                      )
+                      if (!res.ok) {
+                        showToast(res.error || 'Could not accept offer', 'error')
+                        return
+                      }
+                      playAlertTone('booking_confirmed')
+                      setDismissedHospOfferIds((p) => [...p, activeHospDriverOffer.offer.offerId])
+                      setActiveTab('accepted')
+                      showToast(
+                        `Deal Done (₹${res.fare})! Driver ${activeHospDriverOffer.offer.driverName} confirmed.`,
+                        'success'
+                      )
+                    } finally {
+                      setHospOfferBusy(false)
+                    }
+                  }}
+                  className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  {hospOfferBusy ? 'Confirming...' : 'Accept Offer'}
+                </button>
+                <button
+                  type="button"
+                  disabled={hospOfferBusy}
+                  onClick={() => {
+                    setHospRejectReason('')
+                    setHospRejectError('')
+                    setHospRejectMode(true)
+                  }}
+                  className="py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
+                >
+                  Reject Offer
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <textarea
+                  rows={2}
+                  value={hospRejectReason}
+                  onChange={(e) => {
+                    setHospRejectReason(e.target.value)
+                    setHospRejectError('')
+                  }}
+                  placeholder="Enter reject reason..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-red-500 resize-none"
+                />
+                {hospRejectError && (
+                  <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
+                    {hospRejectError}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHospRejectMode(false)}
+                    className="py-2 rounded-xl border border-slate-300 text-xs font-bold cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={hospOfferBusy}
+                    onClick={async () => {
+                      const clean = hospRejectReason.trim()
+                      if (clean.length < 2) {
+                        setHospRejectError('Please enter a reject reason.')
+                        return
+                      }
+                      setHospOfferBusy(true)
+                      try {
+                        const res = await respondToRentalFareOffer(
+                          activeHospDriverOffer.order.id,
+                          'reject',
+                          activeHospDriverOffer.offer,
+                          clean
+                        )
+                        if (!res.ok) {
+                          showToast(res.error || 'Could not reject offer', 'error')
+                          return
+                        }
+                        setHospRejectMode(false)
+                        setDismissedHospOfferIds((p) => [...p, activeHospDriverOffer.offer.offerId])
+                        showToast('Offer rejected & Driver notified.', 'info')
+                      } finally {
+                        setHospOfferBusy(false)
+                      }
+                    }}
+                    className="py-2 rounded-xl bg-red-600 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Submit Reject
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Customer Uploaded Document Viewer Modal */}
       {docPreviewModal && (
