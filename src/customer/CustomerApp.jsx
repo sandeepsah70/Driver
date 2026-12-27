@@ -169,23 +169,33 @@ export default function CustomerApp() {
     }
   }, [state.screen])
 
+  const lastCustCfgTsRef = React.useRef(0)
+  const lastCustomerSyncSigRef = React.useRef('')
+  const customerSyncTimerRef = React.useRef(null)
+
   useEffect(() => {
     const refreshHospitalData = async () => {
+      const nowTs = Date.now()
+      const shouldFetchCfg = nowTs - lastCustCfgTsRef.current > 60000
       const [accts, reqs, cfgRes, locks] = await Promise.all([
         fetchHospitalAccounts(),
         fetchHospitalRequests(),
-        supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+        shouldFetchCfg
+          ? supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle()
+          : Promise.resolve(null),
         fetchBookedVehicleAndDriverLocks(),
       ])
       if (locks?.bookedVehicleNames) {
         setBookedVehicleNames(Array.from(locks.bookedVehicleNames))
       }
-      if (cfgRes?.data?.value) {
+      if (shouldFetchCfg && cfgRes?.data?.value) {
+        lastCustCfgTsRef.current = nowTs
         try {
           const parsed =
             typeof cfgRes.data.value === 'string'
               ? JSON.parse(cfgRes.data.value)
               : cfgRes.data.value
+          if (parsed && typeof parsed === 'object') delete parsed.__runtimeHospitals
           const mergedCfg = mergeAdminConfig(parsed)
           setAdminConfig(mergedCfg)
           if (mergedCfg?.systemSettings?.mapFirebase?.googleMapsApiKey !== undefined) {
@@ -219,7 +229,7 @@ export default function CustomerApp() {
     refreshHospitalData()
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshHospitalData()
-    }, 12000)
+    }, 20000)
     return () => window.clearInterval(timer)
   }, [])
 
@@ -229,8 +239,27 @@ export default function CustomerApp() {
     } catch {
       // ignore storage errors
     }
-    if (state.screen === 'app') {
+    if (state.screen !== 'app') return
+    const syncSig = JSON.stringify({
+      n: state.user?.name || '',
+      m: state.user?.mobile || '',
+      e: state.user?.email || '',
+      ec: state.user?.emergencyContact || '',
+      l: state.locationLabel || '',
+      p: state.pickupAddress || '',
+      d: state.dropAddress || '',
+      w: Number(state.walletBalance || 0),
+    })
+    if (syncSig === lastCustomerSyncSigRef.current) return
+    const isInitial = lastCustomerSyncSigRef.current === ''
+    lastCustomerSyncSigRef.current = syncSig
+    if (isInitial) return // avoid unnecessary write on mount
+    if (customerSyncTimerRef.current) window.clearTimeout(customerSyncTimerRef.current)
+    customerSyncTimerRef.current = window.setTimeout(() => {
       syncCustomerProfile(state)
+    }, 2500)
+    return () => {
+      if (customerSyncTimerRef.current) window.clearTimeout(customerSyncTimerRef.current)
     }
   }, [state])
 

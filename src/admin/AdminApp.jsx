@@ -135,6 +135,7 @@ export default function AdminApp() {
             try {
               const parsed =
                 typeof panelRow.value === 'string' ? JSON.parse(panelRow.value) : panelRow.value
+              if (parsed && typeof parsed === 'object') delete parsed.__runtimeHospitals
               const merged = mergeAdminConfig(parsed)
               setConfig(merged)
               localStorage.setItem(ADMIN_CONFIG_LOCAL_KEY, JSON.stringify(merged))
@@ -175,7 +176,9 @@ export default function AdminApp() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wallet_transactions' }, () => {
         fetchAllSupabaseData(true)
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, (payload) => {
+        const k = payload?.new?.key || payload?.old?.key || ''
+        if (k === 'booking_live_telemetry') return
         fetchAllSupabaseData(true)
       })
       .subscribe()
@@ -187,7 +190,10 @@ export default function AdminApp() {
 
   const saveAdminConfig = useCallback(
     async (nextConfig, message = 'Settings saved') => {
-      const merged = mergeAdminConfig(nextConfig)
+      const sanitized = { ...(nextConfig || {}) }
+      delete sanitized.__runtimeHospitals
+      const merged = mergeAdminConfig(sanitized)
+      delete merged.__runtimeHospitals
       setConfig(merged)
       try {
         localStorage.setItem(ADMIN_CONFIG_LOCAL_KEY, JSON.stringify(merged))

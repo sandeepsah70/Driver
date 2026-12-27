@@ -383,69 +383,111 @@ export function App() {
     }
   }, [state.screen, state.activeTrip?.id])
 
+  const lastDriverCfgTsRef = React.useRef(0)
+  const lastDriverSyncSigRef = React.useRef('')
+  const driverSyncTimerRef = React.useRef(null)
+
   useEffect(() => {
     if (state.screen !== 'app') return
     const driverId = state.driver?.driverId || 'DRV2026'
     const pullDriverAdminUpdates = async () => {
       try {
+        const nowTs = Date.now()
+        const shouldFetchCfg = nowTs - lastDriverCfgTsRef.current > 60000
         const [{ data }, cfgRes] = await Promise.all([
           supabase
             .from('drivers')
             .select('status, is_online, duty_mode, vehicle_name, vehicle_number, vehicle_brand, vehicle_model, enabled_services, subscription_active, subscription_valid_till, documents, bank_details')
             .eq('id', driverId)
             .maybeSingle(),
-          supabase
-            .from('admin_settings')
-            .select('value')
-            .eq('key', 'admin_panel_config')
-            .maybeSingle(),
+          shouldFetchCfg
+            ? supabase
+                .from('admin_settings')
+                .select('value')
+                .eq('key', 'admin_panel_config')
+                .maybeSingle()
+            : Promise.resolve(null),
         ])
-        if (cfgRes?.data?.value) {
+        if (shouldFetchCfg && cfgRes?.data?.value) {
+          lastDriverCfgTsRef.current = nowTs
           const parsedCfg =
             typeof cfgRes.data.value === 'string'
               ? JSON.parse(cfgRes.data.value)
               : cfgRes.data.value
+          if (parsedCfg && typeof parsedCfg === 'object') delete parsedCfg.__runtimeHospitals
           setDriverAdminCfg(mergeAdminConfig(parsedCfg))
         }
         if (!data) return
         const meta = data.documents?._adminMeta || {}
         const blocked = String(data.status || '').toLowerCase() === 'blocked' || meta.blocked === true
-        setState((prev) => ({
-          ...prev,
-          isOnline: blocked ? false : prev.isOnline,
-          dutyMode: blocked ? 'BLOCKED' : prev.dutyMode === 'BLOCKED' ? 'OFF DUTY' : prev.dutyMode,
-          driver: {
-            ...prev.driver,
-            status: data.status || prev.driver.status,
-            blockReason: meta.blockReason || '',
-            walletDeadlineIso: meta.walletDeadlineIso || '',
-            minRequiredBalance: meta.minRequiredBalance ?? null,
-            warningNote: meta.warningNote || '',
-          },
-          bankDetails:
+        setState((prev) => {
+          const nextOnline = blocked ? false : prev.isOnline
+          const nextDuty = blocked ? 'BLOCKED' : prev.dutyMode === 'BLOCKED' ? 'OFF DUTY' : prev.dutyMode
+          const nextStatus = data.status || prev.driver.status
+          const nextVName = data.vehicle_name || prev.vehicle.name
+          const nextVNum = data.vehicle_number || prev.vehicle.number
+          const nextVBrand = data.vehicle_brand || prev.vehicle.brand
+          const nextVModel = data.vehicle_model || prev.vehicle.model
+          const nextSubActive = data.subscription_active ?? prev.subscription.active
+          const nextSubValid = data.subscription_valid_till || prev.subscription.validTill
+          const nextEnabled = data.enabled_services || prev.enabledServices
+          const nextBank =
             data.bank_details && Object.keys(data.bank_details).length > 0
               ? { ...prev.bankDetails, ...data.bank_details }
-              : prev.bankDetails,
-          vehicle: {
-            ...prev.vehicle,
-            name: data.vehicle_name || prev.vehicle.name,
-            number: data.vehicle_number || prev.vehicle.number,
-            brand: data.vehicle_brand || prev.vehicle.brand,
-            model: data.vehicle_model || prev.vehicle.model,
-          },
-          enabledServices: data.enabled_services || prev.enabledServices,
-          subscription: {
-            ...prev.subscription,
-            active: data.subscription_active ?? prev.subscription.active,
-            validTill: data.subscription_valid_till || prev.subscription.validTill,
-          },
-        }))
+              : prev.bankDetails
+
+          const unchanged =
+            nextOnline === prev.isOnline &&
+            nextDuty === prev.dutyMode &&
+            nextStatus === prev.driver.status &&
+            (meta.blockReason || '') === (prev.driver.blockReason || '') &&
+            (meta.walletDeadlineIso || '') === (prev.driver.walletDeadlineIso || '') &&
+            (meta.minRequiredBalance ?? null) === (prev.driver.minRequiredBalance ?? null) &&
+            (meta.warningNote || '') === (prev.driver.warningNote || '') &&
+            nextVName === prev.vehicle.name &&
+            nextVNum === prev.vehicle.number &&
+            nextVBrand === prev.vehicle.brand &&
+            nextVModel === prev.vehicle.model &&
+            nextSubActive === prev.subscription.active &&
+            nextSubValid === prev.subscription.validTill &&
+            JSON.stringify(nextEnabled) === JSON.stringify(prev.enabledServices) &&
+            JSON.stringify(nextBank) === JSON.stringify(prev.bankDetails)
+          if (unchanged) return prev
+
+          return {
+            ...prev,
+            isOnline: nextOnline,
+            dutyMode: nextDuty,
+            driver: {
+              ...prev.driver,
+              status: nextStatus,
+              blockReason: meta.blockReason || '',
+              walletDeadlineIso: meta.walletDeadlineIso || '',
+              minRequiredBalance: meta.minRequiredBalance ?? null,
+              warningNote: meta.warningNote || '',
+            },
+            bankDetails: nextBank,
+            vehicle: {
+              ...prev.vehicle,
+              name: nextVName,
+              number: nextVNum,
+              brand: nextVBrand,
+              model: nextVModel,
+            },
+            enabledServices: nextEnabled,
+            subscription: {
+              ...prev.subscription,
+              active: nextSubActive,
+              validTill: nextSubValid,
+            },
+          }
+        })
       } catch {
         // ignore offline
       }
     }
     pullDriverAdminUpdates()
-    const poll = window.setInterval(pullDriverAdminUpdates, 15000)
+    const poll = window.setInterval(pullDriverAdminUpdates, 20000)
     const channel = supabase
       .channel(`driver-admin-sync-${driverId}`)
       .on(
@@ -875,8 +917,33 @@ export function App() {
     } catch {
       // ignore storage errors
     }
-    if (state.screen === 'app') {
+    if (state.screen !== 'app') return
+    const syncSig = JSON.stringify({
+      id: state.driver?.driverId || '',
+      n: state.driver?.name || '',
+      m: state.driver?.mobile || '',
+      e: state.driver?.email || '',
+      on: !!state.isOnline,
+      dm: state.dutyMode || '',
+      gt: state.goToAddress || '',
+      odo: Number(state.vehicle?.odometerKm || 0),
+      te: Number(state.todayEarnings || 0),
+      wb: Number(state.walletBalance || 0),
+      ti: Number(state.totalIncentives || 0),
+      wt: Number(state.weeklyTripsCount || 0),
+      oa: !!state.outstationAutomator,
+      bd: state.bankDetails || {},
+    })
+    if (syncSig === lastDriverSyncSigRef.current) return
+    const isInitial = lastDriverSyncSigRef.current === ''
+    lastDriverSyncSigRef.current = syncSig
+    if (isInitial) return // avoid redundant DB write right on mount before user makes a change
+    if (driverSyncTimerRef.current) window.clearTimeout(driverSyncTimerRef.current)
+    driverSyncTimerRef.current = window.setTimeout(() => {
       syncDriverState(state)
+    }, 2500)
+    return () => {
+      if (driverSyncTimerRef.current) window.clearTimeout(driverSyncTimerRef.current)
     }
   }, [state])
 
