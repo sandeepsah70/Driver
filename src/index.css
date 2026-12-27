@@ -98,3 +98,12 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Smooth keyboard handling on Android APK & mobile web (prevents bottom nav squishing forms) */
+body.kb-open .saiseva-bottom-nav {
+  display: none !important;
+}
+
+body.kb-open .saiseva-main-pad {
+  padding-bottom: 1.5rem !important;
+}

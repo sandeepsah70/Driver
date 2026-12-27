@@ -429,16 +429,16 @@ export function ActiveNavigationScreen({
     }
   }, [])
 
-  // Auto-open live in-app turn-by-turn navigation on Deal Done OR app reopen with active trip
+  // Auto-open live in-app turn-by-turn navigation on Deal Done, after Pickup OTP verification, Trip Start, OR app reopen
   useEffect(() => {
     if (!trip?.id) return
-    const key = `${trip.id}:${trip?.autoOpenMapTs || 'restore'}`
+    const key = `${trip.id}:${trip?.autoOpenMapTs || 'restore'}:${trip?.otpVerified ? 'otp' : 'pre'}:${trip?.tripStarted ? 'go' : 'wait'}`
     if (autoOpenedMapForRef.current !== key) {
       autoOpenedMapForRef.current = key
       setViewMode('map')
       setInAppNavOpen(true)
     }
-  }, [trip?.id, trip?.autoOpenMapTs])
+  }, [trip?.id, trip?.autoOpenMapTs, trip?.otpVerified, trip?.tripStarted])
 
   const fromCoords = parseOrLookupLocalCoords(trip?.pickup, { lat: 22.7196, lng: 75.8577 })
   const toCoords = parseOrLookupLocalCoords(trip?.drop, { lat: 22.7533, lng: 75.8937 })
@@ -1087,6 +1087,7 @@ export function ActiveNavigationScreen({
         gpsStatus={gpsStatus}
         isOffline={isOfflineNet}
         lastUpdatedAt={lastGpsAt}
+        isInTrip={Boolean(trip.tripStarted)}
       />
 
       {/* Mandatory Driver Cancellation Reason Modal (Phase 2) */}

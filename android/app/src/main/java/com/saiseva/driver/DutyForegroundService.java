@@ -13,6 +13,8 @@ import android.content.pm.ServiceInfo;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.media.AudioAttributes;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -45,7 +47,7 @@ public class DutyForegroundService extends Service implements LocationListener {
     public static final String EXTRA_SUPABASE_KEY = "supabase_key";
 
     private static final String DUTY_CHANNEL_ID = "sai_seva_duty_channel";
-    private static final String ALERT_CHANNEL_ID = "sai_seva_urgent_order_channel";
+    private static final String ALERT_CHANNEL_ID = "sai_seva_urgent_order_channel_v2";
     private static final int DUTY_NOTIF_ID = 7001;
     private static final int ORDER_NOTIF_ID = 7002;
     private static final String PREFS_NAME = "sai_seva_duty_prefs";
@@ -187,9 +189,18 @@ public class DutyForegroundService extends Service implements LocationListener {
                 "Urgent New Booking Alerts",
                 NotificationManager.IMPORTANCE_HIGH
         );
-        alertChannel.setDescription("High-priority wake alerts for incoming Customer & Hospital ambulance orders");
+        alertChannel.setDescription("Loud alarm alerts for incoming Customer & Hospital ambulance orders");
         alertChannel.enableVibration(true);
         alertChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        try {
+            Uri soundUri = Uri.parse("android.resource://" + getPackageName() + "/" + R.raw.order_alert);
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            alertChannel.setSound(soundUri, attrs);
+        } catch (Exception ignored) {
+        }
         nm.createNotificationChannel(alertChannel);
     }
 
@@ -342,7 +353,9 @@ public class DutyForegroundService extends Service implements LocationListener {
                 }
                 persistAlertedId(id);
                 String pickup = o.optString("pickup", "Pickup Location");
-                String drop = o.optString("drop_location", "Destination");
+                if (pickup == null || pickup.trim().isEmpty()) pickup = "Pickup Location";
+                String drop = o.optString("drop_location", "");
+                if (drop == null || drop.trim().isEmpty()) drop = "See order details in app";
                 String fare = String.valueOf(o.optInt("fare", 0));
                 showWakeOrderNotification(this, id, pickup, drop, fare);
                 break;
@@ -356,27 +369,28 @@ public class DutyForegroundService extends Service implements LocationListener {
 
     public static void showWakeOrderNotification(Context ctx, String orderId, String pickup, String drop, String fare) {
         boolean isHospital = orderId != null && orderId.startsWith("HAMB-");
-        String title = (isHospital ? "HOSPITAL AMBULANCE ORDER • ₹" : "CUSTOMER AMBULANCE ORDER • ₹") + fare;
+        String safePickup = (pickup != null && !pickup.trim().isEmpty()) ? pickup.trim() : "Pickup Location";
+        String safeDrop = (drop != null && !drop.trim().isEmpty()) ? drop.trim() : "See order details";
+        String title = (isHospital ? "HOSPITAL ORDER • ₹" : "NEW AMBULANCE ORDER • ₹") + fare;
 
-        Intent wakeIntent = new Intent(ctx, OrderWakeActivity.class);
-        wakeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+        Intent openMainIntent = new Intent(ctx, MainActivity.class);
+        openMainIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        wakeIntent.putExtra(OrderWakeActivity.EXTRA_ORDER_ID, orderId);
-        wakeIntent.putExtra(OrderWakeActivity.EXTRA_PICKUP, pickup);
-        wakeIntent.putExtra(OrderWakeActivity.EXTRA_DROP, drop);
-        wakeIntent.putExtra(OrderWakeActivity.EXTRA_FARE, fare);
+        openMainIntent.putExtra("openBooking", orderId);
 
         PendingIntent fullScreenPi = PendingIntent.getActivity(
                 ctx,
                 orderId.hashCode(),
-                wakeIntent,
+                openMainIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
         Notification notif = new NotificationCompat.Builder(ctx, ALERT_CHANNEL_ID)
                 .setContentTitle(title)
-                .setContentText(pickup + " → " + drop)
+                .setContentText(safePickup + " -> " + safeDrop)
+                .setStyle(new NotificationCompat.BigTextStyle()
+                        .bigText("FROM: " + safePickup + "\nTO: " + safeDrop + "\nTap to Accept / Send Offer"))
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -391,10 +405,8 @@ public class DutyForegroundService extends Service implements LocationListener {
             nm.notify(ORDER_NOTIF_ID, notif);
         }
 
-        try {
-            ctx.startActivity(wakeIntent);
-        } catch (Exception ignored) {
-        }
+        // Play loud looping custom booking sound (order_alert.mp3) even when app is completely closed
+        OrderWakeActivity.startAlarmSound(ctx);
     }
 
     private void stopDutyInternal() {

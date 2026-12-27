@@ -143,7 +143,7 @@ export default function CustomerApp() {
     if (!b?.id || !b?.driverAssigned) return
     const stg = String(b.stage || '')
     if (!['on_way', 'arrived', 'otp_verified', 'in_trip'].includes(stg)) return
-    const key = `${b.id}:${b.autoOpenMapTs || 'restore'}`
+    const key = `${b.id}:${b.autoOpenMapTs || 'restore'}:${stg === 'in_trip' ? 'trip' : 'pick'}`
     if (autoOpenedCustNavRef.current !== key) {
       autoOpenedCustNavRef.current = key
       setState((p) => (p.activeTab === 'tracking' ? p : { ...p, activeTab: 'tracking' }))
@@ -1458,7 +1458,7 @@ export default function CustomerApp() {
         </main>
 
         {/* Bottom 4-Tab Nav (safe-area & 320px-friendly) */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <nav className="saiseva-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomTabs.map((tab) => {
             const Icon = tab.icon
             const active = state.activeTab === tab.id
@@ -1794,6 +1794,7 @@ export default function CustomerApp() {
           gpsStatus={state.activeBooking.driverLiveCoords ? 'live' : 'searching'}
           isOffline={!isOnlineNet}
           lastUpdatedAt={state.activeBooking.driverGpsAt || null}
+          isInTrip={state.activeBooking.stage === 'in_trip'}
         />
       )}
 

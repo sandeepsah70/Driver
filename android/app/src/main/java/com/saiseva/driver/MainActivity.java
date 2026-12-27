@@ -46,20 +46,30 @@ public class MainActivity extends BridgeActivity {
             controller.setAppearanceLightNavigationBars(true);
         }
 
-        // Apply exact safe-area insets for ALL phones (status bar, notch/punch-hole, gesture nav, 3-button nav, soft keyboard)
+        // Apply clean safe-area insets for ALL phones + notify WebView when soft keyboard opens/closes (zero double-pan/squish!)
         View contentRoot = findViewById(android.R.id.content);
         if (contentRoot != null) {
             contentRoot.setBackgroundColor(Color.WHITE);
             ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (v, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(
+                Insets sysBars = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars()
                                 | WindowInsetsCompat.Type.displayCutout()
-                                | WindowInsetsCompat.Type.ime()
                 );
-                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                Insets imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime()) && imeInsets.bottom > sysBars.bottom;
+                int bottomPad = Math.max(sysBars.bottom, imeInsets.bottom);
+                v.setPadding(sysBars.left, sysBars.top, sysBars.right, bottomPad);
+                WebView wv = getBridge() != null ? getBridge().getWebView() : null;
+                if (wv != null) {
+                    final String js = "document.body && document.body.classList.toggle('kb-open'," + (imeVisible ? "true" : "false") + ");";
+                    wv.post(() -> wv.evaluateJavascript(js, null));
+                }
                 return WindowInsetsCompat.CONSUMED;
             });
         }
+
+        // Stop any background alarm sound immediately when user opens the app
+        OrderWakeActivity.stopActiveAlarm();
 
         requestEssentialPermissions();
 
@@ -109,6 +119,19 @@ public class MainActivity extends BridgeActivity {
                 );
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        OrderWakeActivity.stopActiveAlarm();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        OrderWakeActivity.stopActiveAlarm();
     }
 
     private void requestEssentialPermissions() {

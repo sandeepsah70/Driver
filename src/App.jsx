@@ -1361,10 +1361,16 @@ export function App() {
     setState((prev) => ({
       ...prev,
       activeTrip: prev.activeTrip
-        ? { ...prev.activeTrip, arrivedAtPickup: true, otpVerified: true, stage: 'otp_verified' }
+        ? {
+            ...prev.activeTrip,
+            arrivedAtPickup: true,
+            otpVerified: true,
+            stage: 'otp_verified',
+            autoOpenMapTs: Date.now(),
+          }
         : null,
     }))
-    showToast('Pickup OTP Verified! Slide the bar to Start Trip.', 'success')
+    showToast('Pickup OTP Verified! Live location started — Slide to Start Trip.', 'success')
     return { ok: true }
   }
 
@@ -1396,10 +1402,17 @@ export function App() {
     setState((prev) => ({
       ...prev,
       activeTrip: prev.activeTrip
-        ? { ...prev.activeTrip, otpVerified: true, tripStarted: true, status: 'Ongoing', stage: 'in_trip' }
+        ? {
+            ...prev.activeTrip,
+            otpVerified: true,
+            tripStarted: true,
+            status: 'Ongoing',
+            stage: 'in_trip',
+            autoOpenMapTs: Date.now(),
+          }
         : null,
     }))
-    showToast('Trip Started (Ongoing)! Customer live map updated.', 'success')
+    showToast('Trip Started (Ongoing)! Live Navigation to Destination started.', 'success')
   }
 
   const handleRejectInquiry = (inquiryId) => {
@@ -2366,7 +2379,7 @@ export function App() {
         </main>
 
         {/* Sticky Mobile Bottom Navigation (safe-area & 320px-friendly) */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <nav className="saiseva-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomNav.map((item) => {
             const Icon = item.icon
             const active = state.activeTab === item.id

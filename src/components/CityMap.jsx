@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Building2,
   ChevronDown,
   ChevronUp,
   Crosshair,
@@ -12,6 +13,7 @@ import {
   Navigation,
   Plus,
   Siren,
+  User,
   WifiOff,
   X,
 } from 'lucide-react'
@@ -1012,6 +1014,7 @@ export function InAppNavigationModal({
   gpsStatus = 'live', // 'live' | 'searching' | 'unavailable'
   isOffline = false,
   lastUpdatedAt = null,
+  isInTrip = false,
 }) {
   const [navTab, setNavTab] = useState('route') // 'route' | 'gmap'
   const [stepsExpanded, setStepsExpanded] = useState(false)
@@ -1348,16 +1351,28 @@ export function InAppNavigationModal({
                 />
               </svg>
 
-              {/* Destination Pin */}
+              {/* Customer Pickup / Hospital Destination Pin */}
               <div
                 className="absolute pointer-events-none -translate-x-1/2 -translate-y-full z-10"
                 style={{ left: `${destScreen.x}px`, top: `${destScreen.y}px` }}
               >
-                <div className="px-2 py-0.5 mb-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold shadow whitespace-nowrap max-w-[140px] truncate">
-                  {displayTo}
+                <div
+                  className={`px-2 py-0.5 mb-1 rounded-full text-white text-[9px] font-extrabold shadow whitespace-nowrap max-w-[155px] truncate ${
+                    isInTrip ? 'bg-red-600' : 'bg-blue-600'
+                  }`}
+                >
+                  {isInTrip ? `Drop: ${displayTo}` : `Customer: ${displayTo}`}
                 </div>
-                <div className="w-6 h-6 rounded-full bg-red-600 border-2 border-white shadow-md flex items-center justify-center mx-auto">
-                  <MapPin className="w-3.5 h-3.5 text-white" />
+                <div
+                  className={`w-9 h-9 rounded-full border-2 border-white shadow-lg flex items-center justify-center mx-auto ${
+                    isInTrip ? 'bg-red-600' : 'bg-blue-600'
+                  }`}
+                >
+                  {isInTrip ? (
+                    <Building2 className="w-4 h-4 text-white" />
+                  ) : (
+                    <User className="w-4 h-4 text-white" />
+                  )}
                 </div>
               </div>
 
@@ -1366,15 +1381,15 @@ export function InAppNavigationModal({
                 className="absolute pointer-events-none -translate-x-1/2 -translate-y-1/2 z-20 transition-all duration-700"
                 style={{ left: `${driverScreen.x}px`, top: `${driverScreen.y}px` }}
               >
-                <div className="w-11 h-11 rounded-full bg-emerald-500/20 flex items-center justify-center">
+                <div className="w-13 h-13 rounded-full bg-emerald-500/25 border border-emerald-500/50 flex items-center justify-center animate-pulse-ring">
                   <img
                     src={AMBULANCE_MARKER_SVG}
                     alt="Live Ambulance"
-                    className="w-9 h-6 drop-shadow-md"
+                    className="w-11 h-7 drop-shadow-lg"
                   />
                 </div>
-                <div className="text-center text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-slate-900/90 text-lime-300 shadow -mt-1 whitespace-nowrap">
-                  {role === 'customer' ? 'Driver Live' : 'You'}
+                <div className="text-center text-[9px] font-extrabold px-2 py-0.5 rounded-full bg-slate-900/95 text-lime-300 shadow -mt-1 whitespace-nowrap">
+                  {role === 'customer' ? 'Ambulance (Live)' : 'Ambulance (You)'}
                 </div>
               </div>
 
