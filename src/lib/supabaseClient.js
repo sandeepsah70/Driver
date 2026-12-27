@@ -854,13 +854,24 @@ export async function syncCustomerBooking(customerUser, booking) {
   return { ok: true, record }
 }
 
+function isPlaceholderDriverId(drvId) {
+  const s = String(drvId || '').trim()
+  return (
+    !s ||
+    s === 'PENDING' ||
+    s === 'UNASSIGNED' ||
+    s.startsWith('DEMO-DRV-') ||
+    s.startsWith('hosp-')
+  )
+}
+
 export function isBookingRowActiveForDriver(r) {
   if (!r) return false
   if (r.kind && r.kind !== 'Ambulance' && r.kind !== 'Hospital Ambulance') return false
   const st = String(r.status || '').trim()
   const stage = String(r.stage || '').trim()
   const drvId = String(r.driver_id || '').trim()
-  if (!drvId || drvId === 'PENDING') return false
+  if (isPlaceholderDriverId(drvId)) return false
   if (['Completed', 'Cancelled', 'Rejected'].includes(st)) return false
   if (['completed', 'cancelled'].includes(stage)) return false
   const rowTs = new Date(r.updated_at || r.created_at || 0).getTime()
@@ -1465,7 +1476,7 @@ export async function fetchBookedVehicleAndDriverLocks() {
  * 1. Rejects if this driver already has ANY active booking in DB.
  * 2. Atomically claims booking ONLY if it is still Pending/Booked and unassigned.
  */
-export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
+export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opts = {}) {
   if (!bookingId || !driverInfo?.driverId) {
     return { ok: false, reason: 'INVALID_ARGS' }
   }
@@ -1485,7 +1496,8 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
     if (['Cancelled', 'Completed', 'Rejected'].includes(st)) {
       return { ok: false, reason: 'BOOKING_CLOSED', status: st }
     }
-    if (drv && drv !== 'PENDING' && drv !== driverInfo.driverId) {
+    // Allow claiming placeholder driver IDs (PENDING, UNASSIGNED, DEMO-DRV-*, hosp-*)
+    if (!isPlaceholderDriverId(drv) && drv !== driverInfo.driverId) {
       return { ok: false, reason: 'ALREADY_CLAIMED_BY_OTHER_DRIVER', assignedTo: drv }
     }
     // BACKEND CATEGORY LOCK CHECK: verify against real Admin-assigned enabled_services in DB
@@ -1502,7 +1514,12 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
       if (String(drvDb.status || '').toLowerCase() === 'blocked') {
         return { ok: false, reason: 'DRIVER_BLOCKED' }
       }
-      if (!isOrderAllowedForDriverServices(currentRow, drvDb.enabled_services, drvDb.vehicle_name)) {
+      const skipCatForDemoOffer =
+        Boolean(opts.fromAcceptedOffer) && isPlaceholderDriverId(drv)
+      if (
+        !skipCatForDemoOffer &&
+        !isOrderAllowedForDriverServices(currentRow, drvDb.enabled_services, drvDb.vehicle_name)
+      ) {
         return { ok: false, reason: 'CATEGORY_LOCKED_BY_ADMIN' }
       }
     }
@@ -1521,18 +1538,29 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo) {
   }
 
   try {
+    const orFilter = [
+      'driver_id.is.null',
+      'driver_id.eq.PENDING',
+      'driver_id.eq.UNASSIGNED',
+      'driver_id.like.DEMO-DRV-%',
+      'driver_id.like.hosp-%',
+      `driver_id.eq.${driverInfo.driverId}`,
+    ].join(',')
     const { data, error } = await supabase
       .from('customer_bookings')
       .update(patch)
       .eq('id', bookingId)
-      .or('driver_id.is.null,driver_id.eq.PENDING,driver_id.eq.' + driverInfo.driverId)
+      .or(orFilter)
       .select('*')
 
     if (!error && Array.isArray(data) && data.length === 0 && currentRow) {
       return { ok: false, reason: 'ALREADY_CLAIMED_RACE' }
     }
-  } catch {
-    // fallback local update below
+    if (error) {
+      return { ok: false, reason: 'DB_UPDATE_ERROR', error: error.message }
+    }
+  } catch (err) {
+    return { ok: false, reason: 'NETWORK_ERROR', error: err?.message }
   }
 
   await updateBookingDispatchState(bookingId, patch)
@@ -1812,20 +1840,38 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
     return { ok: true, decision: 'rejected', rejectReason: cleanReason }
   }
 
-  // Accept Offer -> Atomically lock driver & confirm booking with agreed fare!
-  const claim = await claimBookingAtomicallyForDriver(bookingId, {
-    driverId: offer.driverId,
-    driverName: offer.driverName,
-    driverMobile: offer.driverMobile,
-    driverPhoto: offer.driverPhoto,
-    driverRating: offer.driverRating,
-    driverTripsCount: offer.driverTripsCount,
-    vehicleModel: offer.vehicleModel,
-    vehicleNumber: offer.vehicleNumber,
-    driverCoords: offer.driverCoords,
-  })
+  // Accept Offer -> Atomically lock THAT SAME driver & confirm booking with agreed fare!
+  const claim = await claimBookingAtomicallyForDriver(
+    bookingId,
+    {
+      driverId: offer.driverId,
+      driverName: offer.driverName,
+      driverMobile: offer.driverMobile,
+      driverPhoto: offer.driverPhoto,
+      driverRating: offer.driverRating,
+      driverTripsCount: offer.driverTripsCount,
+      vehicleModel: offer.vehicleModel,
+      vehicleNumber: offer.vehicleNumber,
+      driverCoords: offer.driverCoords,
+    },
+    { fromAcceptedOffer: true }
+  )
   if (!claim.ok) {
-    return { ok: false, error: 'Driver is currently busy on another ride. Waiting for another driver.' }
+    const reasonMessages = {
+      DRIVER_LOCKED_ON_ACTIVE_BOOKING: `Driver ${offer.driverName} is currently on another active booking (${claim.activeBookingId || ''}).`,
+      DRIVER_BLOCKED: `Driver ${offer.driverName} is temporarily blocked by Admin.`,
+      BOOKING_CLOSED: `This booking is already ${claim.status || 'closed'}.`,
+      ALREADY_CLAIMED_BY_OTHER_DRIVER: `This booking was already confirmed with another driver (${claim.assignedTo || ''}).`,
+      CATEGORY_LOCKED_BY_ADMIN: `Driver ${offer.driverName} is not assigned to this vehicle category in Admin Panel.`,
+      DB_UPDATE_ERROR: claim.error || 'Database error while confirming booking.',
+    }
+    return {
+      ok: false,
+      reason: claim.reason,
+      error:
+        reasonMessages[claim.reason] ||
+        'Could not confirm booking with this driver. Please try again.',
+    }
   }
   const freshRow = await fetchLiveBookingById(bookingId)
   const dropOtp = generateSeparateDropOtp(freshRow?.otp)

@@ -543,19 +543,38 @@ export function App() {
         return
       }
 
-      // Check if dbActive just became active via Customer accepting our Price Quote!
+      // Check if dbActive just became active via Customer accepting our Price Quote (Deal Done)!
       const dbActive = await fetchDriverActiveBookingFromDb(driverId, excludedIds)
       if (dbActive?.trip && !excludedIds.has(String(dbActive.row?.id)) && isBookingRowActiveForDriver(dbActive.row)) {
         stopOrderRingtone()
-        if (dbActive.telemetry?.rentalOfferStatus === 'accepted' && !notifiedOfferRejectsRef.current.has(`acc-${dbActive.row.id}`)) {
+        const justAccepted =
+          dbActive.telemetry?.rentalOfferStatus === 'accepted' &&
+          !notifiedOfferRejectsRef.current.has(`acc-${dbActive.row.id}`)
+        if (justAccepted) {
           notifiedOfferRejectsRef.current.add(`acc-${dbActive.row.id}`)
           playAlertTone('offer_accepted')
-          showToast(`Customer Accepted your Price Quote (₹${dbActive.trip.fare}) for ${dbActive.row.id}!`, 'success')
+          showToast(
+            `DEAL CONFIRMED! Customer accepted ₹${dbActive.trip.fare} for ${dbActive.row.id} — Proceed to Pickup!`,
+            'success'
+          )
+          const nextQuotes = {
+            ...sentQuotesRef.current,
+            [dbActive.row.id]: {
+              ...(sentQuotesRef.current[dbActive.row.id] || {}),
+              offeredFare: dbActive.trip.fare,
+              status: 'accepted',
+              updatedAt: Date.now(),
+            },
+          }
+          sentQuotesRef.current = nextQuotes
+          setSentQuotesMap(nextQuotes)
+          saveSentQuotesMap(nextQuotes)
         }
         setState((prev) => ({
           ...prev,
-          activeTrip: prev.activeTrip || dbActive.trip,
+          activeTrip: prev.activeTrip || { ...dbActive.trip, status: 'Accepted' },
           availableInquiries: [],
+          activeTab: justAccepted && !prev.activeTrip ? 'navigation' : prev.activeTab,
         }))
         return
       }
