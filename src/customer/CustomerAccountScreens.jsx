@@ -36,6 +36,7 @@ export function CustomerBookingsScreen({
   onShowPassToast,
   hospitalRequests = [],
   onVerifyHospitalOtp,
+  onResendHospitalOtp,
   onCallVirtual,
 }) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
@@ -260,6 +261,15 @@ export function CustomerBookingsScreen({
                           >
                             Verify OTP
                           </button>
+                          {onResendHospitalOtp && (
+                            <button
+                              type="button"
+                              onClick={() => onResendHospitalOtp(liveReq)}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Resend
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>

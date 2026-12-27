@@ -247,7 +247,13 @@ export function buildHospitalQueue(selectedHospital, allHospitals) {
 
   if (!selectedHospital || selectedHospital.id === 'hosp-all') {
     const hospPool = pool.filter((h) => h.kind === 'Hospital')
-    return (hospPool.length ? hospPool : pool).map((h) => h.id)
+    const base = hospPool.length ? hospPool : pool
+    // Put custom partner-registered hospitals (like hosp-06386) ahead of seed hosp-1..8
+    const customFirst = [
+      ...base.filter((h) => !/^hosp-[1-8]$/.test(String(h.id))),
+      ...base.filter((h) => /^hosp-[1-8]$/.test(String(h.id))),
+    ]
+    return customFirst.map((h) => h.id)
   }
 
   const sameKindOthers = pool.filter(
@@ -312,6 +318,7 @@ export async function dispatchHospitalBedRequest({
     virtualNumber,
     hospitalVirtualNumber: firstHospital?.virtualNumber || '+91 731-409-0010',
     queueIds,
+    isBroadcastAll: !selectedHospital || selectedHospital.id === 'hosp-all',
     currentIndex: 0,
     targetHospitalId: firstHospitalId,
     targetHospitalName: firstHospital?.name || booking.pickup,

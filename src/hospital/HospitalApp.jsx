@@ -274,7 +274,12 @@ export default function HospitalApp() {
   const incomingForMe = useMemo(
     () =>
       requests.filter(
-        (r) => r.status === 'Waiting' && r.targetHospitalId === currentHospitalId
+        (r) =>
+          r.status === 'Waiting' &&
+          (r.targetHospitalId === currentHospitalId ||
+            (r.isBroadcastAll &&
+              Array.isArray(r.queueIds) &&
+              r.queueIds.includes(currentHospitalId)))
       ),
     [requests, currentHospitalId]
   )
@@ -297,7 +302,7 @@ export default function HospitalApp() {
     [requests, currentHospitalId]
   )
 
-  // Phase 10: Single-ring normal notification sound per new incoming bed request (no harsh repeating loop!)
+  // Loud Hospital Ringtone + Browser Notification for NEW incoming Bed Booking (deduped per ID, stops on Accept/Reject/Mute)
   const playedHospNotifIdsRef = React.useRef(new Set())
   useEffect(() => {
     if (!currentHospital || !soundEnabled || incomingForMe.length === 0) {
@@ -307,7 +312,8 @@ export default function HospitalApp() {
     const fresh = incomingForMe.find((r) => !playedHospNotifIdsRef.current.has(r.id))
     if (fresh) {
       playedHospNotifIdsRef.current.add(fresh.id)
-      const ok = playAlertTone('new_booking')
+      const ok = startHospitalRingtone()
+      if (!ok) playAlertTone('new_booking')
       setAudioBlocked(!ok)
       triggerBrowserNotification(
         `New Bed Booking (${fresh.id})`,

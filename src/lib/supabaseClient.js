@@ -1781,6 +1781,10 @@ export async function submitRentalFareOffer(bookingId, driverInfo, offeredFare) 
   if (!currentRow || ['Cancelled', 'Completed'].includes(String(currentRow.status || ''))) {
     return { ok: false, error: 'Booking is no longer available.' }
   }
+  const existingTel = await fetchBookingTelemetry(bookingId)
+  if (existingTel?.rentalOfferStatus === 'accepted' || currentRow.status === 'Accepted' || currentRow.status === 'Ongoing') {
+    return { ok: false, error: 'An offer has already been accepted for this booking.' }
+  }
   const offer = {
     offerId: `OFR-${Date.now()}`,
     bookingId,
@@ -1847,6 +1851,7 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
   }
 
   // Accept Offer -> Atomically lock THAT SAME driver & confirm booking with agreed fare!
+  const agreedFare = Number(offer.offeredFare)
   const claim = await claimBookingAtomicallyForDriver(
     bookingId,
     {
@@ -1859,6 +1864,7 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
       vehicleModel: offer.vehicleModel,
       vehicleNumber: offer.vehicleNumber,
       driverCoords: offer.driverCoords,
+      agreedFare,
     },
     { fromAcceptedOffer: true }
   )
@@ -1881,7 +1887,6 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
   }
   const freshRow = await fetchLiveBookingById(bookingId)
   const dropOtp = generateSeparateDropOtp(freshRow?.otp)
-  const agreedFare = Number(offer.offeredFare)
   await updateBookingDispatchState(bookingId, {
     fare: agreedFare,
     status: 'Accepted',
@@ -1896,7 +1901,7 @@ export async function respondToRentalFareOffer(bookingId, decision, offer, rejec
     driverEnRouteAt: Date.now(),
     dropOtp,
     offerRejectReason: '',
-    bookingTimelineStatus: 'Deal Done • Driver Confirmed',
+    bookingTimelineStatus: 'Booking Confirmed',
   })
   return { ok: true, decision: 'accepted', fare: agreedFare, dropOtp, offer }
 }

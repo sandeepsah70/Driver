@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Building2, Check, CheckCircle2, Clock, ShieldCheck, X } from 'lucide-react'
+import { Building2, Check, CheckCircle2, Clock, Navigation, ShieldCheck, X } from 'lucide-react'
 import { checkAreaAllowed } from '../admin/adminConfig'
-import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
+import { calcRoadKm, GoogleLiveAmbulanceMap, parseOrLookupLocalCoords } from '../components/CityMap'
 import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { BookAmbulanceScreen } from '../customer/CustomerBookingAndTracking'
 import { AMBULANCE_CATALOG, HELPLINE_NUMBER } from '../customer/customerData'
@@ -39,7 +39,18 @@ export function HospitalAmbulanceDispatchPanel({
   const [rejectReason, setRejectReason] = useState('')
   const [rejectError, setRejectError] = useState('')
   const [dismissedOfferIds, setDismissedOfferIds] = useState([])
+  const [persistedOrders, setPersistedOrders] = useState([])
+  const [routeMetricsById, setRouteMetricsById] = useState({})
   const playedOfferIdsRef = useRef(new Set())
+
+  // Merge newly dispatched orders with persisted Supabase orders (survives page refresh!)
+  const mergedOrders = (() => {
+    const map = new Map()
+    for (const o of [...(sentOrders || []), ...(persistedOrders || [])]) {
+      if (o?.id && !map.has(o.id)) map.set(o.id, o)
+    }
+    return Array.from(map.values())
+  })()
 
   const [bookingState, setBookingState] = useState(() => ({
     pickupAddress: defaultPickup,
@@ -68,47 +79,72 @@ export function HospitalAmbulanceDispatchPanel({
     },
   }))
 
-  // Real-time sync of dispatched Hospital orders + Driver Offers (telemetry)
+  // Real-time sync of ALL Hospital-dispatched orders + Driver Offers + Live GPS (survives page refresh!)
   useEffect(() => {
-    const ids = (sentOrders || []).map((o) => o?.id).filter(Boolean)
-    if (!ids.length) return
+    if (!currentHospital?.id) return
     let active = true
     const syncStatuses = async () => {
       try {
         const [{ data }, telMap] = await Promise.all([
           supabase
             .from('customer_bookings')
-            .select('id,status,stage,driver_id,driver_name,driver_phone,vehicle_name,vehicle_number,fare')
-            .in('id', ids),
+            .select('id,status,stage,category,driver_id,driver_name,driver_phone,vehicle_name,vehicle_number,pickup,drop_location,distance_km,fare,otp,updated_at')
+            .ilike('id', 'HAMB-%')
+            .order('updated_at', { ascending: false })
+            .limit(30),
           fetchBookingTelemetryMap(),
         ])
         if (!active) return
-        if (Array.isArray(data)) {
-          const map = {}
-          data.forEach((r) => {
-            map[r.id] = r
-          })
-          setLiveStatuses(map)
-        }
         if (telMap && typeof telMap === 'object') {
           setLiveTelemetry(telMap)
-          for (const id of ids) {
-            const offer = telMap[id]?.rentalFareOffer || telMap[id]?.priceQuote
-            if (
-              offer?.status === 'pending_customer_approval' &&
-              offer?.offerId &&
-              !playedOfferIdsRef.current.has(offer.offerId)
-            ) {
-              playedOfferIdsRef.current.add(offer.offerId)
-              playAlertTone('quote_received')
-              triggerBrowserNotification(
-                `Driver Offer Received (₹${offer.offeredFare})`,
-                `${offer.driverName} offered ₹${offer.offeredFare} for ${id} (${offer.vehicleModel || 'Ambulance'})`
-              )
-              showToast?.(
-                `Driver ${offer.driverName} offered ₹${offer.offeredFare} for ${id}!`,
-                'info'
-              )
+        }
+        if (Array.isArray(data)) {
+          const map = {}
+          const myOrders = []
+          for (const r of data) {
+            map[r.id] = r
+            const tel = telMap?.[r.id]
+            const linkedId = tel?.linkedHospitalId
+            const localMatch = (sentOrders || []).some((s) => s.id === r.id)
+            if (linkedId === currentHospital.id || localMatch) {
+              myOrders.push({
+                id: r.id,
+                category: r.category || 'BLS',
+                vehicleName: r.vehicle_name || 'Ambulance',
+                pickup: r.pickup,
+                drop: r.drop_location,
+                distanceKm: Number(r.distance_km || 0),
+                fare: Number(tel?.agreedFare ?? r.fare ?? 0),
+                otp: r.otp,
+                status: r.status,
+                stage: r.stage,
+                driverName: r.driver_name,
+                vehicleNumber: r.vehicle_number,
+              })
+            }
+          }
+          setLiveStatuses(map)
+          setPersistedOrders(myOrders)
+
+          if (telMap && typeof telMap === 'object') {
+            for (const o of myOrders) {
+              const offer = telMap[o.id]?.rentalFareOffer || telMap[o.id]?.priceQuote
+              if (
+                offer?.status === 'pending_customer_approval' &&
+                offer?.offerId &&
+                !playedOfferIdsRef.current.has(offer.offerId)
+              ) {
+                playedOfferIdsRef.current.add(offer.offerId)
+                playAlertTone('quote_received')
+                triggerBrowserNotification(
+                  `Driver Offer Received (₹${offer.offeredFare})`,
+                  `${offer.driverName} offered ₹${offer.offeredFare} for ${o.id} (${offer.vehicleModel || 'Ambulance'})`
+                )
+                showToast?.(
+                  `Driver ${offer.driverName} offered ₹${offer.offeredFare} for ${o.id}!`,
+                  'info'
+                )
+              }
             }
           }
         }
@@ -117,16 +153,16 @@ export function HospitalAmbulanceDispatchPanel({
       }
     }
     syncStatuses()
-    const timer = window.setInterval(syncStatuses, 3000)
+    const timer = window.setInterval(syncStatuses, 2500)
     return () => {
       active = false
       window.clearInterval(timer)
     }
-  }, [sentOrders, showToast])
+  }, [currentHospital?.id, sentOrders, showToast])
 
   // Find active pending Driver Offer popup awaiting Hospital Accept/Reject
   const activeOfferEntry = (() => {
-    for (const ord of sentOrders || []) {
+    for (const ord of mergedOrders) {
       const offer = liveTelemetry[ord.id]?.rentalFareOffer || liveTelemetry[ord.id]?.priceQuote
       if (
         offer?.status === 'pending_customer_approval' &&
@@ -402,22 +438,24 @@ export function HospitalAmbulanceDispatchPanel({
         />
       )}
 
-      {/* Live Dispatched Orders & Confirmed Driver Details */}
-      {sentOrders.length > 0 && (
+      {/* Live Dispatched Orders & Confirmed Driver Details + Real-Time Map Tracking */}
+      {mergedOrders.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-2xs">
           <div className="flex items-center justify-between">
             <h3 className="font-display font-bold text-sm text-slate-900">
-              Dispatched Ambulance Orders ({sentOrders.length})
+              Dispatched Ambulance Orders ({mergedOrders.length})
             </h3>
             <span className="text-[10px] font-bold text-emerald-700 inline-flex items-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" /> Live Synced
             </span>
           </div>
-          <div className="space-y-2.5">
-            {sentOrders.slice(0, 10).map((ord) => {
+          <div className="space-y-3">
+            {mergedOrders.slice(0, 10).map((ord) => {
               const live = liveStatuses[ord.id] || {}
               const tel = liveTelemetry[ord.id] || {}
               const st = live.status || ord.status || 'Pending Fare Offer'
+              const stg = String(live.stage || ord.stage || 'searching').toLowerCase()
+              const isClosed = st === 'Completed' || st === 'Cancelled' || stg === 'completed' || stg === 'cancelled'
               const isConfirmed = Boolean(
                 (live.driver_id && live.driver_id !== 'PENDING' && !String(live.driver_id).startsWith('DEMO-DRV-')) ||
                   tel.rentalOfferStatus === 'accepted'
@@ -427,13 +465,22 @@ export function HospitalAmbulanceDispatchPanel({
               const drvMobile = tel.driverVirtualPhone || live.driver_phone || maskToVirtualPhone(HELPLINE_NUMBER)
               const vehNum = tel.vehicleNumber || live.vehicle_number || ord.vehicleNumber || 'Assigning...'
               const vehModel = tel.vehicleModel || live.vehicle_name || ord.vehicleName
+              const metrics = routeMetricsById[ord.id]
+              const etaMin = metrics?.driverToPickupEtaMin ?? Math.max(3, Math.round((ord.distanceKm || 3) * 2.2))
+
+              const stageSteps = [
+                { key: 'confirmed', label: 'Booking Confirmed', done: isConfirmed },
+                { key: 'arrived', label: 'Arrived at Hospital', done: ['arrived', 'otp_verified', 'in_trip', 'completed'].includes(stg) || st === 'Arrived' || st === 'Ongoing' || st === 'Completed' },
+                { key: 'onway', label: 'On the Way', done: ['in_trip', 'completed'].includes(stg) || st === 'Ongoing' || st === 'Completed' },
+                { key: 'done', label: 'Trip Completed', done: stg === 'completed' || st === 'Completed' },
+              ]
 
               return (
                 <div
                   key={ord.id}
-                  className={`p-3.5 rounded-xl border text-xs space-y-2 ${
-                    isConfirmed
-                      ? 'bg-emerald-50/70 border-emerald-300'
+                  className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
+                    isConfirmed && !isClosed
+                      ? 'bg-emerald-50/60 border-emerald-400 shadow-xs'
                       : 'bg-slate-50 border-slate-200'
                   }`}
                 >
@@ -456,45 +503,96 @@ export function HospitalAmbulanceDispatchPanel({
                       </div>
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          isConfirmed
+                          st === 'Cancelled'
+                            ? 'bg-rose-600 text-white'
+                            : isConfirmed
                             ? 'bg-emerald-600 text-white'
                             : 'bg-amber-100 text-amber-900'
                         }`}
                       >
-                        <Clock className="w-3 h-3" /> {st}
+                        <Clock className="w-3 h-3" /> {st === 'Accepted' ? 'Booking Confirmed' : st}
                       </span>
                     </div>
                   </div>
 
                   {isConfirmed && (
-                    <div className="rounded-lg bg-white border border-emerald-200 p-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
-                      <div>
-                        <span className="text-slate-400 block">Driver Name</span>
-                        <strong className="text-slate-900">{drvName}</strong>
+                    <>
+                      {/* 4-Step Live Status Progress */}
+                      <div className="grid grid-cols-4 gap-1 text-center text-[10px] font-bold pt-1">
+                        {stageSteps.map((s) => (
+                          <div key={s.key} className={`px-1 py-1 rounded-lg border ${s.done ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-400 border-slate-200'}`}>
+                            {s.label}
+                          </div>
+                        ))}
                       </div>
-                      <div>
-                        <span className="text-slate-400 block">Driver Contact</span>
-                        <strong className="text-emerald-700 font-mono">{drvMobile}</strong>
+
+                      {/* Driver Live Tracking Map (Stops automatically on Completed or Cancelled!) */}
+                      {!isClosed ? (
+                        <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
+                          <GoogleLiveAmbulanceMap
+                            pickup={ord.pickup}
+                            drop={ord.drop}
+                            driverLiveCoords={tel.driverCoords || null}
+                            showNearbySwarm={false}
+                            animateLoop={false}
+                            progress={stg === 'in_trip' ? 0.65 : stg === 'arrived' ? 0.04 : 0.25}
+                            onRouteMetrics={(m) =>
+                              setRouteMetricsById((prev) => ({ ...prev, [ord.id]: m }))
+                            }
+                            heightClass="h-48 sm:h-56"
+                          />
+                          <div className="px-3 py-2 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                            <span>
+                              {tel.driverCoords?.lat
+                                ? `Driver Live GPS: ${Number(tel.driverCoords.lat).toFixed(4)}, ${Number(tel.driverCoords.lng).toFixed(4)}`
+                                : 'Waiting for Driver live GPS...'}
+                            </span>
+                            <span className="text-lime-300">ETA: ~{etaMin} min</span>
+                            <a
+                              href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(tel.driverCoords?.lat ? `${tel.driverCoords.lat},${tel.driverCoords.lng}` : ord.pickup)}&destination=${encodeURIComponent(ord.drop)}&travelmode=driving`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-600 text-white"
+                            >
+                              <Navigation className="w-3 h-3" /> Track Map
+                            </a>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600">
+                          Tracking stopped — Trip {st}.
+                        </div>
+                      )}
+
+                      <div className="rounded-lg bg-white border border-emerald-200 p-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block">Driver Name</span>
+                          <strong className="text-slate-900">{drvName}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Driver Contact</span>
+                          <strong className="text-emerald-700 font-mono">{drvMobile}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Ambulance Reg No.</span>
+                          <strong className="font-mono text-slate-900">{vehNum}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Ambulance Type</span>
+                          <strong className="text-slate-900">{vehModel}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Driver Rating &amp; Trips</span>
+                          <strong className="text-amber-600">
+                            {tel.driverRating || 4.9} ★ • {tel.driverTripsCount || 128} trips
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Final Accepted Amount</span>
+                          <strong className="text-emerald-700">₹{Number(fareVal || 0).toLocaleString('en-IN')}</strong>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-slate-400 block">Ambulance Reg No.</span>
-                        <strong className="font-mono text-slate-900">{vehNum}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Ambulance Type</span>
-                        <strong className="text-slate-900">{vehModel}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Driver Rating &amp; Trips</span>
-                        <strong className="text-amber-600">
-                          {tel.driverRating || 4.9} ★ • {tel.driverTripsCount || 128} trips
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-400 block">Final Accepted Amount</span>
-                        <strong className="text-emerald-700">₹{Number(fareVal || 0).toLocaleString('en-IN')}</strong>
-                      </div>
-                    </div>
+                    </>
                   )}
 
                   {!isConfirmed && (

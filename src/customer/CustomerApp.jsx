@@ -1185,13 +1185,23 @@ export default function CustomerApp() {
                 }
                 const nextReqs = hospitalRequests.map((r) =>
                   r.id === reqObj.id
-                    ? { ...r, otpVerified: true, otpVerifiedAt: Date.now() }
+                    ? { ...r, otpVerified: true, otpVerifiedAt: Date.now(), status: r.status === 'Accepted' ? 'Bed Confirmed' : r.status }
                     : r
                 )
                 setHospitalRequests(nextReqs)
                 await saveHospitalRequests(nextReqs)
-                showToast('Hospital OTP Verified! Status synced with Hospital Panel.', 'success')
+                playAlertTone('booking_confirmed')
+                showToast('Hospital OTP Verified! Booking Confirmed & synced.', 'success')
                 return true
+              }}
+              onResendHospitalOtp={async (reqObj) => {
+                const freshOtp = String(Math.floor(1000 + Math.random() * 9000))
+                const nextReqs = hospitalRequests.map((r) =>
+                  r.id === reqObj.id ? { ...r, admissionOtp: freshOtp, otpVerified: false } : r
+                )
+                setHospitalRequests(nextReqs)
+                await saveHospitalRequests(nextReqs)
+                showToast(`New Hospital OTP generated: ${freshOtp}`, 'info')
               }}
               onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}
