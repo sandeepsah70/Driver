@@ -165,11 +165,9 @@ export function GoogleLiveAmbulanceMap({
     const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
     window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
-    if (!getGoogleMapsApiKey()) {
-      syncGoogleMapsKeyFromSupabase().then((k) => {
-        if (k) setApiKey(k)
-      })
-    }
+    syncGoogleMapsKeyFromSupabase().then((k) => {
+      setApiKey(k || '')
+    })
     return () => {
       window.removeEventListener('saiseva_gmap_key_updated', refresh)
       window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)
@@ -1218,11 +1216,9 @@ export function DriverDarkHomeMap({
     const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
     window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
-    if (!getGoogleMapsApiKey()) {
-      syncGoogleMapsKeyFromSupabase().then((k) => {
-        if (k) setApiKey(k)
-      })
-    }
+    syncGoogleMapsKeyFromSupabase().then((k) => {
+      setApiKey(k || '')
+    })
     return () => {
       window.removeEventListener('saiseva_gmap_key_updated', refresh)
       window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)
@@ -1453,11 +1449,9 @@ export function AdminLockZoneGoogleMap({ locations = [], defaultRadiusKm = 35, o
     const onAuthFail = () => setSdkReady(false)
     window.addEventListener('saiseva_gmap_key_updated', refresh)
     window.addEventListener('saiseva_gmap_auth_failed', onAuthFail)
-    if (!getGoogleMapsApiKey()) {
-      syncGoogleMapsKeyFromSupabase().then((k) => {
-        if (k) setApiKey(k)
-      })
-    }
+    syncGoogleMapsKeyFromSupabase().then((k) => {
+      setApiKey(k || '')
+    })
     return () => {
       window.removeEventListener('saiseva_gmap_key_updated', refresh)
       window.removeEventListener('saiseva_gmap_auth_failed', onAuthFail)

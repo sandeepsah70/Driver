@@ -132,8 +132,9 @@ export function getGoogleMapsApiKey() {
     const envKey = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_GOOGLE_MAPS_API_KEY : ''
     if (envKey && String(envKey).trim()) return String(envKey).trim()
     if (typeof window !== 'undefined' && window.localStorage) {
-      const direct = window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE)
-      if (direct && direct.trim()) return direct.trim()
+      const hasDirect = window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE)
+      // Respect explicit empty string saved when Admin removes the key
+      if (hasDirect !== null) return hasDirect.trim()
       const adminRaw = window.localStorage.getItem(ADMIN_CFG_STORAGE)
       if (adminRaw) {
         const parsed = JSON.parse(adminRaw)
@@ -153,12 +154,22 @@ export function saveGoogleMapsApiKey(key) {
   let prev = ''
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      prev = (window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE) || '').trim()
-      if (prev !== cleaned) changed = true
-      if (cleaned) {
+      const storedRaw = window.localStorage.getItem(GOOGLE_MAPS_KEY_STORAGE)
+      prev = (storedRaw || '').trim()
+      if (storedRaw === null || prev !== cleaned) {
+        changed = prev !== cleaned
+        // Store explicit empty string when cleared so stale config caches don't revive a removed key
         window.localStorage.setItem(GOOGLE_MAPS_KEY_STORAGE, cleaned)
-      } else {
-        window.localStorage.removeItem(GOOGLE_MAPS_KEY_STORAGE)
+      }
+      if (!cleaned) {
+        const adminRaw = window.localStorage.getItem(ADMIN_CFG_STORAGE)
+        if (adminRaw) {
+          const parsed = JSON.parse(adminRaw)
+          if (parsed?.systemSettings?.mapFirebase?.googleMapsApiKey) {
+            parsed.systemSettings.mapFirebase.googleMapsApiKey = ''
+            window.localStorage.setItem(ADMIN_CFG_STORAGE, JSON.stringify(parsed))
+          }
+        }
       }
     }
   } catch {
@@ -184,9 +195,7 @@ export function saveGoogleMapsApiKey(key) {
 }
 
 export async function syncGoogleMapsKeyFromSupabase() {
-  const existing = getGoogleMapsApiKey()
-  if (existing) return existing
-  if (supabaseKeySyncStarted) return ''
+  if (supabaseKeySyncStarted) return getGoogleMapsApiKey()
   supabaseKeySyncStarted = true
   try {
     const { data } = await supabase
@@ -196,16 +205,14 @@ export async function syncGoogleMapsKeyFromSupabase() {
       .maybeSingle()
     if (data?.value) {
       const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value
-      const k = parsed?.systemSettings?.mapFirebase?.googleMapsApiKey
-      if (k && String(k).trim()) {
-        saveGoogleMapsApiKey(k)
-        return String(k).trim()
-      }
+      const k = String(parsed?.systemSettings?.mapFirebase?.googleMapsApiKey || '').trim()
+      saveGoogleMapsApiKey(k)
+      return k
     }
   } catch {
     // ignore
   }
-  return ''
+  return getGoogleMapsApiKey()
 }
 
 export function loadGoogleMapsSdk(explicitKey) {
