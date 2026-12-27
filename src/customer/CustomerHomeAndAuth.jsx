@@ -7,6 +7,7 @@ import {
   BedDouble,
   Building2,
   Check,
+  Clock,
   Crosshair,
   Eye,
   EyeOff,
@@ -35,6 +36,7 @@ import {
   verifyPortalOtp,
 } from '../lib/supabaseClient'
 import {
+  AMBULANCE_CATALOG,
   getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
   HOSPITAL_ALL_11_AMBULANCES,
@@ -637,6 +639,7 @@ export function CustomerHomeScreen({
   onDetectGps,
   onUpdateLocations,
 }) {
+  const [homeModeTab, setHomeModeTab] = useState('ambulance') // 'ambulance' | 'rental'
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
     pickupCoords: state.pickupCoords || null,
     dropCoords: state.dropCoords || null,
@@ -646,43 +649,40 @@ export function CustomerHomeScreen({
     .map((l) => l.name)
     .slice(0, 4)
 
-  const swarguthaaPrice = Number(adminConfig?.addonAndSpecialPricing?.swarguthaaSpecialVanPrice ?? 1800)
-  const swarguthaaAvailable =
-    adminConfig?.addonAndSpecialPricing?.swarguthaaSpecialVanAvailable !== false
-
   const QUICK_AMBULANCE_RIDES = [
     {
       cat: 'BLS',
       id: 'bls_eeco',
       title: 'Normal Ambulance',
-      subtitle: 'BLS • Micro / Mini / Big',
       etaMin: 4,
       price: 1200,
     },
-    ...(swarguthaaAvailable
-      ? [
-          {
-            cat: 'Dead Body',
-            id: 'db_swargarath',
-            title: 'Swarguthaa / Dead Body',
-            subtitle: 'Micro / Mini / Big / Special Van',
-            etaMin: 10,
-            price: swarguthaaPrice,
-          },
-        ]
-      : [
-          {
-            cat: 'Dead Body',
-            id: 'db_eeco',
-            title: 'Dead Body Booking',
-            subtitle: 'Micro / Mini / Big',
-            etaMin: 5,
-            price: 1200,
-          },
-        ]),
+    {
+      cat: 'Dead Body',
+      id: 'db_swargarath',
+      title: 'Swargaratha',
+      etaMin: 10,
+      price: 1800,
+    },
+    {
+      cat: 'ICU',
+      id: 'icu_winger',
+      title: 'Ventilator Ambulance',
+      etaMin: 6,
+      price: 3500,
+    },
   ]
 
-  const displayedRides = QUICK_AMBULANCE_RIDES
+  const displayedRides =
+    homeModeTab === 'rental'
+      ? (AMBULANCE_CATALOG.Rental || []).slice(0, 3).map((v) => ({
+          cat: 'Rental',
+          id: v.id,
+          title: v.name,
+          etaMin: v.etaMin,
+          price: v.price,
+        }))
+      : QUICK_AMBULANCE_RIDES
 
   const [pickedRide, setPickedRide] = useState({ cat: 'BLS', id: 'bls_eeco' })
   const activeRide =
@@ -781,19 +781,49 @@ export function CustomerHomeScreen({
 
       {/* Bottom Sheet Category + Selectable Ambulance List + Blue Book Now CTA */}
       <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
-        {/* Single Clean Category Header: Ambulance (Rental Driver Offer removed) */}
-        <div className="grid grid-cols-1">
+        {/* Category Icon Cards (Ambulance KM Fare | Rental Driver Offer) */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={() => setPickedRide({ cat: 'BLS', id: 'bls_eeco' })}
-            className="rounded-xl py-2.5 px-3 flex items-center justify-center gap-2 border bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm text-center cursor-pointer"
+            onClick={() => {
+              setHomeModeTab('ambulance')
+              setPickedRide({ cat: 'BLS', id: 'bls_eeco' })
+            }}
+            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+              homeModeTab === 'ambulance'
+                ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
+                : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
+            }`}
           >
             <AmbulanceIllustration className="w-10 h-6" />
-            <span className="text-sm font-extrabold tracking-tight">Ambulance</span>
+            <span className="text-[11px] font-bold leading-tight truncate w-full">
+              Ambulance (KM Fare)
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setHomeModeTab('rental')
+              const first = AMBULANCE_CATALOG.Rental?.[0]
+              if (first) setPickedRide({ cat: 'Rental', id: first.id })
+            }}
+            className={`rounded-xl py-2.5 px-2 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
+              homeModeTab === 'rental'
+                ? 'bg-[#1E73BE] border-[#1E73BE] text-white shadow-sm'
+                : 'bg-white border-slate-200 text-slate-800 hover:border-blue-400'
+            }`}
+          >
+            <Clock
+              className={`w-5 h-5 ${homeModeTab === 'rental' ? 'text-white' : 'text-emerald-600'}`}
+            />
+            <span className="text-[11px] font-bold leading-tight truncate w-full">
+              Rental (Driver Offer)
+            </span>
           </button>
         </div>
 
-        {/* Selectable Ambulance Rows */}
+        {/* Selectable Ambulance Rows (matching screenshot card list) */}
         <div className="space-y-2">
           {displayedRides.map((ride) => {
             const isSelected = activeRide?.id === ride.id && activeRide?.cat === ride.cat
@@ -817,8 +847,8 @@ export function CustomerHomeScreen({
                         ({ride.etaMin} min away)
                       </span>
                     </div>
-                    <div className="text-[11px] font-bold text-slate-500 truncate">
-                      Est. ₹{ride.price.toLocaleString('en-IN')} • {ride.subtitle || ride.cat}
+                    <div className="text-[11px] font-bold text-slate-500">
+                      Est. ₹{ride.price.toLocaleString('en-IN')} • {ride.cat}
                     </div>
                   </div>
                 </div>
@@ -871,7 +901,7 @@ export function CustomerHomeScreen({
         </button>
       </div>
 
-      {/* Animated Bed Booking Button + Swarguthaa / Dead Body Card Below */}
+      {/* Animated Bed Booking Button + Time Rental Card Below */}
       <div className="mt-3 grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5 sm:gap-3">
         <button
           type="button"
@@ -892,15 +922,17 @@ export function CustomerHomeScreen({
 
         <button
           type="button"
-          onClick={() => onBookSelection('Dead Body', 'db_swargarath')}
-          className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-indigo-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
+          onClick={() =>
+            onBookSelection('Rental', AMBULANCE_CATALOG.Rental?.[0]?.id || 'rent_eeco')
+          }
+          className="bg-white rounded-2xl p-4 border border-slate-200 hover:border-green-500 transition text-left shadow-2xs space-y-2 cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
-            <AmbulanceIllustration className="w-8 h-5" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-green-600 flex items-center justify-center">
+            <Navigation className="w-6 h-6" />
           </div>
           <div>
-            <div className="font-display font-bold text-sm text-slate-900">Swarguthaa / Dead Body</div>
-            <div className="text-[11px] text-slate-500">Micro, Mini, Big &amp; Special Van</div>
+            <div className="font-display font-bold text-sm text-slate-900">Time Rental</div>
+            <div className="text-[11px] text-slate-500">Book by Hours (2h–24h)</div>
           </div>
         </button>
       </div>

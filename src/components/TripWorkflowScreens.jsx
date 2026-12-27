@@ -227,18 +227,6 @@ export function InquiryDetailsScreen({
           </div>
         </div>
 
-      {/* Prominent Customer Requirement Message */}
-      {String(inquiry.customerNotes || '').trim() && (
-        <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 space-y-0.5">
-          <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
-            Customer Requirement
-          </div>
-          <div className="text-sm font-bold text-slate-900 break-words">
-            {inquiry.customerNotes}
-          </div>
-        </div>
-      )}
-
       {/* All Selected Services & Add-ons (Zero details omitted) */}
       {Array.isArray(inquiry.addonsList) && inquiry.addonsList.length > 0 && (
         <div className="bg-emerald-50/70 rounded-xl border border-emerald-200 p-3 space-y-1.5">

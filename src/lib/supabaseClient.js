@@ -922,7 +922,7 @@ export function resolveOrderServiceKeys(r) {
   if (text.includes('outstation') || cat === 'outstation') {
     return ['outstation_rental']
   }
-  if (text.includes('swargarath') || text.includes('swarguthaa') || text.includes('special van')) {
+  if (text.includes('swargarath') || text.includes('special van')) {
     keys.add('swargarath')
   }
   if (text.includes('dead body') || text.includes('mortuary') || text.includes('freezer')) {
@@ -943,9 +943,7 @@ export function resolveOrderServiceKeys(r) {
   if (keys.size > 0) {
     return Array.from(keys)
   }
-  if (text.includes('micro') || text.includes('omni')) {
-    return ['micro_ambulance']
-  }
+  if (text.includes('micro') || text.includes('omni')) keys.add('micro_ambulance')
   if (text.includes('non ac') || text.includes('non-ac')) keys.add('mini_non_ac')
   if (
     text.includes('bls') ||
@@ -953,8 +951,6 @@ export function resolveOrderServiceKeys(r) {
     text.includes('mini') ||
     text.includes('eeco') ||
     text.includes('bolero') ||
-    text.includes('travello') ||
-    text.includes('innova') ||
     text.includes('winger') ||
     text.includes('oxygen') ||
     keys.size === 0

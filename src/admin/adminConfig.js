@@ -308,18 +308,10 @@ export const DEFAULT_ADMIN_CONFIG = {
     { id: 'ZN-1', name: 'Indore 20 KM Service Zone', location: 'Indore, Madhya Pradesh', pincode: '452001', lat: 22.7196, lng: 75.8577, keywords: 'indore, vijay nagar, rajwada, palasia, bombay hospital, 452', radiusKm: 20, unit: 'Km', status: 'Active' },
   ],
   strictAreaOrderFilter: false,
-  categoryDistanceLimits: {
-    microMaxKm: 40,
-    miniMaxKm: 50,
-    bigMaxKm: 100,
-  },
   addonAndSpecialPricing: {
     oxygenPrice: 250,
     shiftingBoyPrice: 300,
     fridgeBoxPrice: 500,
-    fridgeBoxAvailable: true,
-    swarguthaaSpecialVanPrice: 1800,
-    swarguthaaSpecialVanAvailable: true,
     acPrice: 200,
     deadBodySupportPrice: 600,
     rentalBaseFare: 1000,
@@ -444,10 +436,6 @@ export function mergeAdminConfig(raw) {
       Array.isArray(raw.vehicleNumberPricing)
         ? raw.vehicleNumberPricing
         : DEFAULT_ADMIN_CONFIG.vehicleNumberPricing,
-    categoryDistanceLimits: {
-      ...DEFAULT_ADMIN_CONFIG.categoryDistanceLimits,
-      ...(raw.categoryDistanceLimits || {}),
-    },
     addonAndSpecialPricing: {
       ...DEFAULT_ADMIN_CONFIG.addonAndSpecialPricing,
       ...(raw.addonAndSpecialPricing || {}),
