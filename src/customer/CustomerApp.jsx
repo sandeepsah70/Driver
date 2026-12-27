@@ -1342,8 +1342,8 @@ export default function CustomerApp() {
           )}
         </main>
 
-        {/* Bottom 4-Tab Nav */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        {/* Bottom 4-Tab Nav (safe-area & 320px-friendly) */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomTabs.map((tab) => {
             const Icon = tab.icon
             const active = state.activeTab === tab.id
@@ -1352,7 +1352,7 @@ export default function CustomerApp() {
                 key={tab.id}
                 type="button"
                 onClick={() => navigate(tab.id)}
-                className={`py-1 flex flex-col items-center justify-center gap-0.5 rounded-xl cursor-pointer ${
+                className={`py-1 px-0.5 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl cursor-pointer ${
                   active ? 'text-[#16A34A]' : 'text-slate-500'
                 }`}
               >

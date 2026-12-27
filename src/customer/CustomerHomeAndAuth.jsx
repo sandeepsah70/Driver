@@ -771,21 +771,23 @@ export function CustomerHomeScreen({
         </div>
       </div>
 
-      {/* Live Google Road Map with 7 Patrolling Ambulances around Customer FROM */}
-      <div className="-mt-2 relative z-10">
+      {/* Bright Consumer Google Road Map with 7 Patrolling Ambulances, Zoom +/- & GPS Recenter */}
+      <div className="-mt-2 relative z-10 rounded-b-none">
         <GoogleLiveAmbulanceMap
           homeMode
           pickup={state.pickupAddress}
           drop={state.dropAddress}
           fromCoordsOverride={state.pickupCoords}
           toCoordsOverride={state.dropCoords}
+          onDetectGps={onDetectGps}
           animateLoop
-          heightClass="h-52 sm:h-60"
+          heightClass="h-60 sm:h-72"
         />
       </div>
 
-      {/* Bottom Sheet Category + Selectable Ambulance List + Blue Book Now CTA */}
-      <div className="-mt-3 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-lg p-3.5 space-y-3">
+      {/* Consumer Ride-App Bottom Sheet: Drag Handle + Category Tabs + Selectable Ambulance List + Book Now CTA */}
+      <div className="-mt-4 relative z-20 bg-white rounded-t-3xl rounded-b-2xl border border-slate-200 shadow-xl px-3.5 pt-2.5 pb-4 space-y-3">
+        <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto" />
         {/* Category Icon Cards: Ambulance | Rental | Outstation (Point 1 & Point 7A) */}
         <div className="grid grid-cols-3 gap-2">
           <button

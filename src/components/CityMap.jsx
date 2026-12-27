@@ -143,6 +143,7 @@ export function GoogleLiveAmbulanceMap({
   driverLiveCoords = null,
   showNearbySwarm = true,
   onRouteMetrics = null,
+  onDetectGps = null,
   animateLoop = true,
   progress = 0.45,
   heightClass = 'h-56 sm:h-64',
@@ -151,6 +152,7 @@ export function GoogleLiveAmbulanceMap({
   const hasDrop = Boolean(String(drop || '').trim())
   const dropShortName = String(drop || '').split(',')[0].trim()
   const [mapMode, setMapMode] = useState('route') // 'route' | 'gmap'
+  const [zoomOffset, setZoomOffset] = useState(0)
   const [sdkReady, setSdkReady] = useState(false)
   const [googleRouteStats, setGoogleRouteStats] = useState(null)
   const gMapDivRef = useRef(null)
@@ -475,6 +477,7 @@ export function GoogleLiveAmbulanceMap({
       }
     }
 
+    chosenZoom = Math.max(10, Math.min(17, chosenZoom + zoomOffset))
     const wf = latLngToWorld(fromCoords.lat, fromCoords.lng, chosenZoom)
     const wt = latLngToWorld(toCoords.lat, toCoords.lng, chosenZoom)
     const cx = singlePointFocus ? wf.x : (wf.x + wt.x) / 2
@@ -517,7 +520,7 @@ export function GoogleLiveAmbulanceMap({
     }
 
     return { W, H, fromPx, toPx, ctrl, tiles }
-  }, [fromCoords, toCoords, homeMode, hasDrop])
+  }, [fromCoords, toCoords, homeMode, hasDrop, zoomOffset])
 
   const calcKm = useMemo(() => calcRoadKm(fromCoords, toCoords), [fromCoords, toCoords])
   const roadKm = googleRouteStats?.km || calcKm
@@ -750,19 +753,56 @@ export function GoogleLiveAmbulanceMap({
         </div>
 
         {!sdkReady && (
-          <button
-            type="button"
-            onClick={() => setMapMode((m) => (m === 'route' ? 'gmap' : 'route'))}
-            className={`pointer-events-auto absolute right-2 z-20 px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-md border cursor-pointer transition ${
+          <div
+            className={`pointer-events-auto absolute right-2 z-20 flex flex-col items-end gap-1.5 ${
               homeMode ? 'top-3' : 'top-2'
-            } ${
-              mapMode === 'gmap'
-                ? 'bg-slate-900 text-lime-300 border-slate-700'
-                : 'bg-white/95 hover:bg-white text-blue-700 border-blue-200'
             }`}
           >
-            {mapMode === 'gmap' ? 'Route View' : 'Google Map Live'}
-          </button>
+            <button
+              type="button"
+              onClick={() => setMapMode((m) => (m === 'route' ? 'gmap' : 'route'))}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold shadow-md border cursor-pointer transition ${
+                mapMode === 'gmap'
+                  ? 'bg-slate-900 text-lime-300 border-slate-700'
+                  : 'bg-white/95 hover:bg-white text-blue-700 border-blue-200'
+              }`}
+            >
+              {mapMode === 'gmap' ? 'Route View' : 'Google Live'}
+            </button>
+
+            {homeMode && mapMode === 'route' && (
+              <div className="flex flex-col bg-white/95 rounded-xl shadow-md border border-slate-200 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.min(3, z + 1))}
+                  className="w-8 h-7 flex items-center justify-center text-slate-800 hover:bg-slate-100 cursor-pointer border-b border-slate-200"
+                  aria-label="Zoom in"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomOffset((z) => Math.max(-2, z - 1))}
+                  className="w-8 h-7 flex items-center justify-center text-slate-800 hover:bg-slate-100 cursor-pointer"
+                  aria-label="Zoom out"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {homeMode && onDetectGps && (
+              <button
+                type="button"
+                onClick={onDetectGps}
+                className="w-8 h-8 rounded-full bg-white/95 hover:bg-white text-blue-700 shadow-md border border-slate-200 flex items-center justify-center cursor-pointer"
+                title="Recenter to my GPS"
+                aria-label="Recenter GPS"
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         )}
 
         {/* Bottom Status Pills & WhatsApp Support */}
