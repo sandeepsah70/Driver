@@ -929,13 +929,17 @@ export default function CustomerApp() {
               state={state}
               adminConfig={adminConfig}
               onBookSelection={(cat, vehicleId) => {
-                const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
-                  pickupCoords: state.pickupCoords || null,
-                  dropCoords: state.dropCoords || null,
-                })
-                if (!areaCheck.allowed) {
-                  showToast('ORDER NOT SERVICE AVAILABLE', 'error')
-                  return
+                // Allow Rental & Outstation to always open their dedicated category page immediately;
+                // area restriction is still strictly enforced on Confirm Booking + backend!
+                if (cat !== 'Rental' && cat !== 'Outstation') {
+                  const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
+                    pickupCoords: state.pickupCoords || null,
+                    dropCoords: state.dropCoords || null,
+                  })
+                  if (!areaCheck.allowed) {
+                    showToast('ORDER NOT SERVICE AVAILABLE', 'error')
+                    return
+                  }
                 }
                 const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
                 setShowBookRouteMap(true)
