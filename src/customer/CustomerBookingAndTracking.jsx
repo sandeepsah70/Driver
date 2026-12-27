@@ -120,7 +120,7 @@ export function BookAmbulanceScreen({
     const base = ov ? Number(ov.baseFare || v.price) : Number(v.price)
     const perKm = ov ? Number(ov.perKm || v.perKmDefault) : Number(v.perKmDefault)
     const maxKm = getMaxKmForSize(v.subCategory)
-    const withinLimit = cat === 'Outstation' ? true : maxKm <= 0 || tripDistanceKm <= maxKm
+    const withinLimit = true
     return {
       ...v,
       name: cat === 'Dead Body' && v.id === 'bls_omni' ? 'Omni' : v.name,
@@ -242,9 +242,8 @@ export function BookAmbulanceScreen({
     ((outstationRuleMode === 'outside' && tripDistanceKm < outstationLimitKm) ||
       (outstationRuleMode === 'inside' && tripDistanceKm > outstationLimitKm))
 
-  // Enforce Micro / Mini / Big limit for BLS
-  const chosenMaxKm = cat === 'BLS' ? getMaxKmForSize(chosenVehicle?.subCategory) : 0
-  const blsLimitBlocked = cat === 'BLS' && chosenMaxKm > 0 && tripDistanceKm > chosenMaxKm
+  // Distance limit block removed temporarily so Micro / Mini / Big Ambulance bookings proceed freely
+  const blsLimitBlocked = false
 
   const screenTitle =
     cat === 'Dead Body'
@@ -825,11 +824,6 @@ export function BookAmbulanceScreen({
       </div>
 
       {/* Distance Limit Alerts */}
-      {blsLimitBlocked && (
-        <div className="rounded-2xl bg-amber-50 border-2 border-amber-400 p-3 text-xs font-bold text-amber-950">
-          {chosenVehicle?.subCategory} Ambulance limit is {chosenMaxKm} KM max. Please select a larger category.
-        </div>
-      )}
       {outstationBlocked && (
         <div className="rounded-2xl bg-blue-50 border-2 border-blue-400 p-3 text-xs font-bold text-blue-950">
           Outstation booking rule: {outstationRuleMode === 'outside' ? `Minimum ${outstationLimitKm} KM required` : `Maximum ${outstationLimitKm} KM allowed`}.
