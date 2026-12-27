@@ -1,19 +1,18 @@
 import React, { useState } from 'react'
-import { Building2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Building2, Crosshair, MapPin } from 'lucide-react'
 import { checkAreaAllowed } from '../admin/adminConfig'
 import { calcRoadKm, parseOrLookupLocalCoords } from '../components/CityMap'
-import { reverseGeocodeIndia } from '../components/IndiaLocationInput'
+import { IndiaLocationInput, reverseGeocodeIndia } from '../components/IndiaLocationInput'
 import { BookAmbulanceScreen } from '../customer/CustomerBookingAndTracking'
 import { AMBULANCE_CATALOG, HELPLINE_NUMBER } from '../customer/customerData'
 import { CustomerHomeScreen } from '../customer/CustomerHomeAndAuth'
 import { maskToVirtualPhone, syncCustomerBooking } from '../lib/supabaseClient'
 
 /**
- * Hospital Panel → Dispatch Ambulance:
- * - Clean Customer App parity booking flow (`CustomerHomeScreen` -> `BookAmbulanceScreen`)
- * - Bottom `Bed Booking` & `Time Rental` cards hidden
- * - Bottom `Dispatched Ambulance Orders` list removed (tracked inside `Accept` tab)
- * - Global Driver Offer popup & Live Tracking live in `HospitalApp.jsx` so they work on ANY tab!
+ * Hospital Panel → Dispatch Ambulance (Clean 3-Step Flow):
+ * - Step 1 ('location'): Fill Pickup & Drop locations first (plus optional Patient Name/Phone)
+ * - Step 2 ('home'): Choose Ambulance Type (Customer App parity)
+ * - Step 3 ('book'): Add-ons, Driver Selection & Dispatch (`HAMB-*`)
  */
 export function HospitalAmbulanceDispatchPanel({
   currentHospital,
@@ -22,7 +21,7 @@ export function HospitalAmbulanceDispatchPanel({
   showToast,
 }) {
   const defaultPickup = [currentHospital?.name, currentHospital?.area].filter(Boolean).join(', ')
-  const [step, setStep] = useState('home') // 'home' | 'book'
+  const [step, setStep] = useState('location') // 'location' | 'home' | 'book'
 
   const [bookingState, setBookingState] = useState(() => ({
     pickupAddress: defaultPickup,
@@ -204,7 +203,7 @@ export function HospitalAmbulanceDispatchPanel({
     }
 
     onOrderDispatched?.(booking)
-    setStep('home')
+    setStep('location')
     setBookingState((p) => ({
       ...p,
       dropAddress: '',
@@ -218,71 +217,238 @@ export function HospitalAmbulanceDispatchPanel({
     )
   }
 
+  const canProceedLocation =
+    String(bookingState.pickupAddress || '').trim().length >= 3 &&
+    String(bookingState.dropAddress || '').trim().length >= 3
+
+  const previewKm = canProceedLocation
+    ? calcRoadKm(
+        bookingState.pickupCoords ||
+          parseOrLookupLocalCoords(bookingState.pickupAddress, { lat: 20.2961, lng: 85.8245 }),
+        bookingState.dropCoords ||
+          parseOrLookupLocalCoords(bookingState.dropAddress, { lat: 20.3055, lng: 85.8316 })
+      )
+    : null
+
+  const stepNum = step === 'location' ? 1 : step === 'home' ? 2 : 3
+
   return (
     <div className="space-y-4 max-w-2xl mx-auto">
-      {/* Compact Hospital Dispatch Context Bar */}
-      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3.5 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 font-extrabold text-blue-950">
+      {/* Clean 3-Step Progress Header */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 font-extrabold text-slate-900 min-w-0">
             <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
-            <span>Ambulance Booking • Source: {currentHospital.name}</span>
+            <span className="truncate">Dispatch Ambulance • {currentHospital.name}</span>
           </div>
-          <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold">
-            Same Customer App Flow
+          <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold shrink-0">
+            Step {stepNum}/3
           </span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input
-            value={bookingState.patientName}
-            onChange={(e) => setBookingState((p) => ({ ...p, patientName: e.target.value }))}
-            placeholder="Patient Name (optional)"
-            className="px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs font-semibold outline-none focus:border-blue-600"
-          />
-          <input
-            value={bookingState.patientMobile}
-            onChange={(e) => setBookingState((p) => ({ ...p, patientMobile: e.target.value }))}
-            placeholder="Contact Mobile"
-            className="px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs font-semibold outline-none focus:border-blue-600"
-          />
+        <div className="grid grid-cols-3 gap-1.5 text-[10px] font-extrabold text-center">
+          {[
+            { n: 1, label: '1. Pickup & Drop' },
+            { n: 2, label: '2. Ambulance' },
+            { n: 3, label: '3. Book & Send' },
+          ].map((s) => (
+            <div
+              key={s.n}
+              className={`py-1.5 px-1 rounded-lg transition ${
+                stepNum === s.n
+                  ? 'bg-emerald-600 text-white'
+                  : stepNum > s.n
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {s.label}
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* Exact Customer App UI (Hospital Panel allows multiple bookings anytime) */}
-      {step === 'home' ? (
-        <CustomerHomeScreen
-          state={bookingState}
-          adminConfig={adminConfig}
-          hideBedAndRentalCards
-          onBookSelection={(cat, vehicleId) => {
-            if (cat !== 'Rental' && cat !== 'Outstation') {
-              const areaCheck = checkAreaAllowed(
-                bookingState.pickupAddress,
-                bookingState.dropAddress,
-                adminConfig,
-                {
-                  pickupCoords: bookingState.pickupCoords || null,
-                  dropCoords: bookingState.dropCoords || null,
+      {/* STEP 1: Pickup & Drop Location (Must be filled before proceeding!) */}
+      {step === 'location' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+          <div className="space-y-0.5">
+            <h3 className="font-display font-extrabold text-base text-slate-900">
+              Pickup &amp; Drop Location bharein
+            </h3>
+            <p className="text-xs text-slate-500">
+              Dono locations fill karne ke baad hi aage Ambulance select hogi.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+                  Pickup Location *
+                </label>
+                <button
+                  type="button"
+                  onClick={detectGps}
+                  className="text-[11px] font-bold text-blue-700 inline-flex items-center gap-1 cursor-pointer hover:underline"
+                >
+                  <Crosshair className="w-3.5 h-3.5" /> Use GPS
+                </button>
+              </div>
+              <IndiaLocationInput
+                value={bookingState.pickupAddress}
+                onChange={(val) =>
+                  setBookingState((p) => ({ ...p, pickupAddress: val, pickupCoords: null }))
                 }
-              )
-              if (!areaCheck.allowed) {
-                showToast?.('ORDER NOT SERVICE AVAILABLE', 'error')
+                onSelectPlace={(place) =>
+                  setBookingState((p) => ({
+                    ...p,
+                    pickupAddress: place.address || place.name || p.pickupAddress,
+                    pickupCoords:
+                      place.lat && place.lng ? { lat: place.lat, lng: place.lng } : null,
+                  }))
+                }
+                placeholder="Enter Pickup location (e.g. Hospital Gate)"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
+                Drop / Destination Location *
+              </label>
+              <IndiaLocationInput
+                value={bookingState.dropAddress}
+                onChange={(val) =>
+                  setBookingState((p) => ({ ...p, dropAddress: val, dropCoords: null }))
+                }
+                onSelectPlace={(place) =>
+                  setBookingState((p) => ({
+                    ...p,
+                    dropAddress: place.address || place.name || p.dropAddress,
+                    dropCoords:
+                      place.lat && place.lng ? { lat: place.lat, lng: place.lng } : null,
+                  }))
+                }
+                placeholder="Enter Destination Hospital / Address"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                  Patient Name (Optional)
+                </label>
+                <input
+                  value={bookingState.patientName}
+                  onChange={(e) => setBookingState((p) => ({ ...p, patientName: e.target.value }))}
+                  placeholder="Patient Name"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-blue-600"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                  Contact Mobile
+                </label>
+                <input
+                  type="tel"
+                  value={bookingState.patientMobile}
+                  onChange={(e) => setBookingState((p) => ({ ...p, patientMobile: e.target.value }))}
+                  placeholder="10-digit Mobile"
+                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-blue-600"
+                />
+              </div>
+            </div>
+          </div>
+
+          {previewKm != null && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-900 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-emerald-700" />
+                Estimated Distance
+              </span>
+              <span className="font-extrabold">{previewKm} km</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={!canProceedLocation}
+            onClick={() => {
+              if (!canProceedLocation) {
+                showToast?.('Kripya Pickup aur Drop dono location fill karein.', 'error')
                 return
               }
-            }
-            const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
-            setBookingState((p) => ({
-              ...p,
-              selectedCategory: cat,
-              selectedVehicleId: vehicleId || list[0].id,
-            }))
-            setStep('book')
-            window.scrollTo({ top: 0, behavior: 'smooth' })
-          }}
-          onOpenBedBooking={() => {}}
-          onDetectGps={detectGps}
-          onUpdateLocations={(patch) => setBookingState((p) => ({ ...p, ...patch }))}
-        />
-      ) : (
+              setStep('home')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            className="w-full py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] disabled:bg-slate-300 disabled:text-slate-500 text-white font-display font-extrabold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:cursor-not-allowed"
+          >
+            Next: Select Ambulance
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* STEP 2: Choose Ambulance Type (Customer App Parity) */}
+      {step === 'home' && (
+        <div className="space-y-3">
+          <div className="bg-blue-50 border border-blue-200 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-bold text-blue-950 truncate">
+                {bookingState.pickupAddress} → {bookingState.dropAddress}
+              </div>
+              {previewKm != null && (
+                <div className="text-[11px] font-semibold text-blue-700">
+                  Distance: ~{previewKm} km
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setStep('location')}
+              className="px-2.5 py-1 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Change Location
+            </button>
+          </div>
+          <CustomerHomeScreen
+            state={bookingState}
+            adminConfig={adminConfig}
+            hideBedAndRentalCards
+            onBookSelection={(cat, vehicleId) => {
+              if (cat !== 'Rental' && cat !== 'Outstation') {
+                const areaCheck = checkAreaAllowed(
+                  bookingState.pickupAddress,
+                  bookingState.dropAddress,
+                  adminConfig,
+                  {
+                    pickupCoords: bookingState.pickupCoords || null,
+                    dropCoords: bookingState.dropCoords || null,
+                  }
+                )
+                if (!areaCheck.allowed) {
+                  showToast?.('ORDER NOT SERVICE AVAILABLE', 'error')
+                  return
+                }
+              }
+              const list = AMBULANCE_CATALOG[cat] || AMBULANCE_CATALOG.BLS
+              setBookingState((p) => ({
+                ...p,
+                selectedCategory: cat,
+                selectedVehicleId: vehicleId || list[0].id,
+              }))
+              setStep('book')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            onOpenBedBooking={() => {}}
+            onDetectGps={detectGps}
+            onUpdateLocations={(patch) => setBookingState((p) => ({ ...p, ...patch }))}
+          />
+        </div>
+      )}
+
+      {/* STEP 3: Add-ons, Driver Selection & Dispatch */}
+      {step === 'book' && (
         <BookAmbulanceScreen
           state={bookingState}
           adminConfig={adminConfig}

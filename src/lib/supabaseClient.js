@@ -1682,8 +1682,11 @@ export async function claimBookingAtomicallyForDriver(bookingId, driverInfo, opt
       'driver_id.is.null',
       'driver_id.eq.PENDING',
       'driver_id.eq.UNASSIGNED',
-      'driver_id.like.DEMO-DRV-%',
-      'driver_id.like.hosp-%',
+      'driver_id.like.DEMO-DRV-*',
+      'driver_id.like.hosp-*',
+      ...(currentRow?.driver_id && isPlaceholderDriverId(currentRow.driver_id)
+        ? [`driver_id.eq.${String(currentRow.driver_id).trim()}`]
+        : []),
       `driver_id.eq.${driverInfo.driverId}`,
     ].join(',')
     const { data, error } = await supabase

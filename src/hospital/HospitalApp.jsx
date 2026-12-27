@@ -243,6 +243,31 @@ export default function HospitalApp() {
     if (syncGuardTsRef.current > startedAt) return
     setHospitals(accts)
     setRequests(reqs)
+    // Detect Customer cancellation of a Hospital bed booking -> show popup ONCE with reason
+    if (currentHospitalId && Array.isArray(reqs)) {
+      for (const r of reqs) {
+        if (!r?.id || r.kind === 'Ambulance Order') continue
+        const matchesMe =
+          r.targetHospitalId === currentHospitalId ||
+          r.acceptedHospitalId === currentHospitalId
+        if (
+          matchesMe &&
+          String(r.status || '') === 'Cancelled' &&
+          r.cancelledBy !== 'hospital' &&
+          !seenHospCancelIdsRef.current.has(String(r.id))
+        ) {
+          markHospCancelSeen(r.id)
+          playAlertTone('booking_cancelled')
+          setHospCancelledPopup({
+            id: r.id,
+            by: r.cancelledBy === 'driver' ? 'Driver' : 'Customer',
+            reason: String(r.cancelReason || 'Cancelled by customer — no reason entered.'),
+            kind: 'Bed Booking',
+          })
+          break
+        }
+      }
+    }
     if (shouldFetchCfg) {
       lastCfgSyncTsRef.current = startedAt
       let rawCfg = cfgRes?.data?.value
@@ -269,7 +294,7 @@ export default function HospitalApp() {
         }
       }
     }
-  }, [])
+  }, [currentHospitalId, markHospCancelSeen])
 
   // Initial load + filtered Supabase Realtime (ignore noisy GPS telemetry writes) + 3s fallback polling
   useEffect(() => {
@@ -1928,12 +1953,18 @@ export default function HospitalApp() {
                     .filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Cancelled', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || '')))
                     .map((ord) => {
                       const tel = hospAmbTelemetry[ord.id] || {}
+                      const pendingOffer =
+                        tel.rentalFareOffer?.status === 'pending_customer_approval'
+                          ? tel.rentalFareOffer
+                          : tel.priceQuote?.status === 'pending_customer_approval'
+                          ? tel.priceQuote
+                          : null
                       const isConfirmed =
                         ['Accepted', 'Ongoing', 'Arrived', 'Completed'].includes(String(ord.status || '')) ||
                         tel.rentalOfferStatus === 'accepted'
                       const isCancelled = ord.status === 'Cancelled'
                       const isClosed = ord.status === 'Completed' || isCancelled
-                      const fareVal = tel.agreedFare ?? ord.fare
+                      const fareVal = tel.agreedFare ?? pendingOffer?.offeredFare ?? ord.fare
                       return (
                         <div
                           key={ord.id}
@@ -1968,6 +1999,30 @@ export default function HospitalApp() {
                               </span>
                             </div>
                           </div>
+                          {/* Inline Driver Offer Accept button in case Hospital minimized the popup */}
+                          {!isConfirmed && !isClosed && pendingOffer && (
+                            <div className="rounded-xl bg-amber-50 border-2 border-amber-400 p-3 flex flex-wrap items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-[10px] font-extrabold uppercase text-amber-800">
+                                  Driver Fare Offer Received
+                                </div>
+                                <div className="font-bold text-slate-900 truncate">
+                                  {pendingOffer.driverName} • ₹{Number(pendingOffer.offeredFare || 0).toLocaleString('en-IN')}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDismissedHospOfferIds((p) =>
+                                    p.filter((id) => id !== pendingOffer.offerId)
+                                  )
+                                }
+                                className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold cursor-pointer shrink-0"
+                              >
+                                Review &amp; Accept ₹{pendingOffer.offeredFare}
+                              </button>
+                            </div>
+                          )}
                           {isConfirmed && !isClosed && (
                             <div className="space-y-2">
                               {/* Pickup OTP / Drop OTP Box for Hospital Staff -> Driver Verification */}
@@ -2714,7 +2769,7 @@ export default function HospitalApp() {
                             ? {
                                 ...o,
                                 status: 'Accepted',
-                                stage: 'accepted',
+                                stage: 'on_way',
                                 fare: res.fare,
                                 driver_id: acceptedOffer.driverId,
                                 driver_name: acceptedOffer.driverName,
@@ -2730,7 +2785,7 @@ export default function HospitalApp() {
                         order: {
                           ...activeHospDriverOffer.order,
                           status: 'Accepted',
-                          stage: 'accepted',
+                          stage: 'on_way',
                           fare: res.fare,
                           driver_id: acceptedOffer.driverId,
                           driver_name: acceptedOffer.driverName,
