@@ -50,6 +50,7 @@ import {
   syncCustomerProfile,
   syncWalletTransaction,
   triggerBrowserNotification,
+  updateBookingDispatchState,
   upsertBookingTelemetry,
 } from '../lib/supabaseClient'
 import {
@@ -1153,6 +1154,10 @@ export default function CustomerApp() {
                   activeTab: 'bookings',
                 }))
                 cancelBookingWithReason(booking.id, reason, 'customer')
+                updateBookingDispatchState(booking.id, {
+                  status: 'Cancelled',
+                  stage: 'cancelled',
+                })
                 syncCustomerBooking(state.user, cancelled)
                 // Also cancel any matching Waiting hospital request so auto-forward stops
                 const nextReqs = hospitalRequests.map((r) =>
