@@ -678,18 +678,16 @@ export function CustomerHomeScreen({
 
   const displayedRides =
     homeModeTab === 'rental'
-      ? (AMBULANCE_CATALOG.Rental || []).slice(0, 3).map((v) => ({
-          cat: 'Rental',
-          id: v.id,
-          title: v.name,
-          etaMin: v.etaMin,
-          price: v.price,
-        }))
+      ? [
+          { cat: 'Rental', id: 'bls_omni_ac', title: 'Micro Rental (Omni / Eco)', etaMin: 4, price: 1100 },
+          { cat: 'Rental', id: 'bls_bolero', title: 'Mini Rental (Bolero / Tavera / Innova)', etaMin: 6, price: 1700 },
+          { cat: 'Rental', id: 'bls_tempo', title: 'Big Rental (Tempo Traveller / Winger)', etaMin: 8, price: 2400 },
+        ]
       : homeModeTab === 'outstation'
       ? [
-          { cat: 'Outstation', id: 'bls_eeco', title: 'Micro Outstation (Omni / Eco)', etaMin: 8, price: 1200 },
+          { cat: 'Outstation', id: 'bls_omni_ac', title: 'Micro Outstation (Omni / Eco)', etaMin: 8, price: 1100 },
           { cat: 'Outstation', id: 'bls_bolero', title: 'Mini Outstation (Bolero / Tavera / Innova)', etaMin: 10, price: 1700 },
-          { cat: 'Outstation', id: 'bls_tempo', title: 'Big Outstation (Tempo / Winger)', etaMin: 12, price: 2400 },
+          { cat: 'Outstation', id: 'bls_tempo', title: 'Big Outstation (Tempo Traveller / Winger)', etaMin: 12, price: 2400 },
         ]
       : QUICK_AMBULANCE_RIDES
 
@@ -814,8 +812,7 @@ export function CustomerHomeScreen({
             type="button"
             onClick={() => {
               setHomeModeTab('rental')
-              const first = AMBULANCE_CATALOG.Rental?.[0]
-              if (first) setPickedRide({ cat: 'Rental', id: first.id })
+              setPickedRide({ cat: 'Rental', id: 'bls_omni_ac' })
             }}
             className={`rounded-xl py-2.5 px-1.5 flex flex-col items-center justify-center gap-1 border text-center transition cursor-pointer min-w-0 ${
               homeModeTab === 'rental'

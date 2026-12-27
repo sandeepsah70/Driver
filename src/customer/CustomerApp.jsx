@@ -581,7 +581,11 @@ export default function CustomerApp() {
     const bookingId = `AMB-${Math.floor(1000 + Math.random() * 9000)}`
     const pCoords = state.pickupCoords || parseOrLookupLocalCoords(pickupAddr, { lat: 22.7196, lng: 75.8577 })
     const dCoords = state.dropCoords || parseOrLookupLocalCoords(dropAddr, { lat: 22.7533, lng: 75.8937 })
-    const syncedDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
+    const routeDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
+    const syncedDistanceKm =
+      cat === 'Rental' && Number(state.rentalKm || 0) > 0
+        ? Math.max(1, Number(state.rentalKm))
+        : routeDistanceKm
     const syncedEtaMin = Math.max(4, Math.round(syncedDistanceKm * 2.4))
 
     const booking = {

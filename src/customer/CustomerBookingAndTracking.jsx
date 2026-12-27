@@ -36,7 +36,6 @@ import {
 import { appendBookingChatMessage } from '../lib/supabaseClient'
 import { checkAreaAllowed } from '../admin/adminConfig'
 import {
-  AMBULANCE_CATALOG,
   AMBULANCE_SIZE_VEHICLES,
   getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
@@ -60,7 +59,12 @@ export function BookAmbulanceScreen({
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
   const cat = state.selectedCategory || 'BLS'
-  const [subFilter, setSubFilter] = useState('All') // 'All' | 'Micro' | 'Mini' | 'Big' | 'Swargath Special Van'
+  const [subFilter, setSubFilter] = useState(() => {
+    const picked = AMBULANCE_SIZE_VEHICLES.find((v) => v.id === state.selectedVehicleId)
+    if (picked?.subCategory) return picked.subCategory
+    if (cat === 'Dead Body' && state.selectedVehicleId === 'db_swargarath') return 'Swargath Special Van'
+    return 'Micro'
+  }) // 'Micro' | 'Mini' | 'Big' | 'Swargath Special Van'
 
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
     pickupCoords: state.pickupCoords || null,
@@ -92,7 +96,9 @@ export function BookAmbulanceScreen({
   const dCoords =
     state.dropCoords ||
     parseOrLookupLocalCoords(state.dropAddress, { lat: 22.7533, lng: 75.8937 })
-  const tripDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
+  const routeDistanceKm = Math.max(1, Number(calcRoadKm(pCoords, dCoords) || 1))
+  const rentalKmVal = Math.max(1, Number(state.rentalKm || routeDistanceKm || 20))
+  const tripDistanceKm = cat === 'Rental' ? rentalKmVal : routeDistanceKm
 
   const getMaxKmForSize = (sub) => {
     if (sub === 'Micro') return microMaxKm
@@ -123,12 +129,8 @@ export function BookAmbulanceScreen({
   const sizePool = AMBULANCE_SIZE_VEHICLES.map(resolveSizeVehicle).filter(Boolean)
 
   let allModeVehicles = []
-  if (cat === 'BLS' || cat === 'Outstation') {
-    allModeVehicles = sizePool.filter((v) =>
-      cat === 'BLS' ? v.withinLimit : true
-    )
-    // Always keep fallback visible if user route exceeds micro/mini limits
-    if (allModeVehicles.length === 0) allModeVehicles = sizePool
+  if (cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') {
+    allModeVehicles = sizePool
   } else if (cat === 'Dead Body') {
     allModeVehicles = [
       ...sizePool,
@@ -148,22 +150,9 @@ export function BookAmbulanceScreen({
       maxKm: 0,
       withinLimit: true,
     }))
-  } else if (cat === 'Rental') {
-    allModeVehicles = (AMBULANCE_CATALOG.Rental || []).map((v) => {
-      const ov = fareOverrides.find(
-        (f) => f.id === v.id || f.vehicleName?.toLowerCase() === v.name.toLowerCase()
-      )
-      return {
-        ...v,
-        price: ov ? Number(ov.baseFare || v.price) : Number(v.price),
-        hourlyRate: ov?.hourlyRate > 0 ? Number(ov.hourlyRate) : v.hourlyRate,
-        perKmRate: ov ? Number(ov.perKm || 25) : 25,
-        withinLimit: true,
-      }
-    })
   }
 
-  // Point 6C: Patient Age rule for Ventilator / ICU
+  // Point 3: Patient Age rule for Ventilator / ICU (AUTOMATIC selection — no manual force!)
   const ageStr = String(state.addons.patientAge ?? '').trim()
   const ageNum = ageStr === '' ? null : Number(ageStr)
   const ageRecommendedIcuId =
@@ -173,17 +162,30 @@ export function BookAmbulanceScreen({
         : 'icu_winger'
       : null
 
+  const activeCategoryKey =
+    cat === 'Dead Body'
+      ? ['Micro', 'Mini', 'Big', 'Swargath Special Van'].includes(subFilter)
+        ? subFilter
+        : 'Micro'
+      : ['Micro', 'Mini', 'Big'].includes(subFilter)
+      ? subFilter
+      : 'Micro'
+
   const vehicles =
-    cat === 'ICU' || cat === 'Rental' || subFilter === 'All'
-      ? allModeVehicles
-      : allModeVehicles.filter((v) => v.subCategory === subFilter)
+    cat === 'ICU'
+      ? ageRecommendedIcuId
+        ? allModeVehicles.filter((v) => v.id === ageRecommendedIcuId)
+        : []
+      : allModeVehicles.filter((v) => v.subCategory === activeCategoryKey)
 
   const chosenVehicle =
-    (ageRecommendedIcuId && allModeVehicles.find((v) => v.id === ageRecommendedIcuId)) ||
-    vehicles.find((v) => v.id === state.selectedVehicleId) ||
-    allModeVehicles.find((v) => v.id === state.selectedVehicleId) ||
-    vehicles[0] ||
-    allModeVehicles[0]
+    cat === 'ICU'
+      ? ageRecommendedIcuId
+        ? allModeVehicles.find((v) => v.id === ageRecommendedIcuId) || null
+        : null
+      : vehicles.find((v) => v.id === state.selectedVehicleId) ||
+        vehicles[0] ||
+        allModeVehicles[0]
 
   const getVehicleTotalPrice = (veh) => {
     if (!veh) return 0
@@ -294,29 +296,25 @@ export function BookAmbulanceScreen({
         </div>
       </div>
 
-      {/* POINT 2, 5, 7B: Sub-category Buttons */}
-      {(cat === 'BLS' || cat === 'Outstation') && (
-        <div className="grid grid-cols-4 gap-1.5">
+      {/* EXACTLY 3 Buttons for BLS / Outstation / Rental: Micro | Mini | Big */}
+      {(cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && (
+        <div className="grid grid-cols-3 gap-2">
           {[
-            { key: 'All', label: 'All' },
-            { key: 'Micro', label: 'MICRO AMBULANCE' },
-            { key: 'Mini', label: 'MINI AMBULANCE' },
-            { key: 'Big', label: 'BIG AMBULANCE' },
+            { key: 'Micro', label: 'Micro Ambulance' },
+            { key: 'Mini', label: 'Mini Ambulance' },
+            { key: 'Big', label: 'Big Ambulance' },
           ].map((btn) => (
             <button
               key={btn.key}
               type="button"
               onClick={() => {
                 setSubFilter(btn.key)
-                const pool =
-                  btn.key === 'All'
-                    ? allModeVehicles
-                    : allModeVehicles.filter((v) => v.subCategory === btn.key)
+                const pool = allModeVehicles.filter((v) => v.subCategory === btn.key)
                 if (pool[0]) onSelectVehicle(pool[0].id)
               }}
-              className={`py-2.5 px-1.5 rounded-xl text-[10px] sm:text-[11px] font-extrabold border-2 transition cursor-pointer leading-tight ${
-                subFilter === btn.key
-                  ? 'bg-[#16A34A] text-white border-[#16A34A]'
+              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-extrabold border-2 transition cursor-pointer leading-tight ${
+                activeCategoryKey === btn.key
+                  ? 'bg-[#16A34A] text-white border-[#16A34A] shadow-xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
               }`}
             >
@@ -326,29 +324,26 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
+      {/* EXACTLY 4 Buttons for Swargath (Dead Body): Micro | Mini | Big | Swargath Special Van */}
       {cat === 'Dead Body' && (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
-            { key: 'All', label: 'All' },
-            { key: 'Micro', label: 'MICRO AMBULANCE' },
-            { key: 'Mini', label: 'MINI AMBULANCE' },
-            { key: 'Big', label: 'BIG AMBULANCE' },
-            { key: 'Swargath Special Van', label: 'SWARGATH SPECIAL VAN' },
+            { key: 'Micro', label: 'Micro Ambulance' },
+            { key: 'Mini', label: 'Mini Ambulance' },
+            { key: 'Big', label: 'Big Ambulance' },
+            { key: 'Swargath Special Van', label: 'Swargath Special Van' },
           ].map((btn) => (
             <button
               key={btn.key}
               type="button"
               onClick={() => {
                 setSubFilter(btn.key)
-                const pool =
-                  btn.key === 'All'
-                    ? allModeVehicles
-                    : allModeVehicles.filter((v) => v.subCategory === btn.key)
+                const pool = allModeVehicles.filter((v) => v.subCategory === btn.key)
                 if (pool[0]) onSelectVehicle(pool[0].id)
               }}
-              className={`py-2 px-2.5 rounded-xl text-[10px] sm:text-[11px] font-extrabold border-2 transition cursor-pointer ${
-                subFilter === btn.key
-                  ? 'bg-indigo-700 text-white border-indigo-700'
+              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-extrabold border-2 transition cursor-pointer leading-tight ${
+                activeCategoryKey === btn.key
+                  ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
                   : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
               }`}
             >
@@ -358,16 +353,17 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* POINT 6B & 6C: ICU Two Buttons + Patient Age Auto-Selector */}
+      {/* Ventilator Ambulance (ICU): Patient Age input -> AUTOMATIC selection (No manual choice forced!) */}
       {cat === 'ICU' && (
         <div className="space-y-2.5">
-          <div className="bg-white rounded-2xl border-2 border-rose-200 p-3.5 flex items-center justify-between gap-3">
+          <div className="bg-white rounded-2xl border-2 border-rose-300 p-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs sm:text-sm font-extrabold text-slate-900">
-                Patient Age (Years)
+              <div className="text-sm font-extrabold text-slate-900">
+                Patient Age (Years) *
               </div>
-              <div className="text-[11px] text-slate-500">
-                Under 10 yrs → N-ICU • 10+ yrs → ICU with Ventilator
+              <div className="text-[11px] text-slate-600 mt-0.5">
+                Age &lt; 10 yrs → <strong>N-ICU Ambulance</strong> • Age 10+ yrs →{' '}
+                <strong>ICU Ambulance with Ventilator</strong>
               </div>
             </div>
             <input
@@ -384,62 +380,39 @@ export function BookAmbulanceScreen({
                 }
               }}
               placeholder="Age"
-              className="w-24 px-3 py-2 rounded-xl border-2 border-rose-300 text-center text-sm font-extrabold outline-none focus:border-rose-600"
+              className="w-24 px-3 py-2.5 rounded-xl border-2 border-rose-400 text-center text-base font-extrabold outline-none focus:border-rose-600"
             />
           </div>
 
-          {ageRecommendedIcuId && (
-            <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-extrabold text-rose-900">
-              Patient Age {ageNum} yrs → Auto-selected:{' '}
+          {ageRecommendedIcuId ? (
+            <div className="rounded-xl bg-rose-50 border-2 border-rose-300 px-3.5 py-2.5 text-xs font-extrabold text-rose-900">
+              Auto-selected for Age {ageNum} yrs:{' '}
               <span className="underline">
                 {ageRecommendedIcuId === 'nicu_amb'
                   ? 'N-ICU Ambulance'
                   : 'ICU Ambulance with Ventilator'}
               </span>
             </div>
+          ) : (
+            <div className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs font-bold text-amber-900">
+              Please enter Patient Age above — system will automatically select N-ICU or ICU Ambulance with Ventilator.
+            </div>
           )}
-
-          <div className="grid grid-cols-2 gap-2">
-            {allModeVehicles.map((v) => {
-              const active = chosenVehicle?.id === v.id
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => onSelectVehicle(v.id)}
-                  className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
-                    active
-                      ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                      : 'bg-white text-slate-800 border-slate-200 hover:border-rose-300'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold leading-tight">{v.name}</div>
-                  <div
-                    className={`text-[10px] font-bold mt-1 ${
-                      active ? 'text-rose-100' : 'text-slate-500'
-                    }`}
-                  >
-                    ₹{getVehicleTotalPrice(v).toLocaleString('en-IN')}
-                  </div>
-                </button>
-              )
-            })}
-          </div>
         </div>
       )}
 
-      {/* Rental Hours Selector */}
+      {/* Rental Hours & Total Kilometers Inputs (Point 4) */}
       {cat === 'Rental' && (
         <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Clock className="w-4 h-4 text-green-700" />
               <h3 className="font-display font-bold text-sm text-slate-900">
-                Select Rental Time Package
+                Rental Package (Hours &amp; Kilometers)
               </h3>
             </div>
             <span className="text-xs font-bold text-green-700">
-              {state.rentalHours} Hours Selected
+              {state.rentalHours || 2} hrs • {tripDistanceKm} km
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -448,8 +421,8 @@ export function BookAmbulanceScreen({
                 key={slot.hours}
                 type="button"
                 onClick={() => onUpdateField('rentalHours', slot.hours)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer ${
-                  state.rentalHours === slot.hours
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                  Number(state.rentalHours) === slot.hours
                     ? 'bg-[#16A34A] text-white border-green-600'
                     : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                 }`}
@@ -457,6 +430,38 @@ export function BookAmbulanceScreen({
                 {slot.label}
               </button>
             ))}
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Total Hours
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="72"
+                value={state.rentalHours || 2}
+                onChange={(e) =>
+                  onUpdateField('rentalHours', Math.max(1, parseInt(e.target.value || '1', 10)))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-extrabold outline-none focus:border-green-600"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Total Kilometers (KM)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="2000"
+                value={state.rentalKm ?? Math.max(10, routeDistanceKm)}
+                onChange={(e) =>
+                  onUpdateField('rentalKm', Math.max(1, parseInt(e.target.value || '1', 10)))
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-extrabold outline-none focus:border-green-600"
+              />
+            </div>
           </div>
         </div>
       )}
@@ -700,9 +705,9 @@ export function BookAmbulanceScreen({
       {/* Clean Confirm CTA — Verbose Route/Base/Total-KM Breakdown REMOVED per Points 3C & 5E! */}
       <button
         type="button"
-        disabled={blsLimitBlocked || outstationBlocked}
+        disabled={blsLimitBlocked || outstationBlocked || (cat === 'ICU' && !chosenVehicle)}
         onClick={() => {
-          if (blsLimitBlocked || outstationBlocked) return
+          if (blsLimitBlocked || outstationBlocked || (cat === 'ICU' && !chosenVehicle)) return
           if (!areaCheck.allowed) {
             onConfirmBooking(chosenVehicle, totalFare)
             return
@@ -710,7 +715,7 @@ export function BookAmbulanceScreen({
           setFareConfirmOpen(true)
         }}
         className={`w-full py-4 rounded-2xl font-display font-extrabold text-base shadow-md transition ${
-          blsLimitBlocked || outstationBlocked
+          blsLimitBlocked || outstationBlocked || (cat === 'ICU' && !chosenVehicle)
             ? 'bg-slate-300 text-slate-600 cursor-not-allowed'
             : !areaCheck.allowed
             ? 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer'
@@ -723,6 +728,8 @@ export function BookAmbulanceScreen({
       >
         {!areaCheck.allowed
           ? 'ORDER NOT SERVICE AVAILABLE'
+          : cat === 'ICU' && !chosenVehicle
+          ? 'Enter Patient Age to Auto-Select'
           : `Confirm Booking • ₹${totalFare.toLocaleString('en-IN')}`}
       </button>
 
