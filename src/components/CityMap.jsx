@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Crosshair, ExternalLink, MapPin, Minus, Navigation, Plus, Siren } from 'lucide-react'
+import { Crosshair, MapPin, Minus, Navigation, Plus, Siren, X } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
 import {
   fetchGoogleRouteV2,
@@ -822,14 +822,7 @@ export function GoogleMapRouteMap({
           cleanPickup || cleanDrop || 'Indore, India'
         )}&output=embed`
 
-  const externalDirectionsUrl =
-    cleanPickup && cleanDrop
-      ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(
-          cleanPickup
-        )}&destination=${encodeURIComponent(cleanDrop)}&travelmode=driving`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          cleanPickup || cleanDrop || 'Indore'
-        )}`
+  const toggleInteractive = () => setInteractive((v) => !v)
 
   return (
     <div className="w-full max-w-full min-w-0 bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
@@ -845,14 +838,13 @@ export function GoogleMapRouteMap({
             </div>
           </div>
         </div>
-        <a
-          href={externalDirectionsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+        <button
+          type="button"
+          onClick={toggleInteractive}
+          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
         >
-          Directions <ExternalLink className="w-3 h-3" />
-        </a>
+          <Navigation className="w-3 h-3" /> {interactive ? 'Lock Map' : 'In-App Directions'}
+        </button>
       </div>
 
       <div className={`relative w-full ${heightClass} bg-slate-100`}>
@@ -876,6 +868,165 @@ export function GoogleMapRouteMap({
         >
           {interactive ? 'Done Moving Map (Enable Page Scroll)' : 'Tap to Move Map'}
         </button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Full-screen in-app navigation modal so Driver App & Hospital Panel
+ * stay 100% inside the website without redirecting to external Google Maps.
+ */
+export function InAppNavigationModal({
+  open = false,
+  onClose,
+  title = 'In-App Live Navigation',
+  origin = '',
+  destination = '',
+  originLabel = '',
+  destinationLabel = '',
+  driverLiveCoords = null,
+  distanceKm = null,
+  etaMin = null,
+  progress = 0.15,
+}) {
+  const [navTab, setNavTab] = useState('gmap') // 'gmap' | 'route'
+
+  if (!open) return null
+
+  const saddr = String(origin || '').trim()
+  const daddr = String(destination || '').trim()
+  const displayFrom = String(originLabel || saddr || 'Current Location').trim()
+  const displayTo = String(destinationLabel || daddr || 'Destination').trim()
+
+  const embedUrl =
+    saddr && daddr
+      ? `https://maps.google.com/maps?saddr=${encodeURIComponent(saddr)}&daddr=${encodeURIComponent(
+          daddr
+        )}&output=embed`
+      : `https://maps.google.com/maps?q=${encodeURIComponent(
+          daddr || saddr || 'Bhubaneswar, India'
+        )}&output=embed`
+
+  return (
+    <div className="fixed inset-0 z-[9990] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-2xl h-[92dvh] max-h-[760px] bg-white rounded-3xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col">
+        {/* Header */}
+        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-blue-600 flex items-center justify-center shrink-0">
+              <Navigation className="w-4 h-4 text-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-display font-extrabold text-sm truncate">{title}</div>
+              <div className="text-[10px] text-lime-300 font-bold">
+                Live In-App Map • Website ke andar hi
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
+            aria-label="Close Navigation"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Route & Metrics Summary */}
+        <div className="px-3.5 py-2.5 bg-slate-50 border-b border-slate-200 space-y-2 shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+            <div className="flex items-start gap-1.5 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-emerald-600 mt-1 shrink-0" />
+              <div className="min-w-0">
+                <span className="text-[9px] font-bold uppercase text-slate-400">From</span>
+                <div className="font-bold text-slate-800 truncate">{displayFrom}</div>
+              </div>
+            </div>
+            <div className="flex items-start gap-1.5 min-w-0">
+              <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
+              <div className="min-w-0">
+                <span className="text-[9px] font-bold uppercase text-slate-400">To</span>
+                <div className="font-bold text-slate-800 truncate">{displayTo}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[11px] font-extrabold">
+              {distanceKm != null && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                  {distanceKm} km
+                </span>
+              )}
+              {etaMin != null && (
+                <span className="px-2.5 py-1 rounded-full bg-blue-100 text-blue-800">
+                  ETA ~{etaMin} min
+                </span>
+              )}
+            </div>
+            <div className="flex bg-white p-0.5 rounded-xl border border-slate-200 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setNavTab('gmap')}
+                className={`px-3 py-1 rounded-lg cursor-pointer ${
+                  navTab === 'gmap' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                }`}
+              >
+                Google Map Live
+              </button>
+              <button
+                type="button"
+                onClick={() => setNavTab('route')}
+                className={`px-3 py-1 rounded-lg cursor-pointer ${
+                  navTab === 'route' ? 'bg-slate-900 text-white' : 'text-slate-600'
+                }`}
+              >
+                Ambulance Route
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Map Body (100% Embedded In-App) */}
+        <div className="relative flex-1 min-h-0 bg-slate-100">
+          {navTab === 'gmap' ? (
+            <iframe
+              key={embedUrl}
+              title={title}
+              src={embedUrl}
+              className="w-full h-full border-0 block"
+              referrerPolicy="no-referrer-when-downgrade"
+            />
+          ) : (
+            <div className="w-full h-full">
+              <GoogleLiveAmbulanceMap
+                pickup={displayFrom}
+                drop={displayTo}
+                driverLiveCoords={driverLiveCoords}
+                showNearbySwarm={false}
+                animateLoop={false}
+                progress={progress}
+                heightClass="h-full"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-4 py-3 bg-white border-t border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[11px] font-semibold text-slate-500">
+            In-App Navigation (No Google Maps redirect)
+          </span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-extrabold cursor-pointer"
+          >
+            Close Map
+          </button>
+        </div>
       </div>
     </div>
   )

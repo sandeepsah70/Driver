@@ -40,7 +40,7 @@ import {
   supabase,
   triggerBrowserNotification,
 } from '../lib/supabaseClient'
-import { GoogleLiveAmbulanceMap } from '../components/CityMap'
+import { GoogleLiveAmbulanceMap, InAppNavigationModal } from '../components/CityMap'
 import { HELPLINE_NUMBER } from '../customer/customerData'
 import { saveGoogleMapsApiKey } from '../utils/googleMapsLoader'
 import { HospitalAmbulanceDispatchPanel } from './HospitalAmbulanceDispatchPanel'
@@ -162,6 +162,7 @@ export default function HospitalApp() {
   const [handledBedIdsVersion, setHandledBedIdsVersion] = useState(0)
   const [hospAmbOrders, setHospAmbOrders] = useState([])
   const [hospAmbTelemetry, setHospAmbTelemetry] = useState({})
+  const [hospNavModal, setHospNavModal] = useState(null)
   const [hospOfferBusy, setHospOfferBusy] = useState(false)
   const [hospRejectMode, setHospRejectMode] = useState(false)
   const [hospRejectReason, setHospRejectReason] = useState('')
@@ -1742,16 +1743,26 @@ export default function HospitalApp() {
                             </div>
                           </div>
                           {isConfirmed && !isClosed && (
-                            <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
-                              <GoogleLiveAmbulanceMap
-                                pickup={ord.pickup}
-                                drop={ord.drop_location}
-                                driverLiveCoords={tel.driverCoords || null}
-                                showNearbySwarm={false}
-                                animateLoop={false}
-                                progress={ord.stage === 'in_trip' ? 0.65 : ord.stage === 'arrived' ? 0.04 : 0.25}
-                                heightClass="h-44 sm:h-52"
-                              />
+                            <div className="space-y-2">
+                              <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
+                                <GoogleLiveAmbulanceMap
+                                  pickup={ord.pickup}
+                                  drop={ord.drop_location}
+                                  driverLiveCoords={tel.driverCoords || null}
+                                  showNearbySwarm={false}
+                                  animateLoop={false}
+                                  progress={ord.stage === 'in_trip' ? 0.65 : ord.stage === 'arrived' ? 0.04 : 0.25}
+                                  heightClass="h-44 sm:h-52"
+                                />
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setHospNavModal({ order: ord, tel })}
+                                className="w-full py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                                Navigate to Pickup Location (In-App Map)
+                              </button>
                             </div>
                           )}
                           {isConfirmed && (
@@ -2503,6 +2514,51 @@ export default function HospitalApp() {
           </div>
         </div>
       )}
+
+      {/* In-App Live Navigation Modal for Hospital Panel (No external Google Maps redirect) */}
+      <InAppNavigationModal
+        open={Boolean(hospNavModal)}
+        onClose={() => setHospNavModal(null)}
+        title={
+          hospNavModal?.order
+            ? `${hospNavModal.order.id} • Live Pickup & Route Tracking`
+            : 'Hospital Live Navigation'
+        }
+        origin={
+          hospNavModal?.tel?.driverCoords?.lat && hospNavModal?.tel?.driverCoords?.lng
+            ? `${hospNavModal.tel.driverCoords.lat},${hospNavModal.tel.driverCoords.lng}`
+            : hospNavModal?.order?.pickup || ''
+        }
+        destination={
+          hospNavModal?.order?.stage === 'in_trip'
+            ? hospNavModal?.order?.drop_location || ''
+            : hospNavModal?.order?.pickup || ''
+        }
+        originLabel={
+          hospNavModal?.tel?.driverName || hospNavModal?.order?.driver_name
+            ? `Driver: ${hospNavModal?.tel?.driverName || hospNavModal?.order?.driver_name}`
+            : hospNavModal?.order?.pickup || 'Driver Live Location'
+        }
+        destinationLabel={
+          hospNavModal?.order?.stage === 'in_trip'
+            ? hospNavModal?.order?.drop_location || 'Destination'
+            : hospNavModal?.order?.pickup || 'Pickup Location'
+        }
+        driverLiveCoords={hospNavModal?.tel?.driverCoords || null}
+        distanceKm={hospNavModal?.order?.distance_km || null}
+        etaMin={
+          hospNavModal?.order?.distance_km
+            ? Math.max(2, Math.round(Number(hospNavModal.order.distance_km) * 2.2))
+            : null
+        }
+        progress={
+          hospNavModal?.order?.stage === 'in_trip'
+            ? 0.65
+            : hospNavModal?.order?.stage === 'arrived'
+            ? 0.04
+            : 0.25
+        }
+      />
 
       {/* Virtual Number Call Bridge Modal */}
       {virtualCallModal && (

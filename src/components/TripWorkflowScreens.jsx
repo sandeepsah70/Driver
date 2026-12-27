@@ -20,7 +20,7 @@ import {
   User,
 } from 'lucide-react'
 import { AmbulanceIllustration } from './BrandAssets'
-import { GoogleLiveAmbulanceMap, calcRoadKm, parseOrLookupLocalCoords } from './CityMap'
+import { GoogleLiveAmbulanceMap, InAppNavigationModal, calcRoadKm, parseOrLookupLocalCoords } from './CityMap'
 import { buildInvoiceText, downloadTripInvoice, shareTripInvoice } from '../lib/invoiceUtils'
 import {
   appendBookingChatMessage,
@@ -409,6 +409,7 @@ export function ActiveNavigationScreen({
   const [chatText, setChatText] = useState('')
   const [chatMessages, setChatMessages] = useState([])
   const [routeMetrics, setRouteMetrics] = useState(null)
+  const [inAppNavOpen, setInAppNavOpen] = useState(false)
 
   const fromCoords = parseOrLookupLocalCoords(trip?.pickup, { lat: 22.7196, lng: 75.8577 })
   const toCoords = parseOrLookupLocalCoords(trip?.drop, { lat: 22.7533, lng: 75.8937 })
@@ -449,15 +450,8 @@ export function ActiveNavigationScreen({
         }
     : null
 
-  const openGoogleMapsNavigation = () => {
-    const origin = computedDriverCoords
-      ? `${computedDriverCoords.lat},${computedDriverCoords.lng}`
-      : trip?.pickup || ''
-    const destination = trip?.tripStarted
-      ? `${toCoords.lat},${toCoords.lng}`
-      : `${fromCoords.lat},${fromCoords.lng}`
-    const url = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&travelmode=driving`
-    window.open(url, '_blank', 'noopener,noreferrer')
+  const openInAppNavigation = () => {
+    setInAppNavOpen(true)
   }
 
   // Push Driver's live GPS & pull Customer Live Chat in real time (poll + BroadcastChannel + storage)
@@ -656,17 +650,17 @@ export function ActiveNavigationScreen({
             <span>Fare: ₹{trip.fare}</span>
           </div>
 
-          {/* Google Maps Turn-by-Turn Navigation Button */}
+          {/* In-App Turn-by-Turn Navigation Button (stays inside website) */}
           <div className="px-4 pt-3">
             <button
               type="button"
-              onClick={openGoogleMapsNavigation}
+              onClick={openInAppNavigation}
               className="w-full py-2.5 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer"
             >
               <Navigation className="w-4 h-4" />
               {trip.tripStarted
-                ? 'Navigate to Destination (Google Maps)'
-                : 'Navigate to Pickup (Google Maps)'}
+                ? 'Navigate to Destination Location'
+                : 'Navigate to Pickup Location'}
             </button>
           </div>
 
@@ -1011,6 +1005,29 @@ export function ActiveNavigationScreen({
           )}
         </div>
       )}
+
+      {/* Live In-App Navigation Modal (No redirect to Google Maps app/site) */}
+      <InAppNavigationModal
+        open={inAppNavOpen}
+        onClose={() => setInAppNavOpen(false)}
+        title={trip.tripStarted ? 'Navigate to Destination Location' : 'Navigate to Pickup Location'}
+        origin={
+          computedDriverCoords
+            ? `${computedDriverCoords.lat},${computedDriverCoords.lng}`
+            : trip.pickup || ''
+        }
+        destination={
+          trip.tripStarted
+            ? `${toCoords.lat},${toCoords.lng}`
+            : `${fromCoords.lat},${fromCoords.lng}`
+        }
+        originLabel={trip.tripStarted ? trip.pickup : 'Your Current Location'}
+        destinationLabel={trip.tripStarted ? trip.drop : trip.pickup}
+        driverLiveCoords={computedDriverCoords}
+        distanceKm={remainingKm}
+        etaMin={Math.max(2, Math.round(Number(remainingKm || 1) * 2.4))}
+        progress={progress}
+      />
 
       {/* Mandatory Driver Cancellation Reason Modal (Phase 2) */}
       {cancelTripModalOpen && (
