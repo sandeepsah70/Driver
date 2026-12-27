@@ -653,6 +653,7 @@ export function TripsScreen({
   quoteSendingBusy = false,
   onSendRentalOffer,
   onRejectInquiry,
+  onCancelTrip,
   onOpenInquiryDetails,
   onOpenNavigation,
   onSimulateInquiry,
@@ -947,13 +948,24 @@ export function TripsScreen({
                 Total Distance: {state.activeTrip.distanceKm} km • Customer: {state.activeTrip.patientName}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenNavigation}
-              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
-            >
-              Open Active Trip &amp; Live Map
-            </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onOpenNavigation}
+                className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
+              >
+                Open Active Trip &amp; Live Map
+              </button>
+              {onCancelTrip && (
+                <button
+                  type="button"
+                  onClick={() => onOpenNavigation()}
+                  className="w-full py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-bold text-sm cursor-pointer"
+                >
+                  Cancel Booking (Reason)
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3">

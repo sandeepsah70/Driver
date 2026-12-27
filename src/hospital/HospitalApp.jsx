@@ -423,14 +423,6 @@ export default function HospitalApp() {
     return null
   }, [hospAmbOrders, hospAmbTelemetry, dismissedHospOfferIds])
 
-  const activeHambOrder = useMemo(
-    () =>
-      hospAmbOrders.find(
-        (o) => !['Completed', 'Cancelled', 'Rejected'].includes(String(o.status || ''))
-      ) || null,
-    [hospAmbOrders]
-  )
-
   const acceptedByMe = useMemo(
     () =>
       requests.filter(
@@ -1656,8 +1648,6 @@ export default function HospitalApp() {
           <HospitalAmbulanceDispatchPanel
             currentHospital={currentHospital}
             adminConfig={adminConfig}
-            activeOrder={activeHambOrder}
-            onOpenAcceptTab={() => setActiveTab('accepted')}
             sentOrders={hospSentOrders}
             onOrderDispatched={(bookingObj) => {
               setHospSentOrders((prev) => [bookingObj, ...prev])

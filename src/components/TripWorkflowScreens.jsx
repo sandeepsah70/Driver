@@ -1003,6 +1003,19 @@ export function ActiveNavigationScreen({
               Complete Trip &amp; Generate Bill
             </button>
           )}
+          {onCancelTrip && !(trip.tripStarted && trip.dropOtpVerified) && (
+            <button
+              type="button"
+              onClick={() => {
+                setDriverCancelReason('')
+                setDriverCancelError('')
+                setCancelTripModalOpen(true)
+              }}
+              className="w-full py-2.5 rounded-xl border border-red-300 bg-red-50 text-red-700 hover:bg-red-100 font-bold text-xs cursor-pointer"
+            >
+              Cancel Booking (Reason Required)
+            </button>
+          )}
         </div>
       )}
 

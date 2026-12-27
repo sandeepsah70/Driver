@@ -37,11 +37,16 @@ export function CustomerBookingsScreen({
   hospitalRequests = [],
   onVerifyHospitalOtp,
   onResendHospitalOtp,
+  onCancelBooking,
   onCallVirtual,
 }) {
   const [filter, setFilter] = useState('All') // 'All' | 'Completed' | 'Cancelled'
   const [billStatus, setBillStatus] = useState('')
   const [otpDrafts, setOtpDrafts] = useState({})
+  const [cancelTarget, setCancelTarget] = useState(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelErr, setCancelErr] = useState('')
+  const [cancelBusy, setCancelBusy] = useState(false)
 
   const handleBillAction = async (booking, action) => {
     if (action === 'download') {
@@ -63,7 +68,11 @@ export function CustomerBookingsScreen({
     }
   }
 
-  const list = state.bookings.filter((b) =>
+  const allBookings = state.activeBooking && !state.bookings.some((x) => x.id === state.activeBooking.id)
+    ? [state.activeBooking, ...state.bookings]
+    : state.bookings
+
+  const list = allBookings.filter((b) =>
     filter === 'All' ? true : b.status === filter
   )
 
@@ -310,6 +319,29 @@ export function CustomerBookingsScreen({
                 </div>
               )}
 
+              {(() => {
+                const effStatus = String(liveReq?.status || b.status || '')
+                const isClosed =
+                  ['Completed', 'Cancelled', 'Rejected', 'Admitted', 'Bed Confirmed', 'Escalated'].includes(effStatus) ||
+                  Boolean(liveReq?.otpVerified)
+                if (isClosed || !onCancelBooking) return null
+                return (
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelReason('')
+                        setCancelErr('')
+                        setCancelTarget({ booking: b, liveReq })
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" /> Cancel Booking
+                    </button>
+                  </div>
+                )
+              })()}
+
               {b.status === 'Completed' && (
                 <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-slate-500 inline-flex items-center gap-1">
@@ -338,6 +370,68 @@ export function CustomerBookingsScreen({
           )
         })}
       </div>
+
+      {cancelTarget && (
+        <div className="fixed inset-0 z-[80] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
+            <div>
+              <h3 className="font-display text-base font-extrabold text-slate-900">
+                आप बुकिंग किस कारण से कैंसिल करना चाहते हैं?
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                {cancelTarget.booking.id} • Cancel reason लिखना जरूरी है — Driver / Hospital ko turant notify hoga.
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value)
+                setCancelErr('')
+              }}
+              placeholder="e.g. Plan changed / Ambulance no longer needed / Booked by mistake..."
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-red-500 resize-none"
+            />
+            {cancelErr && (
+              <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {cancelErr}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => setCancelTarget(null)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={async () => {
+                  const clean = cancelReason.trim()
+                  if (clean.length < 3) {
+                    setCancelErr('Kripya kam se kam 3 akshar ka reason likhein.')
+                    return
+                  }
+                  setCancelBusy(true)
+                  try {
+                    await onCancelBooking(cancelTarget.booking, clean, cancelTarget.liveReq)
+                    setCancelTarget(null)
+                    setCancelReason('')
+                  } finally {
+                    setCancelBusy(false)
+                  }
+                }}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer disabled:opacity-60"
+              >
+                {cancelBusy ? 'Cancelling...' : 'Submit Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Ola Pass style Ambulance Care Pass */}
       <button

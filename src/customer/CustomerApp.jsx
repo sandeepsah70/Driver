@@ -586,20 +586,6 @@ export default function CustomerApp() {
   }
 
   const handleConfirmBooking = async (vehicle, totalFare, opts = {}) => {
-    // STRICT 1-BOOKING-AT-A-TIME LOCK on Customer App
-    const existingAmbActive =
-      state.activeBooking &&
-      !['Completed', 'Cancelled', 'Rejected'].includes(String(state.activeBooking.status || '')) &&
-      state.activeBooking.stage !== 'completed' &&
-      state.activeBooking.stage !== 'cancelled'
-    if (existingAmbActive) {
-      showToast(
-        `Ek booking (${state.activeBooking.id}) pehle se active hai! Complete ya Cancel hone ke baad hi nayi booking hogi.`,
-        'error'
-      )
-      setState((p) => ({ ...p, activeTab: 'tracking' }))
-      return
-    }
     const pickupAddr = opts.pickupOverride || state.pickupAddress
     const dropAddr = opts.dropOverride || state.dropAddress
     const areaCheck = checkAreaAllowed(pickupAddr, dropAddr, adminConfig, {
@@ -775,21 +761,6 @@ export default function CustomerApp() {
       }))
       window.history.pushState({ saiseva: true, screen: 'app', tab: 'book' }, '')
       showToast(`Hospital "${hospital.name}" set as Drop — select your Ambulance!`, 'info')
-      return
-    }
-    // STRICT 1-BED-BOOKING-AT-A-TIME LOCK on Customer App
-    const existingBedActive = state.bookings.find((b) => {
-      if (b.kind === 'Ambulance') return false
-      const live = hospitalRequests.find((r) => r.bookingId === b.id || r.id === b.id)
-      const st = String(live?.status || b.status || '')
-      return ['Pending', 'Waiting', 'Accepted', 'Hospital Accepted'].includes(st)
-    })
-    if (existingBedActive) {
-      showToast(
-        `Ek bed booking (${existingBedActive.id}) pehle se active hai! Pehle usko Complete ya Cancel hone dein.`,
-        'error'
-      )
-      setState((p) => ({ ...p, activeTab: 'bookings' }))
       return
     }
     const admissionOtp = String(Math.floor(1000 + Math.random() * 9000))
@@ -1231,6 +1202,52 @@ export default function CustomerApp() {
                 setHospitalRequests(nextReqs)
                 await saveHospitalRequests(nextReqs)
                 showToast(`New Hospital OTP generated: ${freshOtp}`, 'info')
+              }}
+              onCancelBooking={async (booking, reason, liveReq) => {
+                const now = Date.now()
+                const cancelledObj = {
+                  ...booking,
+                  status: 'Cancelled',
+                  stage: 'cancelled',
+                  cancelReason: reason,
+                }
+                setState((p) => ({
+                  ...p,
+                  activeBooking: p.activeBooking?.id === booking.id ? null : p.activeBooking,
+                  bookings: p.bookings.some((x) => x.id === booking.id)
+                    ? p.bookings.map((x) => (x.id === booking.id ? cancelledObj : x))
+                    : [cancelledObj, ...p.bookings],
+                }))
+                await Promise.all([
+                  updateBookingDispatchState(booking.id, {
+                    status: 'Cancelled',
+                    stage: 'cancelled',
+                  }),
+                  upsertBookingTelemetry(booking.id, {
+                    cancelReason: reason,
+                    cancelledBy: 'customer',
+                    cancelledByName: state.user?.name || 'Customer',
+                    cancelledAt: now,
+                    bookingTimelineStatus: `Cancelled by Customer: ${reason}`,
+                  }),
+                ])
+                if (liveReq?.id || booking.kind !== 'Ambulance') {
+                  const nextReqs = hospitalRequests.map((r) =>
+                    r.id === liveReq?.id || r.bookingId === booking.id || r.id === booking.id
+                      ? {
+                          ...r,
+                          status: 'Cancelled',
+                          cancelledBy: 'customer',
+                          cancelReason: reason,
+                          updatedAt: now,
+                        }
+                      : r
+                  )
+                  setHospitalRequests(nextReqs)
+                  await saveHospitalRequests(nextReqs)
+                }
+                playAlertTone('order_cancelled')
+                showToast(`Booking ${booking.id} cancelled!`, 'info')
               }}
               onCallVirtual={(callInfo) => setActiveCall(callInfo)}
               onOpenBook={() => navigate('book')}

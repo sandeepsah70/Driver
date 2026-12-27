@@ -18,8 +18,6 @@ import { maskToVirtualPhone, syncCustomerBooking } from '../lib/supabaseClient'
 export function HospitalAmbulanceDispatchPanel({
   currentHospital,
   adminConfig,
-  activeOrder = null,
-  onOpenAcceptTab,
   onOrderDispatched,
   showToast,
 }) {
@@ -78,14 +76,6 @@ export function HospitalAmbulanceDispatchPanel({
   }
 
   const handleConfirmBooking = async (vehicle, totalFare, opts = {}) => {
-    if (activeOrder) {
-      showToast?.(
-        `Ek active ambulance order (${activeOrder.id}) pehle se chal raha hai! Complete ya Cancel hone ke baad hi nayi booking hogi.`,
-        'error'
-      )
-      onOpenAcceptTab?.()
-      return
-    }
     const pickupAddr = opts.pickupOverride || bookingState.pickupAddress || defaultPickup
     const dropAddr = opts.dropOverride || bookingState.dropAddress
     if (!String(dropAddr || '').trim()) {
@@ -257,27 +247,8 @@ export function HospitalAmbulanceDispatchPanel({
         </div>
       </div>
 
-      {/* Single Active Order Lock Banner (Ek bar me ek hi booking) */}
-      {activeOrder && (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-2.5 text-xs">
-          <div className="font-extrabold text-amber-950 text-sm">
-            Active Ambulance Order Running ({activeOrder.id})
-          </div>
-          <p className="text-amber-900 font-semibold">
-            Status: <strong>{activeOrder.status}</strong> • Ek bar me sirf <strong>1 booking</strong> hi ho sakti hai. Pehle is order ko Complete ya Cancel karein.
-          </p>
-          <button
-            type="button"
-            onClick={() => onOpenAcceptTab?.()}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs cursor-pointer"
-          >
-            Open Active Order (Track / Cancel)
-          </button>
-        </div>
-      )}
-
-      {/* Exact Customer App UI (Bed Booking & Time Rental cards hidden inside Hospital Panel) */}
-      {activeOrder ? null : step === 'home' ? (
+      {/* Exact Customer App UI (Hospital Panel allows multiple bookings anytime) */}
+      {step === 'home' ? (
         <CustomerHomeScreen
           state={bookingState}
           adminConfig={adminConfig}

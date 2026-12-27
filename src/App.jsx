@@ -1867,6 +1867,7 @@ export function App() {
               onAcceptInquiry={handleAcceptInquiry}
               onSendRentalOffer={handleSendRentalOffer}
               onRejectInquiry={handleRejectInquiry}
+              onCancelTrip={handleDriverCancelTrip}
               onOpenInquiryDetails={(inq) =>
                 setState((p) => ({
                   ...p,
@@ -1909,6 +1910,7 @@ export function App() {
               onAcceptInquiry={handleAcceptInquiry}
               onSendRentalOffer={handleSendRentalOffer}
               onRejectInquiry={handleRejectInquiry}
+              onCancelTrip={handleDriverCancelTrip}
               onOpenInquiryDetails={(inq) =>
                 setState((p) => ({
                   ...p,
