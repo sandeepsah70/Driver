@@ -54,6 +54,7 @@ import {
 } from './hospital/hospitalStore'
 import {
   addClosedOrderId,
+  awardDriverIncentiveIfEligible,
   claimBookingAtomicallyForDriver,
   confirmStartTripSliderOnServer,
   fetchBookingTelemetry,
@@ -62,16 +63,20 @@ import {
   fetchPendingCustomerOrders,
   getClosedOrderIdsSet,
   isBookingRowActiveForDriver,
+  saveDriverBankDetails,
   settleBookingCommissionOnce,
   signOutPortalSession,
+  submitDriverWithdrawalRequest,
   submitRentalFareOffer,
   supabase,
   syncDriverState,
   syncDriverTrip,
   updateBookingDispatchState,
   upsertBookingTelemetry,
+  verifyBookingDropOtpOnServer,
   verifyBookingStartOtpOnServer,
 } from './lib/supabaseClient'
+import { DEFAULT_ADMIN_CONFIG, mergeAdminConfig } from './admin/adminConfig'
 import { playAlertTone } from './lib/bookingSettlement'
 import {
   closeOrderNotification,
@@ -194,6 +199,9 @@ export function App() {
   const [enterAmountInquiry, setEnterAmountInquiry] = useState(null) // Step 2 popup after Driver clicks Accept
   const [quoteSendingBusy, setQuoteSendingBusy] = useState(false)
   const [popupRentalFareDraft, setPopupRentalFareDraft] = useState('')
+  const [incomingAmountDrafts, setIncomingAmountDrafts] = useState({})
+  const [cancelReasonPopup, setCancelReasonPopup] = useState(null) // { id, reason }
+  const [driverAdminCfg, setDriverAdminCfg] = useState(DEFAULT_ADMIN_CONFIG)
   const [ringingOrderId, setRingingOrderId] = useState(null)
   const [notifPerm, setNotifPerm] = useState(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
@@ -358,11 +366,25 @@ export function App() {
     const driverId = state.driver?.driverId || 'DRV2026'
     const pullDriverAdminUpdates = async () => {
       try {
-        const { data } = await supabase
-          .from('drivers')
-          .select('status, is_online, duty_mode, vehicle_name, vehicle_number, vehicle_brand, vehicle_model, enabled_services, subscription_active, subscription_valid_till, documents')
-          .eq('id', driverId)
-          .maybeSingle()
+        const [{ data }, cfgRes] = await Promise.all([
+          supabase
+            .from('drivers')
+            .select('status, is_online, duty_mode, vehicle_name, vehicle_number, vehicle_brand, vehicle_model, enabled_services, subscription_active, subscription_valid_till, documents, bank_details')
+            .eq('id', driverId)
+            .maybeSingle(),
+          supabase
+            .from('admin_settings')
+            .select('value')
+            .eq('key', 'admin_panel_config')
+            .maybeSingle(),
+        ])
+        if (cfgRes?.data?.value) {
+          const parsedCfg =
+            typeof cfgRes.data.value === 'string'
+              ? JSON.parse(cfgRes.data.value)
+              : cfgRes.data.value
+          setDriverAdminCfg(mergeAdminConfig(parsedCfg))
+        }
         if (!data) return
         const meta = data.documents?._adminMeta || {}
         const blocked = String(data.status || '').toLowerCase() === 'blocked' || meta.blocked === true
@@ -375,6 +397,10 @@ export function App() {
             status: data.status || prev.driver.status,
             blockReason: meta.blockReason || '',
           },
+          bankDetails:
+            data.bank_details && Object.keys(data.bank_details).length > 0
+              ? { ...prev.bankDetails, ...data.bank_details }
+              : prev.bankDetails,
           vehicle: {
             ...prev.vehicle,
             name: data.vehicle_name || prev.vehicle.name,
@@ -480,8 +506,19 @@ export function App() {
               }
             })
             if (!assignedToOther) {
-              playAlertTone('order_cancelled')
-              showToast(`Booking ${currentActiveId} was cancelled by Customer. You are now Available!`, 'info')
+              fetchBookingTelemetry(currentActiveId).then((tel) => {
+                const reasonText = String(tel?.cancelReason || '').trim()
+                setCancelReasonPopup({
+                  id: currentActiveId,
+                  patientName: liveRow.customer_name || 'Customer',
+                  reason: reasonText || 'No cancellation reason provided.',
+                })
+                playAlertTone('order_cancelled')
+                showToast(
+                  `Booking ${currentActiveId} cancelled by Customer${reasonText ? `: ${reasonText}` : ''}`,
+                  'info'
+                )
+              })
             }
             return
           }
@@ -540,11 +577,15 @@ export function App() {
             !notifiedOfferRejectsRef.current.has(tel.rentalFareOffer.offerId)
           ) {
             notifiedOfferRejectsRef.current.add(tel.rentalFareOffer.offerId)
+            const rejReason = String(
+              tel.rentalFareOffer.rejectReason || tel.offerRejectReason || ''
+            ).trim()
             const nextQuotes = {
               ...sentQuotesRef.current,
               [ord.id]: {
                 ...(sentQuotesRef.current[ord.id] || {}),
                 offeredFare: tel.rentalFareOffer.offeredFare,
+                rejectReason: rejReason,
                 status: 'rejected',
                 updatedAt: Date.now(),
               },
@@ -554,13 +595,13 @@ export function App() {
             saveSentQuotesMap(nextQuotes)
             playAlertTone('offer_rejected')
             showToast(
-              `Customer rejected your ₹${tel.rentalFareOffer.offeredFare} price quote for ${ord.id}. You can send a revised quote.`,
+              `Customer rejected ₹${tel.rentalFareOffer.offeredFare} quote for ${ord.id}${rejReason ? ` — Reason: ${rejReason}` : ''}`,
               'info'
             )
             showPersistentOrderNotification({
               id: `${ord.id}-rej-${Date.now()}`,
               title: 'Price Quote Rejected',
-              body: `Offer ₹${tel.rentalFareOffer.offeredFare} rejected for ${ord.id}`,
+              body: `Offer ₹${tel.rentalFareOffer.offeredFare} rejected${rejReason ? `: ${rejReason}` : ''}`,
             })
           }
         })
@@ -908,17 +949,6 @@ export function App() {
     showToast('Booking Accepted & Locked! Customer notified with your profile & live GPS.', 'success')
   }
 
-  const handleOpenAmountPopup = (inquiry) => {
-    stopOrderRingtone()
-    setRingingOrderId(null)
-    soundPlayedOrderIdsRef.current.add(String(inquiry.id))
-    saveSoundPlayedId(inquiry.id)
-    closeOrderNotification(inquiry.id)
-    setDismissedPopupIds((prev) => (prev.includes(inquiry.id) ? prev : [...prev, inquiry.id]))
-    setPopupRentalFareDraft(String(inquiry.fare || ''))
-    setEnterAmountInquiry(inquiry)
-  }
-
   const handleSendRentalOffer = async (inquiry, offeredFare) => {
     stopOrderRingtone()
     setRingingOrderId(null)
@@ -1057,16 +1087,35 @@ export function App() {
     if (!state.activeTrip?.id) return { ok: false, error: 'No active booking.' }
     const res = await verifyBookingStartOtpOnServer(state.activeTrip.id, enteredOtp)
     if (!res.ok) {
-      showToast(res.error || 'Invalid OTP!', 'error')
+      showToast(res.error || 'Invalid Pickup OTP!', 'error')
       return res
     }
+    playAlertTone('pickup_otp_verified')
     setState((prev) => ({
       ...prev,
       activeTrip: prev.activeTrip
         ? { ...prev.activeTrip, arrivedAtPickup: true, otpVerified: true, stage: 'otp_verified' }
         : null,
     }))
-    showToast('Customer OTP Verified! Slide the bar to Start Trip.', 'success')
+    showToast('Pickup OTP Verified! Slide the bar to Start Trip.', 'success')
+    return { ok: true }
+  }
+
+  const handleVerifyDropOtp = async (enteredDropOtp) => {
+    if (!state.activeTrip?.id) return { ok: false, error: 'No active booking.' }
+    const res = await verifyBookingDropOtpOnServer(state.activeTrip.id, enteredDropOtp)
+    if (!res.ok) {
+      showToast(res.error || 'Invalid Drop OTP!', 'error')
+      return res
+    }
+    playAlertTone('drop_otp_verified')
+    setState((prev) => ({
+      ...prev,
+      activeTrip: prev.activeTrip
+        ? { ...prev.activeTrip, dropOtpVerified: true }
+        : null,
+    }))
+    showToast('Drop OTP Verified! Tap Complete Trip to finish & credit earnings.', 'success')
     return { ok: true }
   }
 
@@ -1195,8 +1244,9 @@ export function App() {
     }))
 
     try {
+      const driverId = state.driver?.driverId || 'DRV2026'
       await Promise.all([
-        syncDriverTrip(state.driver?.driverId || 'DRV2026', completed),
+        syncDriverTrip(driverId, completed),
         trip.id
           ? updateBookingDispatchState(trip.id, {
               status: 'Completed',
@@ -1211,6 +1261,38 @@ export function App() {
             })
           : Promise.resolve(),
       ])
+      // Automatic Incentive Campaign Check & Wallet Credit (Point 5 & 6)
+      const nextTrips = [completed, ...(tripHistoryRef.current || []).filter((h) => h.id !== completed.id)]
+      const incRes = await awardDriverIncentiveIfEligible(
+        driverId,
+        state.driver?.name || driverId,
+        nextTrips
+      )
+      if (incRes?.totalBonus > 0) {
+        setState((prev) => ({
+          ...prev,
+          walletBalance: prev.walletBalance + incRes.totalBonus,
+          totalIncentives: prev.totalIncentives + incRes.totalBonus,
+          transactions: [
+            ...incRes.awarded.map((a) => ({
+              id: `TXN-${a.id}`,
+              date: new Date().toLocaleDateString('en-IN'),
+              title: `Incentive Bonus: ${a.campaignTitle}`,
+              type: 'credit',
+              amount: a.bonusAmount,
+            })),
+            ...prev.transactions,
+          ],
+        }))
+        setDriverAdminCfg((prev) => ({
+          ...prev,
+          driverIncentiveClaims: [
+            ...incRes.awarded,
+            ...(prev.driverIncentiveClaims || []),
+          ],
+        }))
+        showToast(`🎉 Milestone Bonus! ₹${incRes.totalBonus} Incentive credited to wallet!`, 'success')
+      }
     } finally {
       window.setTimeout(() => {
         completingTripRef.current = false
@@ -1728,6 +1810,7 @@ export function App() {
               }
               onMarkArrived={handleMarkArrived}
               onVerifyOtp={handleVerifyOtp}
+              onVerifyDropOtp={handleVerifyDropOtp}
               onSlideStartTrip={handleSlideStartTrip}
               onCancelTrip={handleDriverCancelTrip}
               onEndTrip={handleEndTrip}
@@ -1746,11 +1829,27 @@ export function App() {
             />
           )}
 
-          {state.activeTab === 'incentives' && <IncentivesScreen state={state} />}
+          {state.activeTab === 'incentives' && (
+            <IncentivesScreen
+              state={state}
+              campaigns={driverAdminCfg.incentiveCampaigns || []}
+              claims={driverAdminCfg.driverIncentiveClaims || []}
+            />
+          )}
 
           {state.activeTab === 'wallet' && (
             <WalletScreen
               state={state}
+              withdrawalRequests={(driverAdminCfg.withdrawalRequests || []).filter(
+                (w) =>
+                  (w.requesterType || 'Driver') === 'Driver' &&
+                  String(w.driverId || '') === String(state.driver?.driverId || 'DRV2026')
+              )}
+              onSaveBank={async (bank) => {
+                const res = await saveDriverBankDetails(state.driver?.driverId || 'DRV2026', bank)
+                setState((p) => ({ ...p, bankDetails: res.bankDetails || bank }))
+                showToast('Bank account saved & sent for Admin verification!', 'success')
+              }}
               onAddMoney={(amt) => {
                 setState((p) => ({
                   ...p,
@@ -1758,7 +1857,7 @@ export function App() {
                   transactions: [
                     {
                       id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-                      date: '17 Dec',
+                      date: new Date().toLocaleDateString('en-IN'),
                       title: 'Added Money via UPI',
                       type: 'credit',
                       amount: amt,
@@ -1768,26 +1867,38 @@ export function App() {
                 }))
                 showToast(`₹${amt} added to wallet`, 'success')
               }}
-              onWithdraw={(amt) => {
+              onWithdraw={async (amt, bankData) => {
                 if (amt > state.walletBalance) {
                   showToast('Insufficient wallet balance', 'error')
                   return
                 }
+                const res = await submitDriverWithdrawalRequest(state.driver, {
+                  amount: amt,
+                  bankDetails: bankData || state.bankDetails,
+                })
+                if (!res.ok) {
+                  showToast(res.error || 'Could not submit withdrawal request', 'error')
+                  return
+                }
+                setDriverAdminCfg((prev) => ({
+                  ...prev,
+                  withdrawalRequests: [res.request, ...(prev.withdrawalRequests || [])],
+                }))
                 setState((p) => ({
                   ...p,
                   walletBalance: p.walletBalance - amt,
                   transactions: [
                     {
-                      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-                      date: '17 Dec',
-                      title: 'Bank Withdrawal',
+                      id: `TXN-${res.request.id}`,
+                      date: new Date().toLocaleDateString('en-IN'),
+                      title: `Withdrawal Request (${res.request.id})`,
                       type: 'debit',
                       amount: amt,
                     },
                     ...p.transactions,
                   ],
                 }))
-                showToast(`₹${amt} transferred to ${state.bankDetails.bankName}`, 'success')
+                showToast(`Withdrawal ${res.request.id} (₹${amt}) sent to Admin Panel!`, 'success')
               }}
             />
           )}
@@ -1851,9 +1962,13 @@ export function App() {
           {state.activeTab === 'bank' && (
             <BankDetailsScreen
               bankDetails={state.bankDetails}
-              onSave={(bank) => {
-                setState((p) => ({ ...p, bankDetails: bank }))
-                showToast('Bank details updated!', 'success')
+              onSave={async (bank) => {
+                const res = await saveDriverBankDetails(state.driver?.driverId || 'DRV2026', {
+                  ...bank,
+                  verificationStatus: 'Pending Verification',
+                })
+                setState((p) => ({ ...p, bankDetails: res.bankDetails || bank }))
+                showToast('Bank details saved & sent for Admin verification!', 'success')
               }}
             />
           )}
@@ -2085,7 +2200,6 @@ export function App() {
                 {Array.isArray(activeIncomingPopup.addonsList) &&
                   activeIncomingPopup.addonsList
                     .filter((a) => a.key !== 'notes')
-                    .slice(0, 4)
                     .map((a) => (
                       <span
                         key={a.key}
@@ -2093,6 +2207,7 @@ export function App() {
                       >
                         {a.label}
                         {a.qty > 1 ? ` ×${a.qty}` : ''}
+                        {a.price > 0 ? ` (₹${a.price})` : ''}
                       </span>
                     ))}
               </div>
@@ -2101,22 +2216,59 @@ export function App() {
                   <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-800 leading-none">
                     Customer Requirement
                   </div>
-                  <div className="text-[11px] font-bold text-slate-900 line-clamp-2 leading-tight mt-0.5">
+                  <div className="text-[11px] font-bold text-slate-900 break-words leading-tight mt-0.5">
                     {activeIncomingPopup.customerNotes}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Side-by-Side Accept Booking & Cancel Booking (Always Visible Above the Fold!) */}
+            {/* Inline Offer Amount Box (Point 7: Accept + Reject + Amount Box directly in popup!) */}
+            <div className="rounded-2xl bg-emerald-50 border border-emerald-300 px-3 py-2 flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold text-emerald-900 uppercase leading-none">
+                  Your Offer Price (₹)
+                </div>
+                <div className="text-[9px] font-semibold text-emerald-700 mt-0.5">
+                  Est. ₹{activeIncomingPopup.fare} • Custom fare supported
+                </div>
+              </div>
+              <input
+                type="number"
+                inputMode="numeric"
+                min="100"
+                value={
+                  incomingAmountDrafts[activeIncomingPopup.id] ??
+                  String(activeIncomingPopup.fare || '')
+                }
+                onChange={(e) =>
+                  setIncomingAmountDrafts((p) => ({
+                    ...p,
+                    [activeIncomingPopup.id]: e.target.value,
+                  }))
+                }
+                placeholder="₹ Amount"
+                className="w-28 ml-auto px-2.5 py-1.5 rounded-xl border-2 border-emerald-500 bg-white text-center font-display text-base font-extrabold text-slate-900 outline-none focus:border-green-700"
+              />
+            </div>
+
+            {/* Side-by-Side Accept / Send Offer & Reject (Always Visible Above the Fold!) */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => handleOpenAmountPopup(activeIncomingPopup)}
-                className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer"
+                disabled={quoteSendingBusy}
+                onClick={() => {
+                  const enteredAmt = Number(
+                    incomingAmountDrafts[activeIncomingPopup.id] ??
+                      activeIncomingPopup.fare ??
+                      0
+                  )
+                  handleSendRentalOffer(activeIncomingPopup, enteredAmt)
+                }}
+                className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer disabled:opacity-60"
               >
                 <Check className="w-4 h-4" />
-                Accept Booking
+                {quoteSendingBusy ? 'Sending...' : 'Accept & Send Offer'}
               </button>
               <button
                 type="button"
@@ -2124,7 +2276,7 @@ export function App() {
                 className="py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                Cancel Booking
+                Reject
               </button>
             </div>
 
@@ -2286,6 +2438,40 @@ export function App() {
               className="w-full py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer"
             >
               OK / Thank You
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Customer Cancellation Reason Popup (Point 2) */}
+      {cancelReasonPopup && (
+        <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl border-2 border-red-500 space-y-4">
+            <div className="w-14 h-14 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-display text-xl font-extrabold text-red-600">
+                Booking Cancelled by Customer
+              </h3>
+              <div className="text-xs font-bold text-slate-600">
+                ID: {cancelReasonPopup.id} • {cancelReasonPopup.patientName}
+              </div>
+              <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-left text-xs">
+                <span className="font-extrabold text-red-800 uppercase text-[10px] block">
+                  Cancellation Reason
+                </span>
+                <span className="font-bold text-slate-900 break-words">
+                  {cancelReasonPopup.reason}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCancelReasonPopup(null)}
+              className="w-full py-3 rounded-2xl bg-slate-900 hover:bg-black text-white font-extrabold text-sm cursor-pointer"
+            >
+              OK, Back to Available
             </button>
           </div>
         </div>

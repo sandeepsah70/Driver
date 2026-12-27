@@ -27,6 +27,7 @@ import {
   mergeAdminConfig,
 } from './adminConfig'
 import { AdminDashboardView, AdminDriversSection } from './AdminDashboardAndDrivers'
+import { AdminIncentivesSection } from './AdminIncentivesSection'
 import {
   DEFAULT_HOSPITALS,
   fetchHospitalAccounts,
@@ -798,7 +799,8 @@ export default function AdminApp() {
           { id: 'drivers_docs', label: 'Documents' },
           { id: 'fleet_drivers', label: 'Assign Gadi / Fleet' },
           { id: 'drivers_blocked', label: 'Blocked' },
-          { id: 'drivers_withdrawals', label: 'Withdrawals' },
+          { id: 'drivers_withdrawals', label: 'Withdrawals & Bank' },
+          { id: 'incentives_manage', label: 'Incentive Campaigns' },
           { id: 'drivers_ratings', label: 'Ratings' },
         ],
       },
@@ -1201,6 +1203,64 @@ export default function AdminApp() {
                 onAdjustDriverWallet={handleAdjustDriverWallet}
                 onDeleteDriver={handleDeleteDriver}
                 onHandleWithdrawal={handleHandleWithdrawal}
+                onVerifyDriverBank={async (driverId, bankDetails) => {
+                  const drv = drivers.find((d) => d.id === driverId)
+                  if (!drv) return
+                  const nextBank = {
+                    ...(drv.bank_details || {}),
+                    ...(bankDetails || {}),
+                    verificationStatus: 'Verified',
+                    verifiedAt: new Date().toISOString(),
+                  }
+                  const { error } = await supabase
+                    .from('drivers')
+                    .update({ bank_details: nextBank, updated_at: new Date().toISOString() })
+                    .eq('id', driverId)
+                  if (error) {
+                    showToast('Failed to verify driver bank details', 'error')
+                    return
+                  }
+                  setDrivers((prev) =>
+                    prev.map((d) => (d.id === driverId ? { ...d, bank_details: nextBank } : d))
+                  )
+                  showToast(`Bank account verified for ${drv.name}!`, 'success')
+                }}
+              />
+            )}
+
+            {activeView === 'incentives_manage' && (
+              <AdminIncentivesSection
+                drivers={drivers}
+                driverTrips={driverTrips}
+                customerBookings={customerBookings}
+                config={config}
+                onSaveConfig={saveAdminConfig}
+                onApproveClaim={async (cl) => {
+                  const nextClaims = (config.driverIncentiveClaims || []).map((c) =>
+                    c.id === cl.id
+                      ? { ...c, status: 'Approved', adminNote: 'Approved by Admin' }
+                      : c
+                  )
+                  await saveAdminConfig(
+                    { ...config, driverIncentiveClaims: nextClaims },
+                    `Incentive ${cl.id} Approved!`
+                  )
+                  const drv = drivers.find((d) => d.id === cl.driverId)
+                  if (drv && cl.status !== 'Approved') {
+                    await handleAdjustDriverWallet(drv, Number(cl.bonusAmount || 0))
+                  }
+                }}
+                onRejectClaim={async (cl, reason) => {
+                  const nextClaims = (config.driverIncentiveClaims || []).map((c) =>
+                    c.id === cl.id
+                      ? { ...c, status: 'Rejected', adminNote: reason }
+                      : c
+                  )
+                  await saveAdminConfig(
+                    { ...config, driverIncentiveClaims: nextClaims },
+                    `Incentive ${cl.id} Rejected`
+                  )
+                }}
               />
             )}
 
@@ -1223,6 +1283,7 @@ export default function AdminApp() {
 
             {!activeView.startsWith('dashboard') &&
               !activeView.startsWith('drivers_') &&
+              activeView !== 'incentives_manage' &&
               !activeView.startsWith('config_') &&
               !activeView.startsWith('master_') && (
                 <AdminTripsAndUsersSection

@@ -335,6 +335,14 @@ export function InquiryDetailsScreen({
           </div>
         ) : (
           <div className="space-y-2.5 pt-1">
+            {sentQuote?.status === 'rejected' && (
+              <div className="rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-bold text-rose-800 space-y-0.5">
+                <div>Customer rejected ₹{sentQuote.offeredFare} quote — Send a revised quote below.</div>
+                {sentQuote.rejectReason && (
+                  <div className="text-rose-950">Reason: <strong>{sentQuote.rejectReason}</strong></div>
+                )}
+              </div>
+            )}
             {onSendQuote && (
               <input
                 type="number"
@@ -378,6 +386,7 @@ export function ActiveNavigationScreen({
   onToggleSiren,
   onMarkArrived,
   onVerifyOtp,
+  onVerifyDropOtp,
   onSlideStartTrip,
   onCancelTrip,
   onEndTrip,
@@ -390,6 +399,9 @@ export function ActiveNavigationScreen({
   const [otpInput, setOtpInput] = useState('')
   const [verifyingOtp, setVerifyingOtp] = useState(false)
   const [otpError, setOtpError] = useState('')
+  const [dropOtpInput, setDropOtpInput] = useState('')
+  const [verifyingDropOtp, setVerifyingDropOtp] = useState(false)
+  const [dropOtpError, setDropOtpError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatText, setChatText] = useState('')
   const [chatMessages, setChatMessages] = useState([])
@@ -522,6 +534,22 @@ export function ActiveNavigationScreen({
       }
     } finally {
       setVerifyingOtp(false)
+    }
+  }
+
+  const handleDropOtpSubmit = async (e) => {
+    e.preventDefault()
+    setDropOtpError('')
+    setVerifyingDropOtp(true)
+    try {
+      const res = await onVerifyDropOtp?.(dropOtpInput.trim())
+      if (res && res.ok === false) {
+        setDropOtpError(res.error || 'Invalid Drop OTP! Trip cannot complete.')
+      } else {
+        setDropOtpInput('')
+      }
+    } finally {
+      setVerifyingDropOtp(false)
     }
   }
 
@@ -694,9 +722,66 @@ export function ActiveNavigationScreen({
             <div className="mx-4 mt-3 bg-emerald-50/70 rounded-2xl border-2 border-emerald-500 p-3.5 shadow-sm space-y-2.5">
               <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Customer OTP Verified! Slide below to start trip:</span>
+                <span>Customer Pickup OTP Verified! Slide below to start trip:</span>
               </div>
               <StartTripSlider onSlideConfirm={onSlideStartTrip} />
+            </div>
+          )}
+
+          {/* Step 4: Separate DROP OTP Verification — Positioned BELOW the Google Map (Point 8) */}
+          {trip.tripStarted && !trip.dropOtpVerified && (
+            <form
+              onSubmit={handleDropOtpSubmit}
+              className="mx-4 mt-3 bg-blue-50/60 rounded-2xl border-2 border-blue-500 p-4 shadow-sm space-y-3"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display font-bold text-sm text-slate-900">
+                    Customer Drop OTP Verification (Separate OTP)
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    Ask {trip.patientName} for their 4-digit <strong>Drop OTP</strong> after reaching Destination
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={dropOtpInput}
+                  onChange={(e) => {
+                    setDropOtpError('')
+                    setDropOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                  }}
+                  placeholder="Enter Drop OTP"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-blue-300 bg-white text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-blue-600"
+                />
+                <button
+                  type="submit"
+                  disabled={verifyingDropOtp}
+                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0 disabled:opacity-60"
+                >
+                  {verifyingDropOtp ? 'Checking...' : 'Verify Drop OTP'}
+                </button>
+              </div>
+
+              {dropOtpError && (
+                <div className="px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs font-bold text-red-700">
+                  {dropOtpError}
+                </div>
+              )}
+            </form>
+          )}
+
+          {trip.tripStarted && trip.dropOtpVerified && (
+            <div className="mx-4 mt-3 px-3.5 py-2.5 rounded-2xl bg-emerald-50 border-2 border-emerald-500 flex items-center gap-2 text-xs font-extrabold text-emerald-800">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              Drop OTP Verified! Tap &quot;Complete Trip&quot; below to finish &amp; generate bill.
             </div>
           )}
 
@@ -818,16 +903,22 @@ export function ActiveNavigationScreen({
               </div>
             </div>
 
-            {/* Step 4: Complete Trip button shown ONLY once Trip is Started (Ongoing) */}
+            {/* Step 4: Complete Trip button unlocked ONLY after Drop OTP is verified! */}
             {trip.tripStarted ? (
-              <button
-                type="button"
-                onClick={() => onEndTrip(trip)}
-                className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <CheckCircle2 className="w-5 h-5" />
-                Complete Trip • ₹{trip.fare}
-              </button>
+              trip.dropOtpVerified ? (
+                <button
+                  type="button"
+                  onClick={() => onEndTrip(trip)}
+                  className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-base shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  Complete Trip • ₹{trip.fare}
+                </button>
+              ) : (
+                <div className="w-full py-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 font-bold text-xs text-center">
+                  Verify Drop OTP above to unlock Complete Trip
+                </div>
+              )
             ) : (
               onCancelTrip && (
                 <button
@@ -902,7 +993,7 @@ export function ActiveNavigationScreen({
             </button>
           </div>
 
-          {trip.tripStarted && (
+          {trip.tripStarted && trip.dropOtpVerified && (
             <button
               type="button"
               onClick={() => onEndTrip(trip)}

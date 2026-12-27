@@ -4,6 +4,10 @@ import {
   computeCommissionBreakdown,
   extractBookingAddonsList,
 } from './bookingSettlement.js'
+import {
+  computeDriverIncentiveProgress,
+  generateSeparateDropOtp,
+} from './incentiveUtils.js'
 
 const SUPABASE_URL = 'https://bqnuiqqyprvrrwedrnts.supabase.co'
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_4H-2ySk0Xlv7Oqq3eXWf-g_VhsPqNIV'
@@ -811,8 +815,13 @@ export async function syncCustomerBooking(customerUser, booking) {
   }
   // Persist full Add-ons & Customer Requirements in telemetry so ZERO details are lost for Driver
   try {
+    const isOx = Boolean(booking.oxygen ?? booking.addons?.oxygen)
+    const oxQty = isOx
+      ? Math.max(1, Number(booking.oxygenQty ?? booking.addons?.oxygenQty ?? 1))
+      : 0
     const addonsDetail = {
-      oxygen: Boolean(booking.oxygen ?? booking.addons?.oxygen),
+      oxygen: isOx,
+      oxygenQty: oxQty,
       ac: Boolean(booking.ac ?? booking.addons?.ac),
       freezerBox: Boolean(booking.freezerBox ?? booking.addons?.freezerBox),
       deadBodySupport: Boolean(booking.deadBodySupport ?? booking.addons?.deadBodySupport),
@@ -822,9 +831,13 @@ export async function syncCustomerBooking(customerUser, booking) {
       customerNotes: String(booking.customerNotes ?? booking.addons?.customerNotes ?? '').trim(),
     }
     const selMeta = booking.selectedDriverMeta || null
+    const sepDropOtp =
+      booking.kind === 'Ambulance' && booking.otp
+        ? generateSeparateDropOtp(booking.otp)
+        : null
     await upsertBookingTelemetry(booking.id, {
       addonsDetail,
-      addonsBreakdown: extractBookingAddonsList({ ...booking, addonsDetail }),
+      addonsBreakdown: extractBookingAddonsList({ ...booking, oxygenQty: oxQty, addonsDetail }),
       customerNotes: addonsDetail.customerNotes,
       selectedDriverId: selMeta?.driverId || (String(booking.driverId || '').startsWith('DEMO-DRV-') ? booking.driverId : null),
       selectedDriverName: selMeta?.driverName || (String(booking.driverName || '').replace(/^Requested:\s*/i, '').trim() || null),
@@ -833,6 +846,7 @@ export async function syncCustomerBooking(customerUser, booking) {
       deadBodySupport: addonsDetail.deadBodySupport,
       linkedBedId: booking.linkedBedId || null,
       isHospitalBooking: Boolean(booking.linkedBedId || booking.kind === 'Hospital Ambulance'),
+      ...(sepDropOtp ? { dropOtp: sepDropOtp } : {}),
     })
   } catch {
     // non-blocking
@@ -994,6 +1008,9 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
   const telAddons = telemetry?.addonsDetail || {}
   const merged = {
     oxygen: Boolean(telAddons.oxygen),
+    oxygenQty: telAddons.oxygen
+      ? Math.max(1, Number(telAddons.oxygenQty || 1))
+      : 0,
     ac: Boolean(telAddons.ac),
     patientShifting: Boolean(telAddons.patientShifting),
     bedShifting: Boolean(telAddons.bedShifting),
@@ -1020,6 +1037,7 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
     patientAge: merged.patientAge,
     disease: merged.disease,
     oxygen: merged.oxygen,
+    oxygenQty: merged.oxygenQty,
     ac: merged.ac,
     patientShifting: merged.patientShifting,
     bedShifting: merged.bedShifting,
@@ -1047,12 +1065,17 @@ export function mapBookingRowToDriverTrip(r, telemetry = null) {
     drop: r.drop_location || 'Drop Location',
     distanceKm: Number(r.distance_km || 3.2),
     etaMin: Number(r.eta_min || 8),
-    fare: Number(r.fare || 1200),
-    // SECURITY: Never expose Customer OTP in Driver state or UI
+    fare: Number(telemetry?.agreedFare || r.fare || 1200),
+    agreedFare: telemetry?.agreedFare ? Number(telemetry.agreedFare) : null,
+    // SECURITY: Never expose Customer Pickup OTP or Drop OTP in Driver state or UI
     otpProtected: true,
+    dropOtpProtected: true,
     otpVerified: Boolean(telemetry?.otpUsed || isOngoing || stage === 'otp_verified'),
+    dropOtpVerified: Boolean(telemetry?.dropOtpUsed || st === 'Completed' || stage === 'completed'),
     tripStarted: isOngoing,
     arrivedAtPickup: Boolean(isArrived || isOngoing || telemetry?.arrivedAtPickup),
+    cancelReason: String(telemetry?.cancelReason || '').trim(),
+    offerRejectReason: String(telemetry?.offerRejectReason || '').trim(),
     status: st || 'Pending',
     stage: stage || 'searching',
     virtualNumber: maskToVirtualPhone(r.customer_phone),
@@ -1142,16 +1165,16 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
     driverFilter.excludeIds.forEach((id) => closedIds.add(String(id)))
   }
   const telMap = await fetchBookingTelemetryMap()
-  // TESTING OVERRIDE: route all Demo Driver selector bookings (DEMO-DRV-*) exclusively to Sandeep Sah
-  const TEST_DEMO_TARGET_DRIVER_ID = 'DRV-7042702156'
+  // TESTING OVERRIDE: route all Demo Driver selector bookings (DEMO-DRV-*) to ANY online driver during testing
+  const TEST_BROADCAST_DEMO_ORDERS_TO_ANY_DRIVER = true
 
   return mergedAll
     .filter((r) => r?.id && !closedIds.has(String(r.id)))
     .filter((r) => isPendingAmbulanceOrderRow(r, telMap?.[r.id] || null))
     .filter((r) => {
       const targetDrv = String(r.driver_id || telMap?.[r.id]?.selectedDriverId || '').trim()
-      if (targetDrv.startsWith('DEMO-DRV-') && TEST_DEMO_TARGET_DRIVER_ID) {
-        return !driverFilter?.driverId || driverFilter.driverId === TEST_DEMO_TARGET_DRIVER_ID
+      if (targetDrv.startsWith('DEMO-DRV-') && TEST_BROADCAST_DEMO_ORDERS_TO_ANY_DRIVER) {
+        return true
       }
       // If targeted to a real specific driver (not PENDING / not DEMO), route only to that driver
       if (
@@ -1592,19 +1615,119 @@ export async function verifyBookingStartOtpOnServer(bookingId, enteredOtp) {
 }
 
 export async function confirmStartTripSliderOnServer(bookingId) {
-  const tel = await fetchBookingTelemetry(bookingId)
+  const [row, tel] = await Promise.all([
+    fetchLiveBookingById(bookingId),
+    fetchBookingTelemetry(bookingId),
+  ])
   if (!tel?.otpUsed) {
-    return { ok: false, error: 'Customer OTP must be verified before starting trip!' }
+    return { ok: false, error: 'Customer Pickup OTP must be verified before starting trip!' }
   }
+  // Guarantee a separate 4-digit Drop OTP exists before trip finishes
+  const dropOtp =
+    tel?.dropOtp && String(tel.dropOtp) !== String(row?.otp || '')
+      ? String(tel.dropOtp)
+      : generateSeparateDropOtp(row?.otp)
   await updateBookingDispatchState(bookingId, {
     status: 'Ongoing',
     stage: 'in_trip',
   })
   await upsertBookingTelemetry(bookingId, {
     tripStartedAt: Date.now(),
+    dropOtp,
     bookingTimelineStatus: 'Trip Started',
   })
+  return { ok: true, dropOtp }
+}
+
+/**
+ * Ensures a separate 4-digit Drop OTP (strictly different from Pickup OTP) exists in telemetry.
+ */
+export async function ensureBookingDropOtp(bookingId, pickupOtp) {
+  if (!bookingId) return ''
+  const tel = await fetchBookingTelemetry(bookingId)
+  if (tel?.dropOtp && String(tel.dropOtp) !== String(pickupOtp || '')) {
+    return String(tel.dropOtp)
+  }
+  const freshDropOtp = generateSeparateDropOtp(pickupOtp)
+  await upsertBookingTelemetry(bookingId, { dropOtp: freshDropOtp })
+  return freshDropOtp
+}
+
+/**
+ * Separate Drop OTP Verification (Single-use, Attempt-limited, MUST differ from Pickup OTP):
+ * Required before completing a trip.
+ */
+export async function verifyBookingDropOtpOnServer(bookingId, enteredDropOtp) {
+  const cleanEntered = String(enteredDropOtp || '').replace(/\D/g, '').trim()
+  if (!bookingId || cleanEntered.length < 4) {
+    return { ok: false, error: 'Please enter the 4-digit Drop OTP shared by Customer.' }
+  }
+  const [row, tel] = await Promise.all([
+    fetchLiveBookingById(bookingId),
+    fetchBookingTelemetry(bookingId),
+  ])
+  if (!row) {
+    return { ok: false, error: 'Booking record not found on server.' }
+  }
+  if (['Cancelled', 'Completed'].includes(String(row.status || '').trim())) {
+    return { ok: false, error: `Booking is already ${row.status}.` }
+  }
+  if (tel?.dropOtpUsed) {
+    return { ok: true, alreadyVerified: true }
+  }
+  const attempts = Number(tel?.dropOtpAttempts || 0)
+  if (attempts >= 5) {
+    return {
+      ok: false,
+      error: 'Maximum 5 wrong Drop OTP attempts reached! Contact Customer / Support.',
+    }
+  }
+  const pickupOtp = String(row.otp || '').trim()
+  if (pickupOtp && cleanEntered === pickupOtp) {
+    return {
+      ok: false,
+      error: 'Pickup OTP cannot be used as Drop OTP! Ask Customer for the separate Drop OTP.',
+    }
+  }
+  const expectedDropOtp = String(tel?.dropOtp || '').trim()
+  if (!expectedDropOtp || cleanEntered !== expectedDropOtp) {
+    const nextAttempts = attempts + 1
+    await upsertBookingTelemetry(bookingId, { dropOtpAttempts: nextAttempts })
+    return {
+      ok: false,
+      error: `Invalid Drop OTP! Trip cannot be completed. (${Math.max(0, 5 - nextAttempts)} attempts remaining)`,
+    }
+  }
+  await upsertBookingTelemetry(bookingId, {
+    dropOtpUsed: true,
+    dropOtpVerifiedAt: Date.now(),
+    bookingTimelineStatus: 'Drop OTP Verified • Completing Trip',
+  })
   return { ok: true }
+}
+
+/**
+ * Customer / Driver Cancellation with mandatory reason saved to telemetry + DB.
+ */
+export async function cancelBookingWithReason(bookingId, reason, cancelledBy = 'customer') {
+  const cleanReason = String(reason || '').trim()
+  if (!bookingId) return { ok: false, error: 'Booking ID missing.' }
+  if (cancelledBy === 'customer' && cleanReason.length < 3) {
+    return { ok: false, error: 'कृपया बुकिंग कैंसिल करने का कारण लिखें।' }
+  }
+  await upsertBookingTelemetry(bookingId, {
+    cancelReason: cleanReason,
+    cancelledBy,
+    cancelledAt: Date.now(),
+    stage: 'cancelled',
+    bookingTimelineStatus: `Cancelled by ${cancelledBy}${cleanReason ? `: ${cleanReason}` : ''}`,
+  })
+  await updateBookingDispatchState(bookingId, {
+    status: 'Cancelled',
+    stage: 'cancelled',
+    payment_mode: cancelledBy === 'customer' ? 'Cancelled by user' : 'Cancelled by driver',
+  })
+  return { ok: true, cancelReason: cleanReason }
 }
 
 /**
@@ -1659,26 +1782,37 @@ export async function submitRentalFareOffer(bookingId, driverInfo, offeredFare) 
  * - Accept: confirms booking with agreed fare & atomically locks the driver.
  * - Reject: rejects offer & notifies driver without confirming booking.
  */
-export async function respondToRentalFareOffer(bookingId, decision, offer) {
+export async function respondToRentalFareOffer(bookingId, decision, offer, rejectReason = '') {
   if (!bookingId || !offer?.driverId) {
     return { ok: false, error: 'Offer details missing.' }
   }
   if (decision === 'reject') {
+    const cleanReason = String(rejectReason || '').trim()
+    if (cleanReason.length < 2) {
+      return { ok: false, error: 'Please enter a reason to reject this offer.' }
+    }
+    const rejOffer = {
+      ...offer,
+      status: 'rejected',
+      rejectReason: cleanReason,
+      respondedAt: Date.now(),
+    }
     await upsertBookingTelemetry(bookingId, {
-      rentalFareOffer: { ...offer, status: 'rejected', respondedAt: Date.now() },
-      priceQuote: { ...offer, status: 'rejected', respondedAt: Date.now() },
+      rentalFareOffer: rejOffer,
+      priceQuote: rejOffer,
       rentalOfferStatus: 'rejected',
-      bookingTimelineStatus: 'Customer Rejected Price Quote',
+      offerRejectReason: cleanReason,
+      bookingTimelineStatus: `Customer Rejected Price Quote: ${cleanReason}`,
     })
     await updateBookingDispatchState(bookingId, {
       status: 'Pending Fare Offer',
       stage: 'searching',
       driver_id: 'PENDING',
     })
-    return { ok: true, decision: 'rejected' }
+    return { ok: true, decision: 'rejected', rejectReason: cleanReason }
   }
 
-  // Accept Offer -> Atomically lock driver & confirm booking with offered fare!
+  // Accept Offer -> Atomically lock driver & confirm booking with agreed fare!
   const claim = await claimBookingAtomicallyForDriver(bookingId, {
     driverId: offer.driverId,
     driverName: offer.driverName,
@@ -1693,8 +1827,11 @@ export async function respondToRentalFareOffer(bookingId, decision, offer) {
   if (!claim.ok) {
     return { ok: false, error: 'Driver is currently busy on another ride. Waiting for another driver.' }
   }
+  const freshRow = await fetchLiveBookingById(bookingId)
+  const dropOtp = generateSeparateDropOtp(freshRow?.otp)
+  const agreedFare = Number(offer.offeredFare)
   await updateBookingDispatchState(bookingId, {
-    fare: Number(offer.offeredFare),
+    fare: agreedFare,
     status: 'Accepted',
     stage: 'on_way',
   })
@@ -1702,9 +1839,14 @@ export async function respondToRentalFareOffer(bookingId, decision, offer) {
     rentalFareOffer: { ...offer, status: 'accepted', respondedAt: Date.now() },
     priceQuote: { ...offer, status: 'accepted', respondedAt: Date.now() },
     rentalOfferStatus: 'accepted',
-    bookingTimelineStatus: 'Price Accepted • Driver Confirmed',
+    agreedFare,
+    dealDoneAt: Date.now(),
+    driverEnRouteAt: Date.now(),
+    dropOtp,
+    offerRejectReason: '',
+    bookingTimelineStatus: 'Deal Done • Driver Confirmed',
   })
-  return { ok: true, decision: 'accepted', fare: Number(offer.offeredFare), offer }
+  return { ok: true, decision: 'accepted', fare: agreedFare, dropOtp, offer }
 }
 
 /**
@@ -1860,5 +2002,182 @@ export async function submitCustomerWithdrawalRequest(customerUser, reqData) {
     return { ok: true, request: reqObj }
   } catch (err) {
     return { ok: false, error: String(err?.message || err) }
+  }
+}
+
+/**
+ * Save Driver bank details to Supabase `drivers.bank_details` with Pending Admin Verification.
+ */
+export async function saveDriverBankDetails(driverId, bankDetails) {
+  if (!driverId) return { ok: false, error: 'Driver ID missing' }
+  const payload = {
+    holderName: String(bankDetails?.holderName || '').trim(),
+    bankName: String(bankDetails?.bankName || '').trim(),
+    accountNumber: String(bankDetails?.accountNumber || '').trim(),
+    ifsc: String(bankDetails?.ifsc || '').trim().toUpperCase(),
+    upiId: String(bankDetails?.upiId || '').trim(),
+    verificationStatus: bankDetails?.verificationStatus || 'Pending Verification',
+    updatedAt: new Date().toISOString(),
+  }
+  try {
+    const { error } = await supabase
+      .from('drivers')
+      .update({ bank_details: payload, updated_at: new Date().toISOString() })
+      .eq('id', driverId)
+    if (error) return { ok: false, error: error.message, bankDetails: payload }
+  } catch {
+    // non-blocking offline save
+  }
+  return { ok: true, bankDetails: payload }
+}
+
+/**
+ * Submit a Driver Withdrawal Request directly to Admin Panel (`admin_panel_config.withdrawalRequests`).
+ */
+export async function submitDriverWithdrawalRequest(driver, reqData) {
+  const driverId = String(driver?.driverId || driver?.id || 'DRV2026')
+  const amount = Math.round(Number(reqData?.amount || 0))
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: 'Please enter a valid withdrawal amount.' }
+  }
+  const b = reqData?.bankDetails || {}
+  const holderName = String(b.holderName || '').trim()
+  const bankName = String(b.bankName || '').trim()
+  const accountNumber = String(b.accountNumber || '').trim()
+  const ifsc = String(b.ifsc || '').trim().toUpperCase()
+  const upiId = String(b.upiId || '').trim()
+  if (!holderName || (!accountNumber && !upiId)) {
+    return { ok: false, error: 'Please add Account Holder Name and Bank Account Number or UPI ID first.' }
+  }
+
+  const reqObj = {
+    id: `DWDR-${Math.floor(1000 + Math.random() * 9000)}`,
+    requesterType: 'Driver',
+    driverId,
+    driverName: driver?.name || holderName,
+    requesterName: driver?.name || holderName,
+    mobile: driver?.mobile || '',
+    amount,
+    bankOrUpi: [
+      bankName,
+      accountNumber ? `A/C ${accountNumber}` : '',
+      ifsc ? `IFSC ${ifsc}` : '',
+      upiId ? `UPI ${upiId}` : '',
+      `(${holderName})`,
+    ]
+      .filter(Boolean)
+      .join(' • '),
+    bankDetails: { holderName, bankName, accountNumber, ifsc, upiId },
+    bankVerified: b.verificationStatus === 'Verified',
+    requestedAt: new Date().toLocaleString('en-IN'),
+    status: 'Pending',
+    reason: '',
+  }
+
+  try {
+    const { data: row } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'admin_panel_config')
+      .maybeSingle()
+    const current = row?.value
+      ? typeof row.value === 'string'
+        ? JSON.parse(row.value)
+        : row.value
+      : {}
+    const existingList = Array.isArray(current.withdrawalRequests) ? current.withdrawalRequests : []
+    const nextCfg = {
+      ...current,
+      withdrawalRequests: [reqObj, ...existingList].slice(0, 300),
+    }
+    const { error } = await supabase.from('admin_settings').upsert({
+      key: 'admin_panel_config',
+      value: nextCfg,
+      updated_at: new Date().toISOString(),
+    })
+    if (error) return { ok: false, error: error.message }
+    return { ok: true, request: reqObj }
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) }
+  }
+}
+
+/**
+ * Automatically evaluates completed trips against active Admin Incentive Campaigns.
+ * Idempotent: deterministic claim ID (`INC-<campaignId>-<driverId>`) ensures zero double credits.
+ */
+export async function awardDriverIncentiveIfEligible(driverId, driverName, completedTrips) {
+  if (!driverId) return { awarded: [] }
+  try {
+    const { data: row } = await supabase
+      .from('admin_settings')
+      .select('value')
+      .eq('key', 'admin_panel_config')
+      .maybeSingle()
+    const current = row?.value
+      ? typeof row.value === 'string'
+        ? JSON.parse(row.value)
+        : row.value
+      : {}
+    const mergedCfg = mergeAdminConfig(current)
+    const campaigns = (mergedCfg.incentiveCampaigns || []).filter((c) => c.status === 'Active')
+    const claims = Array.isArray(mergedCfg.driverIncentiveClaims) ? mergedCfg.driverIncentiveClaims : []
+
+    const progress = computeDriverIncentiveProgress({
+      driverId,
+      trips: completedTrips,
+      campaigns,
+      claims,
+    })
+
+    const newlyAwarded = []
+    const existingIds = new Set(claims.map((c) => String(c.id)))
+
+    for (const cr of progress.campaignResults) {
+      if (!cr.reached) continue
+      const claimId = `INC-${cr.id}-${driverId}`
+      if (existingIds.has(claimId)) continue
+      newlyAwarded.push({
+        id: claimId,
+        campaignId: cr.id,
+        campaignTitle: cr.title,
+        driverId,
+        driverName: driverName || driverId,
+        completedCount: cr.completedCount,
+        targetBookings: cr.targetBookings,
+        bonusAmount: cr.bonusAmount,
+        earnedAt: new Date().toLocaleString('en-IN'),
+        status: 'Approved',
+        autoCredited: true,
+        adminNote: 'Auto-credited on reaching completed booking milestone',
+      })
+    }
+
+    if (newlyAwarded.length === 0) return { awarded: [], totalBonus: 0 }
+
+    const nextCfg = {
+      ...current,
+      driverIncentiveClaims: [...newlyAwarded, ...claims].slice(0, 500),
+    }
+    await supabase.from('admin_settings').upsert({
+      key: 'admin_panel_config',
+      value: nextCfg,
+      updated_at: new Date().toISOString(),
+    })
+
+    let totalBonus = 0
+    for (const item of newlyAwarded) {
+      totalBonus += Number(item.bonusAmount || 0)
+      await syncWalletTransaction('driver', driverId, {
+        id: `TXN-${item.id}`,
+        date: new Date().toLocaleDateString('en-IN'),
+        title: `Incentive Bonus: ${item.campaignTitle} (${item.targetBookings} trips)`,
+        type: 'credit',
+        amount: item.bonusAmount,
+      })
+    }
+    return { awarded: newlyAwarded, totalBonus }
+  } catch {
+    return { awarded: [], totalBonus: 0 }
   }
 }

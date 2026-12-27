@@ -1,4 +1,5 @@
 import { AMBULANCE_CATALOG, HELPLINE_NUMBER, SOS_NUMBER } from '../customer/customerData.js'
+import { DEFAULT_INCENTIVE_CAMPAIGNS } from '../lib/incentiveUtils.js'
 
 export const CITY_CENTER_PRESETS = [
   { name: 'Bhubaneswar, Odisha', pincode: '751001', lat: 20.2961, lng: 85.8245, radiusKm: 20 },
@@ -374,6 +375,8 @@ export const DEFAULT_ADMIN_CONFIG = {
   withdrawalRequests: [
     { id: 'WDR-101', driverId: 'DRV2026', driverName: 'Rakesh Kumar', amount: 1500, bankOrUpi: 'rakesh.drv@upi', requestedAt: 'Today, 11:20 AM', status: 'Pending', reason: '' },
   ],
+  incentiveCampaigns: DEFAULT_INCENTIVE_CAMPAIGNS,
+  driverIncentiveClaims: [],
   promoCodes: [
     { id: 'PRM-1', code: 'SAISEVA10', discountType: 'Percent', value: 10, maxDiscount: 300, validTill: '31 Dec 2026', status: 'Active' },
     { id: 'PRM-2', code: 'CARE100', discountType: 'Flat', value: 100, maxDiscount: 100, validTill: '31 Dec 2026', status: 'Active' },
@@ -454,6 +457,13 @@ export function mergeAdminConfig(raw) {
       ...DEFAULT_ADMIN_CONFIG.addonAndSpecialPricing,
       ...(raw.addonAndSpecialPricing || {}),
     },
+    incentiveCampaigns:
+      Array.isArray(raw.incentiveCampaigns) && raw.incentiveCampaigns.length > 0
+        ? raw.incentiveCampaigns
+        : DEFAULT_INCENTIVE_CAMPAIGNS,
+    driverIncentiveClaims: Array.isArray(raw.driverIncentiveClaims)
+      ? raw.driverIncentiveClaims
+      : [],
     strictAreaOrderFilter: Boolean(raw.strictAreaOrderFilter),
   }
 }

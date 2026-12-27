@@ -34,6 +34,12 @@ export function playAlertTone(kind = 'quote_received') {
     if (!ctx) return false
     const now = ctx.currentTime
     const patterns = {
+      new_booking: [
+        { f: 740, t: 0, d: 0.14 },
+        { f: 988, t: 0.15, d: 0.18 },
+        { f: 740, t: 0.36, d: 0.14 },
+        { f: 988, t: 0.51, d: 0.22 },
+      ],
       quote_received: [
         { f: 880, t: 0, d: 0.14 },
         { f: 1175, t: 0.16, d: 0.18 },
@@ -43,6 +49,31 @@ export function playAlertTone(kind = 'quote_received') {
         { f: 523, t: 0, d: 0.12 },
         { f: 659, t: 0.13, d: 0.12 },
         { f: 784, t: 0.26, d: 0.26 },
+      ],
+      booking_confirmed: [
+        { f: 587, t: 0, d: 0.12 },
+        { f: 784, t: 0.13, d: 0.14 },
+        { f: 1047, t: 0.29, d: 0.24 },
+      ],
+      driver_en_route: [
+        { f: 659, t: 0, d: 0.12 },
+        { f: 880, t: 0.14, d: 0.2 },
+      ],
+      driver_arrived: [
+        { f: 784, t: 0, d: 0.12 },
+        { f: 1047, t: 0.14, d: 0.16 },
+        { f: 1047, t: 0.34, d: 0.18 },
+      ],
+      pickup_otp_verified: [
+        { f: 523, t: 0, d: 0.1 },
+        { f: 784, t: 0.12, d: 0.12 },
+        { f: 1047, t: 0.26, d: 0.22 },
+      ],
+      drop_otp_verified: [
+        { f: 523, t: 0, d: 0.1 },
+        { f: 659, t: 0.11, d: 0.1 },
+        { f: 784, t: 0.22, d: 0.1 },
+        { f: 1047, t: 0.33, d: 0.28 },
       ],
       offer_rejected: [
         { f: 440, t: 0, d: 0.15 },
@@ -93,6 +124,9 @@ export function extractBookingAddonsList(b = {}, addonPricing = {}) {
 
   const addons = b.addonsDetail || b.addons || {}
   const oxygen = Boolean(b.oxygen ?? addons.oxygen)
+  const oxygenQty = oxygen
+    ? Math.max(1, Number(b.oxygenQty ?? b.oxygen_qty ?? addons.oxygenQty ?? 1))
+    : 0
   const ac = Boolean(b.ac ?? addons.ac)
   const freezerBox = Boolean(b.freezerBox ?? b.freezer_box ?? addons.freezerBox)
   const deadBodySupport = Boolean(b.deadBodySupport ?? b.dead_body_support ?? addons.deadBodySupport)
@@ -103,7 +137,14 @@ export function extractBookingAddonsList(b = {}, addonPricing = {}) {
   const rentalHours = Number(b.rentalHours ?? b.rental_hours ?? 0)
   const customerNotes = String(b.customerNotes || addons.customerNotes || '').trim()
 
-  if (oxygen) list.push({ key: 'oxygen', label: 'Oxygen Cylinder', qty: 1, price: oxPrice })
+  if (oxygen) {
+    list.push({
+      key: 'oxygen',
+      label: 'Oxygen Cylinder',
+      qty: oxygenQty,
+      price: oxygenQty * oxPrice,
+    })
+  }
   if (ac) list.push({ key: 'ac', label: 'AC Facility', qty: 1, price: acPrice })
   if (shiftingBoys > 0) {
     list.push({

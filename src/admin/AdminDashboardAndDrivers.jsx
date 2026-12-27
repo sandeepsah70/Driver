@@ -1035,6 +1035,7 @@ export function AdminDriversSection({
   onAdjustDriverWallet,
   onDeleteDriver,
   onHandleWithdrawal,
+  onVerifyDriverBank,
 }) {
   const [keyword, setKeyword] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -1689,7 +1690,27 @@ export function AdminDriversSection({
                       <div className="text-[11px] text-slate-400">{w.requestedAt}</div>
                     </td>
                     <td className="py-3 px-3 font-extrabold text-slate-900">{formatINR(w.amount)}</td>
-                    <td className="py-3 px-3 text-slate-600">{w.bankOrUpi}</td>
+                    <td className="py-3 px-3 text-slate-600">
+                      <div>{w.bankOrUpi}</div>
+                      {(w.requesterType || 'Driver') === 'Driver' && onVerifyDriverBank && (() => {
+                        const drvObj = drivers.find((d) => d.id === w.driverId)
+                        const isVerified = drvObj?.bank_details?.verificationStatus === 'Verified' || w.bankVerified
+                        return (
+                          <button
+                            type="button"
+                            disabled={isVerified}
+                            onClick={() => onVerifyDriverBank(w.driverId, w.bankDetails)}
+                            className={`mt-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isVerified
+                                ? 'bg-emerald-100 text-emerald-700 cursor-default'
+                                : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 cursor-pointer'
+                            }`}
+                          >
+                            {isVerified ? '✓ Bank Verified' : 'Verify Bank Account'}
+                          </button>
+                        )
+                      })()}
+                    </td>
                     <td className="py-3 px-3">
                       <span
                         className={`px-2.5 py-0.5 rounded text-[11px] font-bold ${

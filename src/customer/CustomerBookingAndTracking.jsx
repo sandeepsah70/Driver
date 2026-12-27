@@ -220,8 +220,9 @@ export function BookAmbulanceScreen({
   const basePrice = getVehicleTotalPrice(chosenVehicle)
 
   let addonsTotal = 0
+  const oxygenQty = state.addons.oxygen ? Math.max(1, Number(state.addons.oxygenQty || 1)) : 0
   if ((cat === 'BLS' || cat === 'Rental' || cat === 'Outstation') && state.addons.oxygen) {
-    addonsTotal += oxygenPrice
+    addonsTotal += oxygenQty * oxygenPrice
   }
   if (cat !== 'ICU' && state.addons.ac) addonsTotal += acPrice
   if ((cat === 'Dead Body' || cat === 'Outstation') && state.addons.freezerBox) {
@@ -624,25 +625,66 @@ export function BookAmbulanceScreen({
 
         <div className="divide-y divide-slate-100">
           {(cat === 'BLS' || cat === 'Rental' || cat === 'Outstation') && (
-            <div className="py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
-                  <Wind className="w-4 h-4" />
+            <div className="py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-green-700 flex items-center justify-center">
+                    <Wind className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs sm:text-sm font-bold text-slate-900">Oxygen Support</div>
+                    <div className="text-[11px] text-slate-500">
+                      ₹{oxygenPrice} / cylinder
+                      {state.addons.oxygen ? ` • ${oxygenQty} cyl (+₹${oxygenQty * oxygenPrice})` : ''}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900">Oxygen Support</div>
-                  <div className="text-[11px] text-slate-500">+₹{oxygenPrice}</div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const turningOn = !state.addons.oxygen
+                    onToggleAddon('oxygen')
+                    if (turningOn && !state.addons.oxygenQty) {
+                      onChangeAddonField('oxygenQty', 1)
+                    }
+                  }}
+                  className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                    state.addons.oxygen ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => onToggleAddon('oxygen')}
-                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
-                  state.addons.oxygen ? 'bg-[#16A34A] justify-end' : 'bg-slate-300 justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-white shadow" />
-              </button>
+              {state.addons.oxygen && (
+                <div className="pl-11 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-emerald-800">
+                    How many Oxygen Cylinders?
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeAddonField('oxygenQty', Math.max(1, oxygenQty - 1))
+                      }
+                      className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-8 text-center text-xs font-extrabold text-slate-900">
+                      {oxygenQty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChangeAddonField('oxygenQty', Math.min(5, oxygenQty + 1))
+                      }
+                      className="w-7 h-7 rounded-lg bg-green-600 hover:bg-green-700 flex items-center justify-center text-white cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -975,6 +1017,12 @@ export function LiveTrackingScreen({
   const [chatMsg, setChatMsg] = useState('')
   const [localSentMsgs, setLocalSentMsgs] = useState([])
   const [routeMetrics, setRouteMetrics] = useState(null)
+  const [cancelModalOpen, setCancelModalOpen] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelError, setCancelError] = useState('')
+  const [inlineRejectOffer, setInlineRejectOffer] = useState(null)
+  const [inlineRejectReason, setInlineRejectReason] = useState('')
+  const [inlineRejectError, setInlineRejectError] = useState('')
 
   if (!booking && completedBooking) {
     const inv = buildTripInvoiceData(completedBooking)
@@ -1295,14 +1343,18 @@ export function LiveTrackingScreen({
                 onClick={() => onRespondRentalOffer('accept', booking.rentalFareOffer)}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs cursor-pointer"
               >
-                Accept Price &amp; Confirm
+                DEAL DONE / ACCEPT
               </button>
               <button
                 type="button"
-                onClick={() => onRespondRentalOffer('reject', booking.rentalFareOffer)}
+                onClick={() => {
+                  setInlineRejectOffer(booking.rentalFareOffer)
+                  setInlineRejectReason('')
+                  setInlineRejectError('')
+                }}
                 className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
               >
-                Reject Price
+                REJECT
               </button>
             </div>
           </div>
@@ -1393,7 +1445,7 @@ export function LiveTrackingScreen({
           </div>
         </div>
 
-        {/* Customer-Only 4-Digit Pickup OTP Banner */}
+        {/* Separate Pickup OTP & Drop OTP Banners */}
         {stage !== 'in_trip' ? (
           <div className="px-4 py-3 bg-amber-50/90 border-b border-amber-200 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
@@ -1410,12 +1462,32 @@ export function LiveTrackingScreen({
             </span>
           </div>
         ) : (
-          <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between text-xs font-extrabold text-emerald-800">
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-              OTP Verified • Trip Started (Ongoing)
-            </span>
-            <span>Fare: ₹{Number(booking.fare || 0).toLocaleString('en-IN')}</span>
+          <div className="bg-emerald-50 border-b border-emerald-200 divide-y divide-emerald-200">
+            <div className="px-4 py-2 flex items-center justify-between text-xs font-extrabold text-emerald-800">
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                Pickup OTP Verified • Trip Ongoing
+              </span>
+              <span>
+                Final Agreed Fare: ₹{Number(booking.agreedFare || booking.fare || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+            {booking.dropOtp && (
+              <div className="px-4 py-3 bg-blue-50/90 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-blue-950">
+                  <KeyRound className="w-4 h-4 text-blue-600 shrink-0" />
+                  <div>
+                    <span>Your Drop Completion OTP (Separate)</span>
+                    <span className="block text-[10px] font-semibold text-blue-700">
+                      Share with Driver ONLY after reaching Drop Location
+                    </span>
+                  </div>
+                </div>
+                <span className="px-3 py-1 rounded-lg bg-blue-900 text-lime-300 font-display font-extrabold tracking-widest text-sm">
+                  {booking.dropOtp}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1594,7 +1666,11 @@ export function LiveTrackingScreen({
           {stage !== 'in_trip' && (
             <button
               type="button"
-              onClick={() => onCancelBooking(booking)}
+              onClick={() => {
+                setCancelReason('')
+                setCancelError('')
+                setCancelModalOpen(true)
+              }}
               className="w-full py-2.5 rounded-full border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs cursor-pointer"
             >
               Cancel Booking
@@ -1602,6 +1678,117 @@ export function LiveTrackingScreen({
           )}
         </div>
       </div>
+
+      {/* Mandatory Customer Cancellation Reason Modal (Point 2) */}
+      {cancelModalOpen && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900">
+                आप बुकिंग किस कारण से कैंसिल करना चाहते हैं?
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                बिना Reason लिखे Booking Cancel नहीं होगी। यह कारण Driver को भेजा जाएगा।
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value)
+                setCancelError('')
+              }}
+              placeholder="कैंसिल करने का कारण लिखें (e.g. Emergency resolved / Plan changed / Delay)..."
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-red-500 resize-none"
+            />
+            {cancelError && (
+              <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {cancelError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(false)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = cancelReason.trim()
+                  if (clean.length < 3) {
+                    setCancelError('कृपया कम से कम 3 अक्षर का कारण लिखें।')
+                    return
+                  }
+                  setCancelModalOpen(false)
+                  onCancelBooking(booking, clean)
+                }}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
+              >
+                Submit &amp; Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Inline Reject Offer Reason Modal (Point 7) */}
+      {inlineRejectOffer && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-amber-500 space-y-3.5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900">
+                Offer Reject करने का कारण लिखें
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                {inlineRejectOffer.driverName} के ₹{inlineRejectOffer.offeredFare} ऑफर को Reject करने के लिए कारण अनिवार्य है।
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={inlineRejectReason}
+              onChange={(e) => {
+                setInlineRejectReason(e.target.value)
+                setInlineRejectError('')
+              }}
+              placeholder="e.g. Price too high / Budget is ₹1,000..."
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-amber-600 resize-none"
+            />
+            {inlineRejectError && (
+              <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {inlineRejectError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setInlineRejectOffer(null)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = inlineRejectReason.trim()
+                  if (clean.length < 2) {
+                    setInlineRejectError('Please enter a reject reason.')
+                    return
+                  }
+                  const offerRef = inlineRejectOffer
+                  setInlineRejectOffer(null)
+                  onRespondRentalOffer('reject', offerRef, clean)
+                }}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
+              >
+                Submit Reject Reason
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

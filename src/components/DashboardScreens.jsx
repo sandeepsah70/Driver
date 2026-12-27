@@ -223,8 +223,15 @@ export function HomeScreen({
           ) : (
             <div className="space-y-2 pt-1">
               {sentQuotesMap[topInquiry.id]?.status === 'rejected' && (
-                <div className="text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5">
-                  Customer rejected ₹{sentQuotesMap[topInquiry.id].offeredFare} — Send a revised quote below.
+                <div className="text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-300 rounded-xl px-3 py-2 space-y-0.5">
+                  <div>
+                    Customer rejected ₹{sentQuotesMap[topInquiry.id].offeredFare} quote — Send a revised quote below.
+                  </div>
+                  {sentQuotesMap[topInquiry.id].rejectReason && (
+                    <div className="text-rose-950">
+                      Reason: <span className="font-extrabold">{sentQuotesMap[topInquiry.id].rejectReason}</span>
+                    </div>
+                  )}
                 </div>
               )}
               <div className="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-1.5">
@@ -780,7 +787,7 @@ export function TripsScreen({
                 <>
                   <div className="text-[11px] font-bold text-emerald-800">
                     {sentQuotesMap[inq.id]?.status === 'rejected'
-                      ? `Previous ₹${sentQuotesMap[inq.id].offeredFare} quote rejected — Send revised quote:`
+                      ? `Previous ₹${sentQuotesMap[inq.id].offeredFare} quote rejected${sentQuotesMap[inq.id].rejectReason ? ` (Reason: ${sentQuotesMap[inq.id].rejectReason})` : ''} — Send revised quote:`
                       : 'Enter Price Quote (₹) — Customer approval required before confirming'}
                   </div>
                   <div className="flex gap-2">

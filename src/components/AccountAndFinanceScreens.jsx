@@ -30,76 +30,182 @@ import {
   X,
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from './BrandAssets'
+import { computeDriverIncentiveProgress } from '../lib/incentiveUtils'
 
-export function IncentivesScreen({ state }) {
-  const milestones = [
-    { label: '5 Trips Completed', bonus: 500, done: state.weeklyTripsCount >= 5 },
-    { label: 'Extra Service (ICU / Night)', bonus: 500, done: true },
-    { label: 'Performance Bonus (4.8★)', bonus: 500, done: state.driver.rating >= 4.7 },
-  ]
-
-  const pct = Math.min(100, Math.round((state.weeklyTripsCount / 7) * 100))
+export function IncentivesScreen({ state, campaigns = [], claims = [] }) {
+  const driverId = state.driver?.driverId || 'DRV2026'
+  const progress = computeDriverIncentiveProgress({
+    driverId,
+    trips: state.tripHistory || [],
+    campaigns,
+    claims,
+  })
+  const activeCampaigns = progress.campaignResults.filter((c) => c.status !== 'Paused')
 
   return (
     <div className="space-y-4">
       {/* Trophy Hero Card */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-2xs space-y-3">
-        <div className="w-16 h-16 rounded-full bg-amber-50 border border-amber-200 mx-auto flex items-center justify-center text-amber-500">
-          <Trophy className="w-9 h-9" />
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 text-center shadow-2xs space-y-3">
+        <div className="w-14 h-14 rounded-full bg-amber-50 border border-amber-200 mx-auto flex items-center justify-center text-amber-500">
+          <Trophy className="w-8 h-8" />
         </div>
         <div>
-          <div className="text-xs font-semibold text-slate-400">
-            This Week (16 – 22 Dec 2026)
+          <div className="text-xs font-semibold text-slate-500">
+            Completed Bookings Counted: <strong className="text-slate-900">{progress.totalCompletedUnique}</strong> (Cancelled excluded)
           </div>
-          <div className="text-sm font-bold text-slate-700 mt-1">Total Incentives</div>
+          <div className="text-sm font-bold text-slate-700 mt-1">Total Bonus Earned</div>
           <div className="font-display text-4xl font-extrabold text-green-700 mt-0.5">
-            ₹{state.totalIncentives.toLocaleString('en-IN')}
+            ₹{progress.totalBonusEarned.toLocaleString('en-IN')}
           </div>
         </div>
 
-        <div className="pt-2">
-          <div className="flex justify-between text-xs font-semibold text-slate-600 mb-1.5">
-            <span>Weekly Trips Progress</span>
-            <span>{state.weeklyTripsCount} / 7 Trips</span>
+        <div className="grid grid-cols-2 gap-2.5 pt-2 text-xs">
+          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
+            <div className="text-amber-700 font-semibold">Pending Incentive</div>
+            <div className="font-display font-extrabold text-lg text-amber-900">
+              ₹{progress.pendingIncentive.toLocaleString('en-IN')}
+            </div>
           </div>
-          <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
-            <div
-              className="h-full bg-[#16A34A] rounded-full transition-all duration-500"
-              style={{ width: `${pct}%` }}
-            />
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+            <div className="text-emerald-700 font-semibold">Received Incentive</div>
+            <div className="font-display font-extrabold text-lg text-emerald-900">
+              ₹{progress.receivedIncentive.toLocaleString('en-IN')}
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Incentive Details */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
-        <h3 className="font-display font-bold text-base text-slate-900">Incentive Details</h3>
-        <div className="divide-y divide-slate-100">
-          {milestones.map((m) => (
-            <div key={m.label} className="py-3 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <CheckCircle2
-                  className={`w-5 h-5 ${m.done ? 'text-green-600' : 'text-slate-300'}`}
-                />
-                <span className="text-sm font-semibold text-slate-800">{m.label}</span>
+      {/* Live Campaign Progress Bars */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-display font-bold text-base text-slate-900">Active Bonus Campaigns</h3>
+          <span className="text-[11px] font-bold text-slate-500">{activeCampaigns.length} Active</span>
+        </div>
+
+        <div className="space-y-3.5">
+          {activeCampaigns.map((camp) => (
+            <div
+              key={camp.id}
+              className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">{camp.title}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {camp.startDate || 'Active'} → {camp.endDate || 'Ongoing'}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-display font-extrabold text-base text-green-700">
+                    ₹{camp.bonusAmount.toLocaleString('en-IN')}
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      camp.claimStatus === 'Approved' || camp.claimStatus === 'Paid'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : camp.claimStatus === 'Rejected'
+                        ? 'bg-rose-100 text-rose-700'
+                        : camp.reached
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {camp.claimStatus}
+                  </span>
+                </div>
               </div>
-              <span className="font-bold text-sm text-green-700">₹{m.bonus}</span>
+
+              <div>
+                <div className="flex justify-between text-xs font-bold text-slate-700 mb-1">
+                  <span>
+                    {camp.completedCount} / {camp.targetBookings} Bookings Completed
+                  </span>
+                  <span className="text-green-700">
+                    {camp.reached
+                      ? 'Target Reached! 🎉'
+                      : `${camp.remaining} more to unlock ₹${camp.bonusAmount}`}
+                  </span>
+                </div>
+                <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      camp.reached ? 'bg-emerald-600' : 'bg-[#16A34A]'
+                    }`}
+                    style={{ width: `${camp.pct}%` }}
+                  />
+                </div>
+              </div>
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Incentive History */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
+        <h3 className="font-display font-bold text-base text-slate-900">Incentive History</h3>
+        {progress.driverClaims.length === 0 ? (
+          <div className="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl">
+            Complete your target bookings to unlock automatic wallet incentives!
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {progress.driverClaims.map((cl) => (
+              <div key={cl.id} className="py-3 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="font-bold text-slate-900">{cl.campaignTitle}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {cl.earnedAt || 'Processed'} • {cl.completedCount}/{cl.targetBookings} trips
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-extrabold text-sm text-green-700">
+                    +₹{Number(cl.bonusAmount || 0).toLocaleString('en-IN')}
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      cl.status === 'Approved' || cl.status === 'Paid'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : cl.status === 'Rejected'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {cl.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5 flex items-center justify-center gap-2 text-xs font-bold text-amber-800">
           <Star className="w-4 h-4 fill-amber-500 text-amber-500" />
-          Keep doing great work! Today&apos;s Earnings: ₹{state.todayEarnings.toLocaleString('en-IN')}
+          Today&apos;s Earnings: ₹{state.todayEarnings.toLocaleString('en-IN')}
         </div>
       </div>
     </div>
   )
 }
 
-export function WalletScreen({ state, onAddMoney, onWithdraw }) {
-  const [modal, setModal] = useState(null) // 'add' | 'withdraw' | null
+export function WalletScreen({
+  state,
+  withdrawalRequests = [],
+  onAddMoney,
+  onWithdraw,
+  onSaveBank,
+}) {
+  const [modal, setModal] = useState(null) // 'add' | 'withdraw' | 'bank' | null
   const [amount, setAmount] = useState('500')
+  const [bankForm, setBankForm] = useState(state.bankDetails || {})
+
+  const completedTrips = (state.tripHistory || []).filter(
+    (t) => String(t.status || '').toLowerCase() === 'completed'
+  )
+  const totalEarnings = completedTrips.reduce((sum, t) => sum + Number(t.fare || 0), 0)
+  const monthlyEarnings = totalEarnings
+  const pendingBalance = (withdrawalRequests || [])
+    .filter((w) => w.status === 'Pending')
+    .reduce((sum, w) => sum + Number(w.amount || 0), 0)
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -107,24 +213,69 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
     if (!num || num <= 0) return
     if (modal === 'add') {
       onAddMoney(num)
-    } else {
-      onWithdraw(num)
+    } else if (modal === 'withdraw') {
+      onWithdraw(num, bankForm)
     }
     setModal(null)
   }
 
   return (
     <div className="space-y-4">
-      {/* Wallet Balance Hero */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-2xs space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-green-700 mx-auto flex items-center justify-center">
-          <Wallet className="w-8 h-8" />
-        </div>
-        <div>
-          <div className="text-xs font-semibold text-slate-500">Available Balance</div>
-          <div className="font-display text-4xl font-extrabold text-slate-950 mt-1">
-            ₹{state.walletBalance.toLocaleString('en-IN')}
+      {/* Earnings KPI Summary Grid (Point 4) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        {[
+          { label: 'Total Earnings', value: `₹${totalEarnings.toLocaleString('en-IN')}`, tone: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+          { label: "Today's Earnings", value: `₹${state.todayEarnings.toLocaleString('en-IN')}`, tone: 'bg-blue-50 border-blue-200 text-blue-800' },
+          { label: 'Monthly Earnings', value: `₹${monthlyEarnings.toLocaleString('en-IN')}`, tone: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
+          { label: 'Completed Bookings', value: String(completedTrips.length), tone: 'bg-slate-50 border-slate-200 text-slate-900' },
+          { label: 'Available Balance', value: `₹${state.walletBalance.toLocaleString('en-IN')}`, tone: 'bg-green-50 border-green-300 text-green-800' },
+          { label: 'Pending Withdrawal', value: `₹${pendingBalance.toLocaleString('en-IN')}`, tone: 'bg-amber-50 border-amber-200 text-amber-800' },
+        ].map((card) => (
+          <div key={card.label} className={`rounded-2xl border p-3.5 shadow-2xs ${card.tone}`}>
+            <div className="text-[11px] font-bold opacity-80">{card.label}</div>
+            <div className="font-display font-extrabold text-xl mt-0.5">{card.value}</div>
           </div>
+        ))}
+      </div>
+
+      {/* Wallet Action Hero + Bank Account Summary */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold text-slate-500">Linked Payout Bank Account</div>
+            <div className="text-sm font-extrabold text-slate-900 mt-0.5">
+              {state.bankDetails?.bankName || 'Add Bank Account'} •{' '}
+              {state.bankDetails?.accountNumber
+                ? `A/C ****${String(state.bankDetails.accountNumber).slice(-4)}`
+                : state.bankDetails?.upiId || 'Not configured'}
+            </div>
+            <div className="flex items-center gap-2 mt-1">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  state.bankDetails?.verificationStatus === 'Verified'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {state.bankDetails?.verificationStatus || 'Pending Verification'}
+              </span>
+              {state.bankDetails?.ifsc && (
+                <span className="text-[11px] text-slate-500 font-semibold">
+                  IFSC: {state.bankDetails.ifsc}
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setBankForm(state.bankDetails || {})
+              setModal('bank')
+            }}
+            className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 cursor-pointer"
+          >
+            {state.bankDetails?.accountNumber ? 'Edit Bank' : '+ Add Bank Account'}
+          </button>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -142,20 +293,67 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
           <button
             type="button"
             onClick={() => {
+              setBankForm(state.bankDetails || {})
               setAmount('1000')
               setModal('withdraw')
             }}
             className="py-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-sm flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
           >
             <ArrowUpRight className="w-4 h-4" />
-            Withdraw
+            Withdraw Now
           </button>
         </div>
       </div>
 
-      {/* Transactions */}
+      {/* Withdrawal History */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
-        <h3 className="font-display font-bold text-base text-slate-900">Transactions</h3>
+        <h3 className="font-display font-bold text-base text-slate-900">
+          Withdrawal History ({withdrawalRequests.length})
+        </h3>
+        {withdrawalRequests.length === 0 ? (
+          <div className="text-xs text-slate-500 text-center py-4 bg-slate-50 rounded-xl">
+            No withdrawal requests placed yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {withdrawalRequests.map((w) => (
+              <div key={w.id} className="py-3 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="font-bold text-slate-900">
+                    {w.id} • {w.bankOrUpi}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {w.requestedAt}
+                    {w.reason ? ` • Note: ${w.reason}` : ''}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="font-extrabold text-sm text-slate-900">
+                    ₹{Number(w.amount || 0).toLocaleString('en-IN')}
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      w.status === 'Approved'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : w.status === 'Disapproved'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {w.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Per-Booking Earnings Breakdown / Transactions */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-3">
+        <h3 className="font-display font-bold text-base text-slate-900">
+          Per-Booking Earnings &amp; Transactions
+        </h3>
         <div className="divide-y divide-slate-100">
           {state.transactions.map((txn) => (
             <div key={txn.id} className="py-3 space-y-2">
@@ -212,8 +410,8 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
         </div>
       </div>
 
-      {/* Add / Withdraw Modal */}
-      {modal && (
+      {/* Add / Withdraw / Bank Modal */}
+      {(modal === 'add' || modal === 'withdraw') && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmit}
@@ -221,7 +419,7 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-lg text-slate-900">
-                {modal === 'add' ? 'Add Money to Wallet' : 'Withdraw to Bank'}
+                {modal === 'add' ? 'Add Money to Wallet' : 'Withdraw Now to Bank'}
               </h3>
               <button
                 type="button"
@@ -233,7 +431,7 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
             </div>
 
             <div>
-              <label className="text-xs font-semibold text-slate-500">Amount (₹)</label>
+              <label className="text-xs font-semibold text-slate-500">Withdrawal / Add Amount (₹)</label>
               <input
                 type="number"
                 min="1"
@@ -255,13 +453,68 @@ export function WalletScreen({ state, onAddMoney, onWithdraw }) {
               </div>
             </div>
 
+            {modal === 'withdraw' && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-[11px] space-y-0.5 text-slate-700">
+                <div className="font-bold text-slate-900">
+                  {state.bankDetails?.holderName || 'Missing Holder Name'}
+                </div>
+                <div>
+                  {state.bankDetails?.bankName || 'Bank'} • A/C {state.bankDetails?.accountNumber || '—'} • IFSC {state.bankDetails?.ifsc || '—'}
+                </div>
+                <div>UPI: {state.bankDetails?.upiId || '—'}</div>
+              </div>
+            )}
+
             <button
               type="submit"
               className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
             >
-              {modal === 'add' ? 'Proceed via UPI' : `Transfer to ${state.bankDetails.bankName}`}
+              {modal === 'add' ? 'Proceed via UPI' : 'Submit Withdrawal Request'}
             </button>
           </form>
+        </div>
+      )}
+
+      {modal === 'bank' && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-lg text-slate-900">Add / Edit Bank Account</h3>
+              <button
+                type="button"
+                onClick={() => setModal(null)}
+                className="p-1 rounded-full hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5 text-slate-500" />
+              </button>
+            </div>
+            {[
+              { key: 'holderName', label: 'Account Holder Name' },
+              { key: 'accountNumber', label: 'Bank Account Number' },
+              { key: 'ifsc', label: 'IFSC Code' },
+              { key: 'bankName', label: 'Bank Name' },
+              { key: 'upiId', label: 'UPI ID' },
+            ].map((f) => (
+              <div key={f.key}>
+                <label className="text-xs font-semibold text-slate-500">{f.label}</label>
+                <input
+                  value={bankForm[f.key] || ''}
+                  onChange={(e) => setBankForm({ ...bankForm, [f.key]: e.target.value })}
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:border-green-600"
+                />
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                onSaveBank?.({ ...bankForm, verificationStatus: 'Pending Verification' })
+                setModal(null)
+              }}
+              className="w-full py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-sm cursor-pointer"
+            >
+              Save Bank Account (Send for Admin Verification)
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -614,7 +867,16 @@ export function BankDetailsScreen({ bankDetails, onSave }) {
         </div>
         <div>
           <h2 className="font-display font-bold text-lg text-slate-900">Bank Details</h2>
-          <p className="text-xs text-slate-500">Used for instant wallet payouts & incentives</p>
+          <p className="text-xs text-slate-500">Used for instant wallet payouts &amp; incentives</p>
+          <span
+            className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+              bankDetails?.verificationStatus === 'Verified'
+                ? 'bg-emerald-100 text-emerald-700'
+                : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {bankDetails?.verificationStatus || 'Pending Verification'}
+          </span>
         </div>
       </div>
 

@@ -35,6 +35,8 @@ import {
   SOS_NUMBER,
 } from './customerData'
 import {
+  cancelBookingWithReason,
+  ensureBookingDropOtp,
   fetchBookedVehicleAndDriverLocks,
   fetchBookingTelemetry,
   fetchLiveBookingById,
@@ -48,7 +50,6 @@ import {
   syncCustomerProfile,
   syncWalletTransaction,
   triggerBrowserNotification,
-  updateBookingDispatchState,
   upsertBookingTelemetry,
 } from '../lib/supabaseClient'
 import {
@@ -94,17 +95,17 @@ export default function CustomerApp() {
   const [bookedVehicleNames, setBookedVehicleNames] = useState([])
   const [cancelledPopup, setCancelledPopup] = useState(null) // { id, driverName }
   const [quoteActionBusy, setQuoteActionBusy] = useState(false)
-  const [customerAudioUnlocked, setCustomerAudioUnlocked] = useState(false)
   const notifiedBookingStageRef = React.useRef('')
   const notifiedRentalOfferRef = React.useRef('')
+  const [popupRejectReasonOpen, setPopupRejectReasonOpen] = useState(false)
+  const [popupRejectReason, setPopupRejectReason] = useState('')
+  const [popupRejectError, setPopupRejectError] = useState('')
   const notifiedCancelIdsRef = React.useRef(new Set())
 
   // Unlock Customer Web Audio on first tap so Driver Price Quote sound plays reliably on mobile phones
   useEffect(() => {
     const unlock = () => {
-      if (unlockAlertAudio()) {
-        setCustomerAudioUnlocked(true)
-      }
+      unlockAlertAudio()
     }
     window.addEventListener('pointerdown', unlock, { once: true, passive: true })
     window.addEventListener('touchstart', unlock, { once: true, passive: true })
@@ -114,27 +115,19 @@ export default function CustomerApp() {
     }
   }, [])
 
-  // Play crisp repeating notification chime while Driver Price Quote Approval Popup is awaiting Customer action
+  // STRICT SINGLE-RING: Play notification tone ONCE when a genuinely NEW Driver Offer ID arrives.
   const activePendingQuoteId =
     state.activeBooking?.rentalFareOffer?.status === 'pending_customer_approval'
       ? state.activeBooking.rentalFareOffer.offerId
       : null
 
   useEffect(() => {
-    if (!activePendingQuoteId) return
-    playAlertTone('quote_received')
-    const timer = window.setInterval(() => {
-      playAlertTone('quote_received')
-    }, 4000)
-    // Auto-stop repeating chime after 28s timeout (popup stays visible until Accept/Reject!)
-    const stopTimer = window.setTimeout(() => {
-      window.clearInterval(timer)
-    }, 28000)
-    return () => {
-      window.clearInterval(timer)
-      window.clearTimeout(stopTimer)
+    if (!activePendingQuoteId) {
+      setPopupRejectReasonOpen(false)
+      setPopupRejectReason('')
+      setPopupRejectError('')
     }
-  }, [activePendingQuoteId, customerAudioUnlocked])
+  }, [activePendingQuoteId])
 
   const showToast = React.useCallback((message, type = 'success') => {
     setToast({ message, type, id: Date.now() })
@@ -311,6 +304,7 @@ export default function CustomerApp() {
           }
           if (notifiedBookingStageRef.current !== `${activeId}:completed`) {
             notifiedBookingStageRef.current = `${activeId}:completed`
+            playAlertTone('drop_otp_verified')
             showToast(`Trip Completed! Official Invoice ready for ${activeId}.`, 'success')
             triggerBrowserNotification('Trip Completed!', `Your ride ${activeId} is complete.`)
           }
@@ -338,13 +332,26 @@ export default function CustomerApp() {
 
         if (isAssignedNow && notifiedBookingStageRef.current !== `${activeId}:${nextStage}`) {
           notifiedBookingStageRef.current = `${activeId}:${nextStage}`
+          const toneKind =
+            nextStage === 'on_way'
+              ? 'driver_en_route'
+              : nextStage === 'arrived'
+              ? 'driver_arrived'
+              : nextStage === 'otp_verified'
+              ? 'pickup_otp_verified'
+              : nextStage === 'in_trip'
+              ? 'booking_confirmed'
+              : null
+          if (toneKind) playAlertTone(toneKind)
           const stageMsg =
             nextStage === 'on_way'
-              ? `Driver Confirmed! ${nextDriverName} (${nextVehicleNo}) accepted your booking.`
+              ? `Driver Confirmed! ${nextDriverName} (${nextVehicleNo}) is on the way.`
               : nextStage === 'arrived'
-              ? `${nextDriverName} reached your Pickup Location! Share OTP to start.`
+              ? `${nextDriverName} reached your Pickup Location! Share Pickup OTP to start.`
+              : nextStage === 'otp_verified'
+              ? `Pickup OTP Verified! Ready to start trip.`
               : nextStage === 'in_trip'
-              ? `Trip Started (Ongoing) with ${nextDriverName}!`
+              ? `Trip Started (Ongoing) with ${nextDriverName}! Drop OTP ready.`
               : null
           if (stageMsg) {
             showToast(stageMsg, 'success')
@@ -364,11 +371,18 @@ export default function CustomerApp() {
           triggerBrowserNotification('Driver Price Quote Received!', offerMsg)
         }
 
+        if (isAssignedNow && !tel?.dropOtp && prev.activeBooking.otp) {
+          ensureBookingDropOtp(activeId, prev.activeBooking.otp).catch(() => {})
+        }
+
         return {
           ...prev,
           activeBooking: {
             ...prev.activeBooking,
             stage: nextStage,
+            fare: Number(tel?.agreedFare || row?.fare || prev.activeBooking.fare),
+            agreedFare: tel?.agreedFare ? Number(tel.agreedFare) : prev.activeBooking.agreedFare || null,
+            dropOtp: tel?.dropOtp || prev.activeBooking.dropOtp || null,
             driverAssigned: isAssignedNow,
             driverId: tel?.driverId || row?.driver_id || prev.activeBooking.driverId,
             driverName: nextDriverName,
@@ -605,6 +619,7 @@ export default function CustomerApp() {
       rentalHours: cat === 'Rental' ? state.rentalHours : null,
       rentalStartTime: cat === 'Rental' ? state.rentalStartTime : null,
       oxygen: Boolean(state.addons.oxygen),
+      oxygenQty: state.addons.oxygen ? Math.max(1, Number(state.addons.oxygenQty || 1)) : 0,
       ac: Boolean(state.addons.ac),
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
       patientShifting: false,
@@ -615,6 +630,7 @@ export default function CustomerApp() {
       customerNotes: String(state.addons.customerNotes || '').trim(),
       addons: {
         oxygen: Boolean(state.addons.oxygen),
+        oxygenQty: state.addons.oxygen ? Math.max(1, Number(state.addons.oxygenQty || 1)) : 0,
         ac: Boolean(state.addons.ac),
         shiftingBoys: Number(state.addons.shiftingBoys || 0),
         freezerBox:
@@ -1024,20 +1040,28 @@ export default function CustomerApp() {
                   : null
               }
               customerName={state.user?.name || 'Customer'}
-              onRespondRentalOffer={async (decision, offer) => {
+              onRespondRentalOffer={async (decision, offer, rejectReason = '') => {
                 if (!state.activeBooking?.id) return
-                const res = await respondToRentalFareOffer(state.activeBooking.id, decision, offer)
+                const res = await respondToRentalFareOffer(
+                  state.activeBooking.id,
+                  decision,
+                  offer,
+                  rejectReason
+                )
                 if (!res.ok) {
                   showToast(res.error || 'Could not respond to fare offer', 'error')
                   return
                 }
                 if (decision === 'accept') {
+                  playAlertTone('booking_confirmed')
                   setState((p) => ({
                     ...p,
                     activeBooking: p.activeBooking
                       ? {
                           ...p.activeBooking,
                           fare: res.fare,
+                          agreedFare: res.fare,
+                          dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
                           status: 'Accepted',
                           stage: 'on_way',
                           driverAssigned: true,
@@ -1050,7 +1074,7 @@ export default function CustomerApp() {
                         }
                       : null,
                   }))
-                  showToast(`Offer Accepted (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
+                  showToast(`DEAL DONE (₹${res.fare})! Driver ${offer.driverName} confirmed.`, 'success')
                 } else {
                   setState((p) => ({
                     ...p,
@@ -1058,11 +1082,15 @@ export default function CustomerApp() {
                       ? {
                           ...p.activeBooking,
                           status: 'Pending Fare Offer',
-                          rentalFareOffer: { ...offer, status: 'rejected' },
+                          rentalFareOffer: {
+                            ...offer,
+                            status: 'rejected',
+                            rejectReason,
+                          },
                         }
                       : null,
                   }))
-                  showToast('Offer rejected. Waiting for another driver fare offer.', 'info')
+                  showToast('Offer rejected & reason sent to driver.', 'info')
                 }
               }}
               onSubmitRating={(bookingId, stars) => {
@@ -1078,13 +1106,14 @@ export default function CustomerApp() {
                 })
                 showToast(`Thank you for rating ${stars} ★!`, 'success')
               }}
-              onCancelBooking={(booking) => {
+              onCancelBooking={(booking, reason = '') => {
                 const cancelled = {
                   ...booking,
                   dateLabel: 'Today, Just now',
                   paymentMode: 'Cancelled by user',
                   status: 'Cancelled',
                   stage: 'cancelled',
+                  cancelReason: String(reason || '').trim(),
                   ratingGiven: null,
                 }
                 setState((p) => ({
@@ -1094,7 +1123,7 @@ export default function CustomerApp() {
                   bookings: [cancelled, ...p.bookings.filter((b) => b.id !== cancelled.id)],
                   activeTab: 'bookings',
                 }))
-                updateBookingDispatchState(booking.id, { status: 'Cancelled', stage: 'cancelled' })
+                cancelBookingWithReason(booking.id, reason, 'customer')
                 syncCustomerBooking(state.user, cancelled)
                 // Also cancel any matching Waiting hospital request so auto-forward stops
                 const nextReqs = hospitalRequests.map((r) =>
@@ -1104,7 +1133,7 @@ export default function CustomerApp() {
                 )
                 setHospitalRequests(nextReqs)
                 saveHospitalRequests(nextReqs)
-                showToast('Booking cancelled', 'info')
+                showToast('Booking cancelled & reason sent to Driver.', 'info')
               }}
               onCallDriver={(number, name) => setActiveCall({ number, name })}
               onOpenSos={() => setActiveCall({ number: SOS_NUMBER, name: 'Emergency SOS 112' })}
@@ -1350,81 +1379,143 @@ export default function CustomerApp() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={quoteActionBusy}
-                onClick={async () => {
-                  if (quoteActionBusy) return
-                  setQuoteActionBusy(true)
-                  try {
-                    const offer = state.activeBooking.rentalFareOffer
-                    const res = await respondToRentalFareOffer(state.activeBooking.id, 'accept', offer)
-                    if (!res.ok) {
-                      showToast(res.error || 'Could not accept quote', 'error')
-                      return
+            {!popupRejectReasonOpen ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={quoteActionBusy}
+                  onClick={async () => {
+                    if (quoteActionBusy) return
+                    setQuoteActionBusy(true)
+                    try {
+                      const offer = state.activeBooking.rentalFareOffer
+                      const res = await respondToRentalFareOffer(state.activeBooking.id, 'accept', offer)
+                      if (!res.ok) {
+                        showToast(res.error || 'Could not accept quote', 'error')
+                        return
+                      }
+                      playAlertTone('booking_confirmed')
+                      setState((p) => ({
+                        ...p,
+                        activeBooking: p.activeBooking
+                          ? {
+                              ...p.activeBooking,
+                              fare: res.fare,
+                              agreedFare: res.fare,
+                              dropOtp: res.dropOtp || p.activeBooking.dropOtp || null,
+                              status: 'Accepted',
+                              stage: 'on_way',
+                              driverAssigned: true,
+                              driverId: offer.driverId,
+                              driverName: offer.driverName,
+                              driverPhone: maskToVirtualPhone(offer.driverMobile),
+                              vehicleModel: offer.vehicleModel,
+                              vehicleNumber: offer.vehicleNumber,
+                              rentalFareOffer: { ...offer, status: 'accepted' },
+                            }
+                          : null,
+                      }))
+                      showToast(`DEAL DONE (₹${res.fare})! Driver confirmed.`, 'success')
+                    } finally {
+                      setQuoteActionBusy(false)
                     }
-                    playAlertTone('offer_accepted')
-                    setState((p) => ({
-                      ...p,
-                      activeBooking: p.activeBooking
-                        ? {
-                            ...p.activeBooking,
-                            fare: res.fare,
-                            status: 'Accepted',
-                            stage: 'on_way',
-                            driverAssigned: true,
-                            driverId: offer.driverId,
-                            driverName: offer.driverName,
-                            driverPhone: maskToVirtualPhone(offer.driverMobile),
-                            vehicleModel: offer.vehicleModel,
-                            vehicleNumber: offer.vehicleNumber,
-                            rentalFareOffer: { ...offer, status: 'accepted' },
-                          }
-                        : null,
-                    }))
-                    showToast(`Price Accepted (₹${res.fare})! Driver confirmed.`, 'success')
-                  } finally {
-                    setQuoteActionBusy(false)
-                  }
-                }}
-                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
-              >
-                {quoteActionBusy ? 'Please wait...' : 'Accept Price'}
-              </button>
-              <button
-                type="button"
-                disabled={quoteActionBusy}
-                onClick={async () => {
-                  if (quoteActionBusy) return
-                  setQuoteActionBusy(true)
-                  try {
-                    const offer = state.activeBooking.rentalFareOffer
-                    const res = await respondToRentalFareOffer(state.activeBooking.id, 'reject', offer)
-                    if (!res.ok) {
-                      showToast(res.error || 'Could not reject quote', 'error')
-                      return
-                    }
-                    setState((p) => ({
-                      ...p,
-                      activeBooking: p.activeBooking
-                        ? {
-                            ...p.activeBooking,
-                            status: 'Pending Fare Offer',
-                            rentalFareOffer: { ...offer, status: 'rejected' },
-                          }
-                        : null,
-                    }))
-                    showToast('Price rejected. Waiting for revised quote.', 'info')
-                  } finally {
-                    setQuoteActionBusy(false)
-                  }
-                }}
-                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm cursor-pointer disabled:opacity-60"
-              >
-                Reject Price
-              </button>
-            </div>
+                  }}
+                  className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm cursor-pointer disabled:opacity-60"
+                >
+                  {quoteActionBusy ? 'Please wait...' : 'DEAL DONE / ACCEPT'}
+                </button>
+                <button
+                  type="button"
+                  disabled={quoteActionBusy}
+                  onClick={() => {
+                    setPopupRejectReason('')
+                    setPopupRejectError('')
+                    setPopupRejectReasonOpen(true)
+                  }}
+                  className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm cursor-pointer disabled:opacity-60"
+                >
+                  REJECT
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <label className="text-xs font-extrabold text-slate-800 block">
+                  Reject करने का कारण लिखें (Mandatory) *
+                </label>
+                <textarea
+                  rows={2}
+                  value={popupRejectReason}
+                  onChange={(e) => {
+                    setPopupRejectReason(e.target.value)
+                    setPopupRejectError('')
+                  }}
+                  placeholder="e.g. Price too high / Need lower fare..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-red-500 resize-none"
+                />
+                {popupRejectError && (
+                  <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-2.5 py-1.5">
+                    {popupRejectError}
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPopupRejectReasonOpen(false)}
+                    className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={quoteActionBusy}
+                    onClick={async () => {
+                      const clean = popupRejectReason.trim()
+                      if (clean.length < 2) {
+                        setPopupRejectError('Please enter a reason to reject.')
+                        return
+                      }
+                      if (quoteActionBusy) return
+                      setQuoteActionBusy(true)
+                      try {
+                        const offer = state.activeBooking.rentalFareOffer
+                        const res = await respondToRentalFareOffer(
+                          state.activeBooking.id,
+                          'reject',
+                          offer,
+                          clean
+                        )
+                        if (!res.ok) {
+                          showToast(res.error || 'Could not reject quote', 'error')
+                          return
+                        }
+                        setPopupRejectReasonOpen(false)
+                        setPopupRejectReason('')
+                        setState((p) => ({
+                          ...p,
+                          activeBooking: p.activeBooking
+                            ? {
+                                ...p.activeBooking,
+                                status: 'Pending Fare Offer',
+                                rentalFareOffer: {
+                                  ...offer,
+                                  status: 'rejected',
+                                  rejectReason: clean,
+                                },
+                              }
+                            : null,
+                        }))
+                        showToast('Offer rejected & reason sent to driver.', 'info')
+                      } finally {
+                        setQuoteActionBusy(false)
+                      }
+                    }}
+                    className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer disabled:opacity-60"
+                  >
+                    {quoteActionBusy ? 'Sending...' : 'Submit Reject'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
