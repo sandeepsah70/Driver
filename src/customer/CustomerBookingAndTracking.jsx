@@ -61,12 +61,6 @@ export function BookAmbulanceScreen({
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
   const [selectedDriverOpt, setSelectedDriverOpt] = useState(null)
   const cat = state.selectedCategory || 'BLS'
-  const [subFilter, setSubFilter] = useState(() => {
-    const picked = AMBULANCE_SIZE_VEHICLES.find((v) => v.id === state.selectedVehicleId)
-    if (picked?.subCategory) return picked.subCategory
-    if (cat === 'Dead Body' && state.selectedVehicleId === 'db_swargarath') return 'Swargath Special Van'
-    return 'Micro'
-  }) // 'Micro' | 'Mini' | 'Big' | 'Swargath Special Van'
 
   const areaCheck = checkAreaAllowed(state.pickupAddress, state.dropAddress, adminConfig, {
     pickupCoords: state.pickupCoords || null,
@@ -165,29 +159,19 @@ export function BookAmbulanceScreen({
         : 'icu_winger'
       : null
 
-  const activeCategoryKey =
-    cat === 'Dead Body'
-      ? ['Micro', 'Mini', 'Big', 'Swargath Special Van'].includes(subFilter)
-        ? subFilter
-        : 'Micro'
-      : ['Micro', 'Mini', 'Big'].includes(subFilter)
-      ? subFilter
-      : 'Micro'
-
   const vehicles =
     cat === 'ICU'
       ? ageRecommendedIcuId
         ? allModeVehicles.filter((v) => v.id === ageRecommendedIcuId)
         : []
-      : allModeVehicles.filter((v) => v.subCategory === activeCategoryKey)
+      : allModeVehicles
 
   const chosenVehicle =
     cat === 'ICU'
       ? ageRecommendedIcuId
         ? allModeVehicles.find((v) => v.id === ageRecommendedIcuId) || null
         : null
-      : vehicles.find((v) => v.id === state.selectedVehicleId) ||
-        vehicles[0] ||
+      : allModeVehicles.find((v) => v.id === state.selectedVehicleId) ||
         allModeVehicles[0]
 
   const getVehicleTotalPrice = (veh) => {
@@ -298,63 +282,6 @@ export function BookAmbulanceScreen({
             : 'BLS'}
         </div>
       </div>
-
-      {/* EXACTLY 3 Buttons for BLS / Outstation / Rental: Micro | Mini | Big */}
-      {(cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') && (
-        <div className="grid grid-cols-3 gap-2">
-          {[
-            { key: 'Micro', label: 'Micro Ambulance' },
-            { key: 'Mini', label: 'Mini Ambulance' },
-            { key: 'Big', label: 'Big Ambulance' },
-          ].map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onClick={() => {
-                setSubFilter(btn.key)
-                const pool = allModeVehicles.filter((v) => v.subCategory === btn.key)
-                if (pool[0]) onSelectVehicle(pool[0].id)
-              }}
-              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-extrabold border-2 transition cursor-pointer leading-tight ${
-                activeCategoryKey === btn.key
-                  ? 'bg-[#16A34A] text-white border-[#16A34A] shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-300'
-              }`}
-            >
-              {btn.label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* EXACTLY 4 Buttons for Swargath (Dead Body): Micro | Mini | Big | Swargath Special Van */}
-      {cat === 'Dead Body' && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[
-            { key: 'Micro', label: 'Micro Ambulance' },
-            { key: 'Mini', label: 'Mini Ambulance' },
-            { key: 'Big', label: 'Big Ambulance' },
-            { key: 'Swargath Special Van', label: 'Swargath Special Van' },
-          ].map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onClick={() => {
-                setSubFilter(btn.key)
-                const pool = allModeVehicles.filter((v) => v.subCategory === btn.key)
-                if (pool[0]) onSelectVehicle(pool[0].id)
-              }}
-              className={`py-2.5 px-2 rounded-xl text-[11px] sm:text-xs font-extrabold border-2 transition cursor-pointer leading-tight ${
-                activeCategoryKey === btn.key
-                  ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
-                  : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
-              }`}
-            >
-              {btn.label}
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Ventilator Ambulance (ICU): Patient Age input -> AUTOMATIC selection (No manual choice forced!) */}
       {cat === 'ICU' && (
@@ -469,78 +396,204 @@ export function BookAmbulanceScreen({
         </div>
       )}
 
-      {/* Vehicle Options List: Image + Name + Price + Select Button (Point 4B) */}
-      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 shadow-2xs overflow-hidden">
-        {vehicles.map((veh) => {
-          const selected = chosenVehicle?.id === veh.id
-          const price = getVehicleTotalPrice(veh)
-          const specs = getVehicleMedicalSpecs(veh)
-          const isBooked = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
-          return (
-            <div
-              key={veh.id}
-              className={`w-full min-w-0 p-3 sm:p-3.5 flex items-center justify-between gap-2.5 transition ${
-                selected
-                  ? cat === 'Dead Body'
-                    ? 'bg-indigo-50/60'
-                    : cat === 'ICU'
-                    ? 'bg-rose-50/60'
-                    : 'bg-emerald-50/60'
-                  : 'hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                <div className="w-14 h-11 sm:w-16 sm:h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
-                  <AmbulanceIllustration className="w-14 h-9 sm:w-16 sm:h-10" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-display font-bold text-xs sm:text-sm text-slate-900">
-                      {veh.name}
-                    </span>
-                    {veh.subCategory && (
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold">
-                        {veh.subCategory}
-                      </span>
-                    )}
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                        isBooked ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {isBooked ? 'Busy' : 'Available'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                    {veh.acType || specs.acType} • {veh.desc || specs.model}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-col items-end gap-1.5 shrink-0">
-                <span className="font-display font-extrabold text-sm sm:text-base text-slate-900 whitespace-nowrap">
-                  ₹{price.toLocaleString('en-IN')}
-                </span>
-                <button
-                  type="button"
+      {/* Blinkit / Ola-Style Stacked Category Sections with Individual Vehicle Selection Cards */}
+      {cat === 'ICU' ? (
+        vehicles.length > 0 && (
+          <div className="space-y-2.5">
+            {vehicles.map((veh) => {
+              const selected = chosenVehicle?.id === veh.id
+              const price = getVehicleTotalPrice(veh)
+              const specs = getVehicleMedicalSpecs(veh)
+              return (
+                <div
+                  key={veh.id}
                   onClick={() => onSelectVehicle(veh.id)}
-                  className={`px-3 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer transition ${
+                  className={`w-full rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 transition cursor-pointer shadow-xs ${
                     selected
-                      ? cat === 'Dead Body'
-                        ? 'bg-indigo-700 text-white'
-                        : cat === 'ICU'
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-[#16A34A] text-white'
-                      : 'bg-slate-900 hover:bg-black text-white'
+                      ? 'border-rose-600 bg-rose-50/70'
+                      : 'border-slate-200 bg-white hover:border-rose-300'
                   }`}
                 >
-                  {selected ? 'Selected' : 'Select'}
-                </button>
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-16 h-12 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
+                      <AmbulanceIllustration className="w-14 h-9" sirenOn />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-display font-extrabold text-sm text-slate-900">
+                        {veh.name}
+                      </div>
+                      <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                        {veh.acType || specs.acType} • {veh.desc}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-display font-extrabold text-base text-slate-900">
+                      ₹{price.toLocaleString('en-IN')}
+                    </div>
+                    <span className="inline-block mt-1 px-2.5 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold">
+                      Selected
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )
+      ) : (
+        <div className="space-y-4">
+          {[
+            {
+              key: 'Micro',
+              title: 'Micro Ambulance',
+              subtitle: cat === 'Dead Body' ? 'Omni / Eco AC / Non-AC' : 'Omni Non-AC / Eeco Non-AC',
+              badgeClass: cat === 'Dead Body' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-emerald-50 text-emerald-800 border-emerald-200',
+              limitKm: cat === 'BLS' ? microMaxKm : 0,
+            },
+            {
+              key: 'Mini',
+              title: 'Mini Ambulance',
+              subtitle: 'Bolero / Tavera / Innova',
+              badgeClass: cat === 'Dead Body' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-blue-50 text-blue-800 border-blue-200',
+              limitKm: cat === 'BLS' ? miniMaxKm : 0,
+            },
+            {
+              key: 'Big',
+              title: 'Big Ambulance',
+              subtitle: 'Tempo Traveller / Winger',
+              badgeClass: cat === 'Dead Body' ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-purple-50 text-purple-800 border-purple-200',
+              limitKm: cat === 'BLS' ? bigMaxKm : 0,
+            },
+            ...(cat === 'Dead Body'
+              ? [
+                  {
+                    key: 'Swargath Special Van',
+                    title: 'Swargath Special Van',
+                    subtitle: 'Ceremonial Antim Yatra Special Van',
+                    badgeClass: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+                    limitKm: 0,
+                  },
+                ]
+              : []),
+          ].map((section) => {
+            const sectionVehicles = allModeVehicles.filter((v) => v.subCategory === section.key)
+            if (sectionVehicles.length === 0) return null
+            const accentSelected =
+              cat === 'Dead Body'
+                ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-500/30'
+                : cat === 'Outstation'
+                ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-500/30'
+                : 'border-[#16A34A] bg-emerald-50/70 ring-1 ring-emerald-500/30'
+            const btnSelected =
+              cat === 'Dead Body'
+                ? 'bg-indigo-700 text-white'
+                : cat === 'Outstation'
+                ? 'bg-blue-700 text-white'
+                : 'bg-[#16A34A] text-white'
+            return (
+              <div
+                key={section.key}
+                className="bg-white rounded-3xl border border-slate-200 p-3.5 sm:p-4 shadow-xs space-y-3"
+              >
+                {/* Bold Category Header + Subtle Vehicle Names Subtitle */}
+                <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <h3 className="font-display font-extrabold text-base text-slate-900 leading-tight">
+                      {section.title}
+                    </h3>
+                    <p className="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">
+                      {section.subtitle}
+                    </p>
+                  </div>
+                  {section.limitKm > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border shrink-0 ${section.badgeClass}`}
+                    >
+                      Max {section.limitKm} km
+                    </span>
+                  )}
+                </div>
+
+                {/* Individual Selectable Vehicle Cards */}
+                <div className="space-y-2.5">
+                  {sectionVehicles.map((veh) => {
+                    const selected = chosenVehicle?.id === veh.id
+                    const price = getVehicleTotalPrice(veh)
+                    const specs = getVehicleMedicalSpecs(veh)
+                    const isBooked = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
+                    return (
+                      <div
+                        key={veh.id}
+                        onClick={() => onSelectVehicle(veh.id)}
+                        className={`w-full rounded-2xl border-2 p-3 flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                          selected
+                            ? accentSelected
+                            : 'border-slate-200/90 bg-slate-50/40 hover:bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="w-16 h-12 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden shadow-2xs">
+                            <AmbulanceIllustration className="w-14 h-9" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-display font-bold text-sm text-slate-900 leading-tight">
+                                {veh.name}
+                              </span>
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-700 text-[9px] font-bold">
+                                {veh.acType || specs.acType}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 mt-1">
+                              <span
+                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                  isBooked
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    isBooked ? 'bg-rose-500' : 'bg-emerald-500'
+                                  }`}
+                                />
+                                {isBooked ? 'Busy' : 'Available'}
+                              </span>
+                              <span className="text-[10px] font-medium text-slate-500 truncate">
+                                ~{veh.etaMin || 5} min
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <span className="font-display font-extrabold text-base text-slate-950 whitespace-nowrap leading-none">
+                            ₹{price.toLocaleString('en-IN')}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onSelectVehicle(veh.id)
+                            }}
+                            className={`px-3.5 py-1 rounded-xl text-[11px] font-extrabold cursor-pointer transition ${
+                              selected
+                                ? btnSelected
+                                : 'bg-slate-900 hover:bg-black text-white'
+                            }`}
+                          >
+                            {selected ? 'Selected ✓' : 'Select'}
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
-            </div>
-          )
-        })}
-      </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* Additional Options (Patient Shifting & Bed Shifting REMOVED per Points 3A & 5E!) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
