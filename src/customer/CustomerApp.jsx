@@ -1526,6 +1526,7 @@ export default function CustomerApp() {
                       playAlertTone('booking_confirmed')
                       setState((p) => ({
                         ...p,
+                        activeTab: 'tracking',
                         activeBooking: p.activeBooking
                           ? {
                               ...p.activeBooking,
@@ -1544,14 +1545,14 @@ export default function CustomerApp() {
                             }
                           : null,
                       }))
-                      showToast(`DEAL DONE (₹${res.fare})! Driver confirmed.`, 'success')
+                      showToast(`Booking Successful (₹${res.fare})! Driver is Coming.`, 'success')
                     } finally {
                       setQuoteActionBusy(false)
                     }
                   }}
                   className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm cursor-pointer disabled:opacity-60"
                 >
-                  {quoteActionBusy ? 'Please wait...' : 'DEAL DONE / ACCEPT'}
+                  {quoteActionBusy ? 'Please wait...' : 'Done / Approve'}
                 </button>
                 <button
                   type="button"

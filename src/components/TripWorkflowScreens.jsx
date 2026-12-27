@@ -410,6 +410,17 @@ export function ActiveNavigationScreen({
   const [chatMessages, setChatMessages] = useState([])
   const [routeMetrics, setRouteMetrics] = useState(null)
   const [inAppNavOpen, setInAppNavOpen] = useState(false)
+  const autoOpenedMapForRef = useRef(0)
+
+  // Auto-open live in-app Google Maps navigation once right after Customer approves Driver price
+  useEffect(() => {
+    const ts = Number(trip?.autoOpenMapTs || 0)
+    if (ts > 0 && autoOpenedMapForRef.current !== ts && !trip?.arrivedAtPickup && !trip?.tripStarted) {
+      autoOpenedMapForRef.current = ts
+      setViewMode('map')
+      setInAppNavOpen(true)
+    }
+  }, [trip?.autoOpenMapTs, trip?.arrivedAtPickup, trip?.tripStarted])
 
   const fromCoords = parseOrLookupLocalCoords(trip?.pickup, { lat: 22.7196, lng: 75.8577 })
   const toCoords = parseOrLookupLocalCoords(trip?.drop, { lat: 22.7533, lng: 75.8937 })
@@ -570,7 +581,7 @@ export function ActiveNavigationScreen({
     ? 'OTP VERIFIED • SLIDE TO START'
     : trip.arrivedAtPickup
     ? 'REACHED PICKUP LOCATION'
-    : 'DRIVER EN ROUTE TO PICKUP'
+    : 'GOING TO PICKUP'
 
   return (
     <div className="space-y-3">
@@ -612,6 +623,14 @@ export function ActiveNavigationScreen({
           </button>
         </div>
       </div>
+
+      {/* GPS / Location Permission Warning when device GPS is unavailable */}
+      {!liveCoords?.lat && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl px-3.5 py-2.5 text-[11px] font-bold text-amber-900 flex items-center gap-2">
+          <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>GPS / Location permission chalu karein taaki Customer ko aapki exact Live Location dikhe.</span>
+        </div>
+      )}
 
       {/* Step 1: Mark Reached Pickup Location */}
       {!trip.arrivedAtPickup && !trip.otpVerified && !trip.tripStarted && (

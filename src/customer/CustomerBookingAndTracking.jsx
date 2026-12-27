@@ -1344,7 +1344,7 @@ export function LiveTrackingScreen({
                 onClick={() => onRespondRentalOffer('accept', booking.rentalFareOffer)}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs cursor-pointer"
               >
-                DEAL DONE / ACCEPT
+                Done / Approve
               </button>
               <button
                 type="button"

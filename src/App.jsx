@@ -578,7 +578,7 @@ export function App() {
           notifiedOfferRejectsRef.current.add(`acc-${dbActive.row.id}`)
           playAlertTone('offer_accepted')
           showToast(
-            `DEAL CONFIRMED! Customer accepted ₹${dbActive.trip.fare} for ${dbActive.row.id} — Proceed to Pickup!`,
+            `Booking Successful (₹${dbActive.trip.fare})! Going to Pickup — Live Map opened.`,
             'success'
           )
           const nextQuotes = {
@@ -596,7 +596,11 @@ export function App() {
         }
         setState((prev) => ({
           ...prev,
-          activeTrip: prev.activeTrip || { ...dbActive.trip, status: 'Accepted' },
+          activeTrip: prev.activeTrip || {
+            ...dbActive.trip,
+            status: 'Accepted',
+            autoOpenMapTs: justAccepted ? Date.now() : 0,
+          },
           availableInquiries: [],
           activeTab: justAccepted && !prev.activeTrip ? 'navigation' : prev.activeTab,
         }))
