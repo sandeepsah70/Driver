@@ -755,6 +755,8 @@ export default function HospitalApp() {
         ? {
             ...r,
             status: 'Admitted',
+            hospitalOtpVerified: true,
+            hospitalOtpVerifiedAt: now,
             otpVerified: true,
             otpVerifiedAt: now,
             commissionSettled: true,
@@ -2087,7 +2089,8 @@ export default function HospitalApp() {
                 const pendingFee =
                   req.kind === 'Ambulance Order' ? 0 : calcHospitalCommissionFee(currentHospital)
                 const isAdmitted =
-                  req.otpVerified || req.status === 'Admitted' || req.status === 'Bed Confirmed'
+                  Boolean(req.hospitalOtpVerified || req.commissionSettled || req.status === 'Admitted')
+                const isCustOtpDone = Boolean(req.customerOtpVerified)
                 return (
                   <div
                     key={req.id}
@@ -2207,14 +2210,34 @@ export default function HospitalApp() {
                       )}
                     </div>
 
-                    {/* Customer ↔ Hospital OTP Match Box (Commission Deducts ONLY When OTP Matches) */}
+                    {/* Customer ↔ Hospital Dual OTP Match Box (Commission Deducts ONLY When Hospital Matches OTP) */}
                     {req.kind !== 'Ambulance Order' && (
-                      <div className="p-3 rounded-xl bg-white border border-slate-200">
+                      <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+                        <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
+                          <span
+                            className={`px-2 py-0.5 rounded-full ${
+                              isCustOtpDone
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            Customer OTP: {isCustOtpDone ? 'Verified ✓' : 'Pending'}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full ${
+                              isAdmitted
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            Hospital OTP: {isAdmitted ? 'Verified ✓' : 'Pending'}
+                          </span>
+                        </div>
                         {isAdmitted ? (
                           <div className="flex flex-wrap items-center justify-between gap-2 text-emerald-800">
                             <div className="font-extrabold inline-flex items-center gap-1.5">
                               <BadgeCheck className="w-4 h-4 text-emerald-600" />
-                              Customer OTP Matched • Patient Admitted
+                              Hospital OTP Matched • Patient Admitted
                             </div>
                             <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-extrabold">
                               Commission Settled: ₹{Number(req.commissionAmount ?? pendingFee)}
@@ -2483,12 +2506,21 @@ export default function HospitalApp() {
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      activePopupReq.otpVerified
+                      activePopupReq.customerOtpVerified
                         ? 'bg-emerald-100 text-emerald-700'
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
-                    OTP: {activePopupReq.otpVerified ? 'Verified ✓' : 'Pending'}
+                    Cust OTP: {activePopupReq.customerOtpVerified ? 'Verified ✓' : 'Pending'}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      activePopupReq.hospitalOtpVerified || activePopupReq.commissionSettled
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    Hosp OTP: {activePopupReq.hospitalOtpVerified || activePopupReq.commissionSettled ? 'Verified ✓' : 'Pending'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -243,10 +243,14 @@ export function CustomerBookingsScreen({
                   {(liveReq.admissionOtp || b.otp) &&
                     liveReq.kind !== 'Ambulance Order' &&
                     liveReq.status !== 'Cancelled' &&
-                    liveReq.status !== 'Rejected' && (
+                    liveReq.status !== 'Rejected' && (() => {
+                    const custOk = Boolean(liveReq.customerOtpVerified)
+                    const hospOk = Boolean(liveReq.hospitalOtpVerified || liveReq.commissionSettled || liveReq.status === 'Admitted')
+                    const bothOk = custOk && hospOk
+                    return (
                     <div
                       className={`px-3 py-2 rounded-lg border space-y-2 ${
-                        liveReq.otpVerified || liveReq.status === 'Admitted'
+                        hospOk
                           ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
                           : 'bg-amber-50 border-amber-300 text-amber-950'
                       }`}
@@ -254,21 +258,23 @@ export function CustomerBookingsScreen({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <span className="font-bold block">
-                            {liveReq.otpVerified || liveReq.status === 'Admitted'
-                              ? 'OTP Verification Status: Verified ✓'
-                              : 'Hospital Admission OTP (Pending Verification)'}
+                            {bothOk
+                              ? 'Both OTPs Verified (Customer + Hospital) ✓'
+                              : hospOk
+                              ? 'Hospital OTP Verified • Patient Admitted ✓'
+                              : custOk
+                              ? 'Customer OTP Verified ✓ — Share OTP at Hospital Desk'
+                              : 'Dual OTP Verification (Customer + Hospital)'}
                           </span>
-                          <span className="text-[10px] opacity-80">
-                            {liveReq.otpVerified || liveReq.status === 'Admitted'
-                              ? 'Synced live with Hospital Panel'
-                              : 'Enter OTP below or share at Hospital Desk'}
+                          <span className="text-[10px] opacity-85 block mt-0.5">
+                            Customer: <strong>{custOk ? 'Verified ✓' : 'Pending'}</strong> • Hospital: <strong>{hospOk ? 'Verified ✓' : 'Pending'}</strong>
                           </span>
                         </div>
                         <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-lime-300 font-mono font-extrabold text-sm tracking-widest">
                           {liveReq.admissionOtp || b.otp}
                         </span>
                       </div>
-                      {!(liveReq.otpVerified || liveReq.status === 'Admitted') && onVerifyHospitalOtp && (
+                      {!custOk && onVerifyHospitalOtp && (
                         <div className="flex gap-1.5">
                           <input
                             type="text"
@@ -294,7 +300,7 @@ export function CustomerBookingsScreen({
                           >
                             Verify OTP
                           </button>
-                          {onResendHospitalOtp && (
+                          {onResendHospitalOtp && !hospOk && (
                             <button
                               type="button"
                               onClick={() => onResendHospitalOtp(liveReq)}
@@ -306,7 +312,8 @@ export function CustomerBookingsScreen({
                         </div>
                       )}
                     </div>
-                  )}
+                    )
+                  })()}
                 </div>
               )}
 

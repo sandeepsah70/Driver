@@ -1305,19 +1305,38 @@ export default function CustomerApp() {
                 }
                 const nextReqs = hospitalRequests.map((r) =>
                   r.id === reqObj.id
-                    ? { ...r, otpVerified: true, otpVerifiedAt: Date.now(), status: r.status === 'Accepted' ? 'Bed Confirmed' : r.status }
+                    ? {
+                        ...r,
+                        customerOtpVerified: true,
+                        customerOtpVerifiedAt: Date.now(),
+                        // Legacy compatibility: full otpVerified only becomes true once Hospital also matches OTP
+                        otpVerified: Boolean(r.hospitalOtpVerified),
+                        status: r.hospitalOtpVerified
+                          ? 'Admitted'
+                          : r.status === 'Accepted'
+                          ? 'Accepted'
+                          : r.status,
+                      }
                     : r
                 )
                 setHospitalRequests(nextReqs)
                 await saveHospitalRequests(nextReqs)
                 playAlertTone('booking_confirmed')
-                showToast('Hospital OTP Verified! Booking Confirmed & synced.', 'success')
+                showToast('Customer OTP Verified! Ab Hospital Desk par yahi 4-digit OTP match karwayein.', 'success')
                 return true
               }}
               onResendHospitalOtp={async (reqObj) => {
                 const freshOtp = String(Math.floor(1000 + Math.random() * 9000))
                 const nextReqs = hospitalRequests.map((r) =>
-                  r.id === reqObj.id ? { ...r, admissionOtp: freshOtp, otpVerified: false } : r
+                  r.id === reqObj.id
+                    ? {
+                        ...r,
+                        admissionOtp: freshOtp,
+                        customerOtpVerified: false,
+                        hospitalOtpVerified: false,
+                        otpVerified: false,
+                      }
+                    : r
                 )
                 setHospitalRequests(nextReqs)
                 await saveHospitalRequests(nextReqs)
