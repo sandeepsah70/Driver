@@ -55,6 +55,7 @@ import {
 import {
   addClosedOrderId,
   awardDriverIncentiveIfEligible,
+  cancelBookingWithReason,
   claimBookingAtomicallyForDriver,
   confirmStartTripSliderOnServer,
   fetchBookingTelemetry,
@@ -77,6 +78,12 @@ import {
   verifyBookingStartOtpOnServer,
 } from './lib/supabaseClient'
 import { DEFAULT_ADMIN_CONFIG, mergeAdminConfig } from './admin/adminConfig'
+import {
+  computeDriverIncomeStats,
+  evaluateWalletEligibility,
+  formatDeadlineRemaining,
+  getISTDateKey,
+} from './lib/masterRules'
 import { playAlertTone } from './lib/bookingSettlement'
 import {
   closeOrderNotification,
@@ -396,6 +403,9 @@ export function App() {
             ...prev.driver,
             status: data.status || prev.driver.status,
             blockReason: meta.blockReason || '',
+            walletDeadlineIso: meta.walletDeadlineIso || '',
+            minRequiredBalance: meta.minRequiredBalance ?? null,
+            warningNote: meta.warningNote || '',
           },
           bankDetails:
             data.bank_details && Object.keys(data.bank_details).length > 0
@@ -1057,8 +1067,9 @@ export function App() {
     showToast('Customer notified: Driver Reached Pickup Location!', 'success')
   }
 
-  const handleDriverCancelTrip = async (trip) => {
+  const handleDriverCancelTrip = async (trip, reason = '') => {
     if (!trip?.id) return
+    const cleanReason = String(reason || '').trim()
     completingTripRef.current = true
     stopOrderRingtone()
     closeOrderNotification(trip.id)
@@ -1067,15 +1078,13 @@ export function App() {
     notifiedOrderIdsRef.current.add(String(trip.id))
     addClosedOrderId(trip.id)
     try {
-      await updateBookingDispatchState(trip.id, {
-        status: 'Cancelled',
-        stage: 'cancelled',
-      })
+      await cancelBookingWithReason(trip.id, cleanReason, 'driver')
       const cancelledRecord = {
         id: trip.id,
         bookingType: trip.bookingType || 'Local',
         dateLabel: 'Today, Cancelled',
         timestamp: Date.now(),
+        istDate: getISTDateKey(Date.now()),
         pickup: trip.pickup,
         drop: trip.drop,
         routeShort: `${String(trip.pickup || '').split(',')[0]} → ${String(trip.drop || '').split(',')[0]}`,
@@ -1084,6 +1093,8 @@ export function App() {
         distanceKm: trip.distanceKm || 0,
         durationMin: 0,
         fare: trip.fare || 0,
+        cancelReason: cleanReason,
+        cancelledBy: 'driver',
         status: 'Cancelled',
       }
       setState((prev) => ({
@@ -1094,7 +1105,7 @@ export function App() {
         activeTab: 'home',
         tripHistory: [cancelledRecord, ...prev.tripHistory.filter((h) => h.id !== cancelledRecord.id)],
       }))
-      showToast(`Booking ${trip.id} cancelled & moved to History. You are now Available!`, 'info')
+      showToast(`Booking ${trip.id} cancelled & reason sent to Customer.`, 'info')
     } finally {
       window.setTimeout(() => {
         completingTripRef.current = false
@@ -1194,6 +1205,7 @@ export function App() {
       bookingType: trip.bookingType || 'Local',
       dateLabel: 'Today, Completed',
       timestamp: Date.now(),
+      istDate: getISTDateKey(Date.now()),
       pickup: trip.pickup,
       drop: trip.drop,
       routeShort: `${String(trip.pickup || '').split(',')[0]} → ${String(trip.drop || '').split(',')[0]}`,
@@ -1233,34 +1245,38 @@ export function App() {
       breakdown: bd,
     }
 
-    setState((prev) => ({
-      ...prev,
-      activeTrip: null,
-      availableInquiries: prev.availableInquiries.filter((i) => i.id !== completedId),
-      sirenActive: false,
-      vehicle: {
-        ...prev.vehicle,
-        odometerKm: finalEndOdo,
-      },
-      lastCompletedTrip: completed,
-      todayEarnings: prev.todayEarnings + (settleRes.alreadySettled ? 0 : bd.driverEarning),
-      walletBalance: prev.walletBalance + (settleRes.alreadySettled ? 0 : bd.driverEarning),
-      weeklyTripsCount: prev.weeklyTripsCount + 1,
-      tripHistory: [completed, ...prev.tripHistory.filter((h) => h.id !== completed.id)],
-      transactions: [txn, ...prev.transactions.filter((tItem) => tItem.id !== txn.id)],
-      notifications: [
-        {
-          id: `NTF-DONE-${completed.id}`,
-          title: 'Trip Completed & Commission Settled',
-          subtitle: `Earned ₹${bd.driverEarning} (Total ₹${bd.totalAmount}, Comm -₹${bd.commissionDeducted})`,
-          time: 'Just now',
-          read: false,
-          targetTab: 'wallet',
+    setState((prev) => {
+      const nextHist = [completed, ...prev.tripHistory.filter((h) => h.id !== completed.id)]
+      const istStats = computeDriverIncomeStats(nextHist)
+      return {
+        ...prev,
+        activeTrip: null,
+        availableInquiries: prev.availableInquiries.filter((i) => i.id !== completedId),
+        sirenActive: false,
+        vehicle: {
+          ...prev.vehicle,
+          odometerKm: finalEndOdo,
         },
-        ...prev.notifications.filter((n) => n.id !== `NTF-LIVE-${completed.id}`),
-      ],
-      activeTab: 'trip_completed',
-    }))
+        lastCompletedTrip: completed,
+        todayEarnings: istStats.todayIncome,
+        walletBalance: prev.walletBalance + (settleRes.alreadySettled ? 0 : bd.driverEarning),
+        weeklyTripsCount: prev.weeklyTripsCount + 1,
+        tripHistory: nextHist,
+        transactions: [txn, ...prev.transactions.filter((tItem) => tItem.id !== txn.id)],
+        notifications: [
+          {
+            id: `NTF-DONE-${completed.id}`,
+            title: 'Trip Completed & Commission Settled',
+            subtitle: `Earned ₹${bd.driverEarning} (Total ₹${bd.totalAmount}, Comm -₹${bd.commissionDeducted})`,
+            time: 'Just now',
+            read: false,
+            targetTab: 'wallet',
+          },
+          ...prev.notifications.filter((n) => n.id !== `NTF-LIVE-${completed.id}`),
+        ],
+        activeTab: 'trip_completed',
+      }
+    })
 
     try {
       const driverId = state.driver?.driverId || 'DRV2026'
@@ -1326,13 +1342,22 @@ export function App() {
 
   const handleRateCustomer = (tripId, stars, tags, note) => {
     setState((prev) => {
-      const updatedTrip = prev.tripHistory.find((trp) => trp.id === tripId)
-      if (updatedTrip) {
+      const existing = prev.tripHistory.find((trp) => trp.id === tripId)
+      if (existing?.customerRatingGiven) {
+        return prev // Prevent duplicate rating for same trip (Phase 9)
+      }
+      if (existing) {
         syncDriverTrip(prev.driver?.driverId || 'DRV2026', {
-          ...updatedTrip,
+          ...existing,
           customerRatingGiven: stars,
         })
       }
+      upsertBookingTelemetry(tripId, {
+        driverToCustomerRating: Number(stars),
+        driverToCustomerTags: tags || [],
+        driverToCustomerFeedback: String(note || '').trim(),
+        driverRatedAt: Date.now(),
+      })
       return {
         ...prev,
         lastCompletedTrip:
@@ -1471,8 +1496,23 @@ export function App() {
     settings: 'Settings',
   }
 
+  const walletEligibility = evaluateWalletEligibility({
+    balance: state.walletBalance,
+    minRequiredBalance:
+      state.driver?.minRequiredBalance ??
+      driverAdminCfg?.systemSettings?.wallet?.minDriverBalanceToAccept ??
+      0,
+    deadlineIso: state.driver?.walletDeadlineIso || '',
+    isManuallyBlocked: String(state.driver?.status || '').toLowerCase() === 'blocked',
+  })
+
   const activeIncomingPopup =
-    state.screen === 'app' && state.isOnline && !state.activeTrip && !enterAmountInquiry && !quoteSuccessModal
+    state.screen === 'app' &&
+    state.isOnline &&
+    !state.activeTrip &&
+    walletEligibility.eligible &&
+    !enterAmountInquiry &&
+    !quoteSuccessModal
       ? state.availableInquiries.find(
           (i) =>
             i.isLiveCustomerOrder &&
@@ -1724,16 +1764,34 @@ export function App() {
               </button>
             </div>
           )}
-          {String(state.driver?.status || '').toLowerCase() === 'blocked' && (
+          {!walletEligibility.eligible && (
             <div className="mb-4 p-4 rounded-2xl bg-red-50 border-2 border-red-300 text-red-900 space-y-1">
               <div className="text-sm font-extrabold flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-red-600" />
-                Account Blocked — Recharge Pending
+                {walletEligibility.blockedByDeadline
+                  ? 'New Bookings Stopped — Wallet Deadline Expired'
+                  : 'Account Blocked — Recharge Pending'}
               </div>
               <div className="text-xs font-semibold">
-                {state.driver?.blockReason ||
-                  'Your subscription/wallet recharge is pending. Please recharge to resume receiving trips.'}
+                {walletEligibility.reason || state.driver?.blockReason}
               </div>
+            </div>
+          )}
+          {walletEligibility.eligible && walletEligibility.warning && (
+            <div className="mb-4 p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+              <span>
+                ⚠ {walletEligibility.reason}{' '}
+                {walletEligibility.remainingMs !== null
+                  ? `(${formatDeadlineRemaining(walletEligibility.remainingMs)})`
+                  : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => navigateTab('wallet')}
+                className="px-3 py-1 rounded-xl bg-amber-500 text-slate-950 font-extrabold cursor-pointer"
+              >
+                Recharge Wallet
+              </button>
             </div>
           )}
           {state.activeTab === 'home' && (

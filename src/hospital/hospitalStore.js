@@ -1,5 +1,6 @@
 import { HOSPITALS_LIST, REHAB_CENTERS_LIST } from '../customer/customerData'
 import { maskToVirtualPhone, supabase } from '../lib/supabaseClient'
+import { isHospitalEligibleForBookings } from '../lib/masterRules'
 
 export const HOSPITAL_ACCOUNTS_LOCAL_KEY = 'sai_seva_hospital_accounts_v1'
 export const HOSPITAL_REQUESTS_LOCAL_KEY = 'sai_seva_hospital_bed_requests_v1'
@@ -235,9 +236,8 @@ export async function saveHospitalRequests(requests) {
 export function buildHospitalQueue(selectedHospital, allHospitals) {
   const approvedOnline = allHospitals.filter(
     (h) =>
-      h.approvalStatus === 'Approved' &&
       h.isOnline !== false &&
-      Number(h.walletBalance ?? 0) > 0
+      isHospitalEligibleForBookings(h).eligible
   )
   const pool = approvedOnline
 

@@ -1006,6 +1006,7 @@ export function LiveTrackingScreen({
   onDoneToHome,
 }) {
   const [stars, setStars] = useState(5)
+  const [ratingFeedback, setRatingFeedback] = useState('')
   const [billNotice, setBillNotice] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatMsg, setChatMsg] = useState('')
@@ -1157,7 +1158,7 @@ export function LiveTrackingScreen({
         )}
 
         <div className="space-y-2 pt-1">
-          <div className="text-sm font-bold text-slate-800">Rate your ride</div>
+          <div className="text-sm font-bold text-slate-800">Rate your Driver (1–5 ★)</div>
           <div className="flex items-center justify-center gap-2">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
@@ -1174,12 +1175,18 @@ export function LiveTrackingScreen({
               </button>
             ))}
           </div>
+          <input
+            value={ratingFeedback}
+            onChange={(e) => setRatingFeedback(e.target.value)}
+            placeholder="Optional feedback about your driver..."
+            className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-xs outline-none focus:border-green-600"
+          />
         </div>
 
         <button
           type="button"
           onClick={() => {
-            onSubmitRating(completedBooking.id, stars)
+            onSubmitRating(completedBooking.id, stars, ratingFeedback)
             onDoneToHome()
           }}
           className="w-full py-3.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-base cursor-pointer"

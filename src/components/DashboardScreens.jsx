@@ -898,13 +898,13 @@ export function TripsScreen({
         </div>
       </div>
 
-      {/* Segmented Tabs: Active | Pending | Outstation | History */}
+      {/* Segmented Tabs: New | Confirmed/Ongoing | Completed | Cancelled (Phase 4) */}
       <div className="grid grid-cols-4 bg-white p-1 rounded-2xl border border-slate-200 shadow-2xs">
         {[
+          { id: 'available', label: `New (${state.activeTrip ? 0 : state.availableInquiries.length})` },
           { id: 'live', label: `Active (${state.activeTrip ? 1 : 0})` },
-          { id: 'available', label: `Pending (${state.activeTrip ? 0 : state.availableInquiries.length})` },
-          { id: 'outstation', label: `Outstation (${state.activeTrip ? 0 : outstationInquiries.length})` },
-          { id: 'history', label: `History (${state.tripHistory.length})` },
+          { id: 'completed', label: `Done (${state.tripHistory.filter((h) => h.status === 'Completed').length})` },
+          { id: 'cancelled', label: `Cancel (${state.tripHistory.filter((h) => h.status === 'Cancelled').length})` },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -998,9 +998,16 @@ export function TripsScreen({
           renderInquiryList(outstationInquiries)
         ))}
 
-      {subTab === 'history' && (
+      {(subTab === 'history' || subTab === 'completed' || subTab === 'cancelled') && (() => {
+        const filteredHist =
+          subTab === 'completed'
+            ? sortedHistory.filter((h) => h.status === 'Completed')
+            : subTab === 'cancelled'
+            ? sortedHistory.filter((h) => h.status === 'Cancelled')
+            : sortedHistory
+        return (
         <div className="space-y-3">
-          {sortedHistory.slice(0, visibleCount).map((trip) => (
+          {filteredHist.slice(0, visibleCount).map((trip) => (
             <div
               key={trip.id}
               onClick={() => setSelectedTrip(trip)}
@@ -1010,6 +1017,11 @@ export function TripsScreen({
                 <div>
                   <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
                     <span>{trip.dateLabel}</span>
+                    {trip.istDate && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-bold">
+                        IST: {trip.istDate}
+                      </span>
+                    )}
                     {trip.bookingType === 'Outstation' && (
                       <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
                         OUTSTATION
@@ -1018,14 +1030,15 @@ export function TripsScreen({
                   </div>
                   <div className="text-sm font-bold text-slate-900 mt-0.5">{trip.routeShort}</div>
                   <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
-                    <span>{trip.serviceType}</span>
+                    <span>{trip.patientName || 'Customer'}</span>
+                    <span>• {trip.serviceType}</span>
                     <span>• {trip.distanceKm} km</span>
-                    {trip.startOdometer != null && trip.endOdometer != null && (
-                      <span className="text-slate-600 font-medium">
-                        • Odo: {trip.startOdometer}→{trip.endOdometer} km
-                      </span>
-                    )}
                   </div>
+                  {trip.cancelReason && (
+                    <div className="mt-1 text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2 py-0.5 inline-block">
+                      Reason: {trip.cancelReason}
+                    </div>
+                  )}
                 </div>
                 <div className="text-right">
                   <div className="font-display font-extrabold text-base text-slate-900">
@@ -1053,7 +1066,13 @@ export function TripsScreen({
             </div>
           ))}
 
-          {visibleCount < sortedHistory.length && (
+          {filteredHist.length === 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+              No {subTab} trips found yet.
+            </div>
+          )}
+
+          {visibleCount < filteredHist.length && (
             <button
               type="button"
               onClick={() => setVisibleCount((c) => c + 4)}
@@ -1063,7 +1082,8 @@ export function TripsScreen({
             </button>
           )}
         </div>
-      )}
+        )
+      })()}
 
       {/* Trip Detail Modal */}
       {selectedTrip && (

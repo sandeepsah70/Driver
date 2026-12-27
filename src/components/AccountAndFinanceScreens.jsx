@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { AmbulanceIllustration, DriverAvatar } from './BrandAssets'
 import { computeDriverIncentiveProgress } from '../lib/incentiveUtils'
+import { computeDriverIncomeStats } from '../lib/masterRules'
 
 export function IncentivesScreen({ state, campaigns = [], claims = [] }) {
   const driverId = state.driver?.driverId || 'DRV2026'
@@ -198,11 +199,13 @@ export function WalletScreen({
   const [amount, setAmount] = useState('500')
   const [bankForm, setBankForm] = useState(state.bankDetails || {})
 
-  const completedTrips = (state.tripHistory || []).filter(
-    (t) => String(t.status || '').toLowerCase() === 'completed'
-  )
-  const totalEarnings = completedTrips.reduce((sum, t) => sum + Number(t.fare || 0), 0)
-  const monthlyEarnings = totalEarnings
+  const istStats = computeDriverIncomeStats(state.tripHistory || [])
+  const totalEarnings = istStats.totalIncome
+  const todayIstEarnings = istStats.todayIncome
+  const yesterdayIstEarnings = istStats.yesterdayIncome
+  const dateWiseEntries = Object.entries(istStats.dateWiseMap || {})
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, 10)
   const pendingBalance = (withdrawalRequests || [])
     .filter((w) => w.status === 'Pending')
     .reduce((sum, w) => sum + Number(w.amount || 0), 0)
@@ -221,13 +224,13 @@ export function WalletScreen({
 
   return (
     <div className="space-y-4">
-      {/* Earnings KPI Summary Grid (Point 4) */}
+      {/* Earnings KPI Summary Grid (Phases 4 & 7 — IST 12 AM reset) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
         {[
-          { label: 'Total Earnings', value: `₹${totalEarnings.toLocaleString('en-IN')}`, tone: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-          { label: "Today's Earnings", value: `₹${state.todayEarnings.toLocaleString('en-IN')}`, tone: 'bg-blue-50 border-blue-200 text-blue-800' },
-          { label: 'Monthly Earnings', value: `₹${monthlyEarnings.toLocaleString('en-IN')}`, tone: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
-          { label: 'Completed Bookings', value: String(completedTrips.length), tone: 'bg-slate-50 border-slate-200 text-slate-900' },
+          { label: `Today Income (IST)`, value: `₹${todayIstEarnings.toLocaleString('en-IN')}`, tone: 'bg-blue-50 border-blue-200 text-blue-800' },
+          { label: `Yesterday Income (IST)`, value: `₹${yesterdayIstEarnings.toLocaleString('en-IN')}`, tone: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
+          { label: 'Total Income', value: `₹${totalEarnings.toLocaleString('en-IN')}`, tone: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+          { label: 'Completed Bookings', value: String(istStats.completedCount), tone: 'bg-slate-50 border-slate-200 text-slate-900' },
           { label: 'Available Balance', value: `₹${state.walletBalance.toLocaleString('en-IN')}`, tone: 'bg-green-50 border-green-300 text-green-800' },
           { label: 'Pending Withdrawal', value: `₹${pendingBalance.toLocaleString('en-IN')}`, tone: 'bg-amber-50 border-amber-200 text-amber-800' },
         ].map((card) => (
@@ -237,6 +240,37 @@ export function WalletScreen({
           </div>
         ))}
       </div>
+
+      {/* Date-Wise Income History (IST 12:00 AM Rollover) */}
+      {dateWiseEntries.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display font-bold text-sm text-slate-900">
+              Daily Income Log (IST Midnight Reset)
+            </h3>
+            <span className="text-[10px] font-bold text-slate-500">
+              Today: {istStats.todayIstKey}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+            {dateWiseEntries.map(([dateKey, amt]) => (
+              <div
+                key={dateKey}
+                className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 flex items-center justify-between"
+              >
+                <span className="font-semibold text-slate-600">
+                  {dateKey === istStats.todayIstKey
+                    ? 'Today'
+                    : dateKey === istStats.yesterdayIstKey
+                    ? 'Yesterday'
+                    : dateKey}
+                </span>
+                <span className="font-extrabold text-emerald-700">₹{amt.toLocaleString('en-IN')}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Wallet Action Hero + Bank Account Summary */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4">

@@ -52,6 +52,11 @@ import {
   stopHospitalRingtone,
   unlockHospitalAudio,
 } from './hospitalStore'
+import { playAlertTone } from '../lib/bookingSettlement'
+import {
+  formatDeadlineRemaining,
+  isHospitalEligibleForBookings,
+} from '../lib/masterRules'
 
 export default function HospitalApp() {
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
@@ -98,6 +103,17 @@ export default function HospitalApp() {
     oxygenBeds: 12,
     generalBeds: 20,
     specialties: ['24x7 Emergency', 'Ayushman Bharat', 'ICU / Ventilator'],
+    logoDataUrl: '',
+    photos: [],
+    regDocName: '',
+    regDocDataUrl: '',
+    certDocName: '',
+    certDocDataUrl: '',
+    bankAccountHolder: '',
+    bankAccountNumber: '',
+    bankIfsc: '',
+    bankName: '',
+    upiId: '',
   })
 
   const [activeTab, setActiveTab] = useState('incoming') // 'incoming' | 'accepted' | 'missed' | 'book_ambulance' | 'wallet' | 'profile'
@@ -280,18 +296,23 @@ export default function HospitalApp() {
     [requests, currentHospitalId]
   )
 
-  // Ringtone sound controller: Rings ONLY while there is an incoming Waiting request for this logged-in hospital!
+  // Phase 10: Single-ring normal notification sound per new incoming bed request (no harsh repeating loop!)
+  const playedHospNotifIdsRef = React.useRef(new Set())
   useEffect(() => {
     if (!currentHospital || !soundEnabled || incomingForMe.length === 0) {
       stopHospitalRingtone()
       return
     }
-    const played = startHospitalRingtone()
-    setAudioBlocked(!played)
+    const fresh = incomingForMe.find((r) => !playedHospNotifIdsRef.current.has(r.id))
+    if (fresh) {
+      playedHospNotifIdsRef.current.add(fresh.id)
+      const ok = playAlertTone('new_booking')
+      setAudioBlocked(!ok)
+    }
     return () => {
       stopHospitalRingtone()
     }
-  }, [currentHospital, soundEnabled, incomingForMe.length])
+  }, [currentHospital, soundEnabled, incomingForMe])
 
   // Unlock browser audio on first pointer interaction
   useEffect(() => {
@@ -395,16 +416,34 @@ export default function HospitalApp() {
       ownerName: signupForm.ownerName.trim() || 'Hospital Director',
       coordinatorName: signupForm.coordinatorName.trim() || 'Duty Officer',
       specialties: signupForm.specialties || [],
+      logoDataUrl: signupForm.logoDataUrl || '',
+      photos: Array.isArray(signupForm.photos) ? signupForm.photos : [],
+      regDocName: signupForm.regDocName || '',
+      regDocDataUrl: signupForm.regDocDataUrl || '',
+      certDocName: signupForm.certDocName || '',
+      certDocDataUrl: signupForm.certDocDataUrl || '',
+      bankDetails: {
+        holderName: signupForm.bankAccountHolder || '',
+        accountNumber: signupForm.bankAccountNumber || '',
+        ifsc: String(signupForm.bankIfsc || '').toUpperCase(),
+        bankName: signupForm.bankName || '',
+        upiId: signupForm.upiId || '',
+      },
+      minRequiredBalance: 0,
+      walletDeadlineIso: '',
+      walletBalance: 0,
+      walletHistory: [],
       commissionPct: 5,
       isOnline: true,
-      approvalStatus: 'Approved',
+      // Phase 14: New registrations start Pending until Admin reviews docs & approves!
+      approvalStatus: 'Pending',
       createdAt: new Date().toISOString(),
     }
 
     const updated = await saveHospitalAccounts([...hospitals, newHospital])
     setHospitals(updated)
     loginHospital(newHospital)
-    showToast(`${newHospital.name} registered & live for customer bookings!`, 'success')
+    showToast(`${newHospital.name} submitted! Bookings activate once Admin verifies docs & approves.`, 'success')
   }
 
   const handleAcceptRequest = async (req) => {
@@ -921,6 +960,111 @@ export default function HospitalApp() {
                     })}
                   </div>
                 </div>
+
+                {/* Phase 14: Logo, Photos, Registration Docs, Certificates & Bank Details */}
+                <div className="sm:col-span-2 pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Hospital Logo</label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file || file.size > 2 * 1024 * 1024) return
+                        const reader = new FileReader()
+                        reader.onload = () => setSignupForm((p) => ({ ...p, logoDataUrl: String(reader.result || '') }))
+                        reader.readAsDataURL(file)
+                      }}
+                      className="w-full text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Hospital Photos (max 3)</label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files || []).slice(0, 3)
+                        files.forEach((file) => {
+                          if (file.size > 2 * 1024 * 1024) return
+                          const reader = new FileReader()
+                          reader.onload = () =>
+                            setSignupForm((p) => ({
+                              ...p,
+                              photos: [...(p.photos || []), { name: file.name, dataUrl: String(reader.result || '') }].slice(0, 3),
+                            }))
+                          reader.readAsDataURL(file)
+                        })
+                      }}
+                      className="w-full text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Registration Document</label>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file || file.size > 3 * 1024 * 1024) return
+                        const reader = new FileReader()
+                        reader.onload = () =>
+                          setSignupForm((p) => ({
+                            ...p,
+                            regDocName: file.name,
+                            regDocDataUrl: String(reader.result || ''),
+                          }))
+                        reader.readAsDataURL(file)
+                      }}
+                      className="w-full text-[11px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-600 block mb-1">Required Certificate (NABH/License)</label>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (!file || file.size > 3 * 1024 * 1024) return
+                        const reader = new FileReader()
+                        reader.onload = () =>
+                          setSignupForm((p) => ({
+                            ...p,
+                            certDocName: file.name,
+                            certDocDataUrl: String(reader.result || ''),
+                          }))
+                        reader.readAsDataURL(file)
+                      }}
+                      className="w-full text-[11px]"
+                    />
+                  </div>
+                  <input
+                    value={signupForm.bankAccountHolder}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, bankAccountHolder: e.target.value }))}
+                    placeholder="Bank Account Holder Name"
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <input
+                    value={signupForm.bankAccountNumber}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, bankAccountNumber: e.target.value }))}
+                    placeholder="Bank Account Number"
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <input
+                    value={signupForm.bankIfsc}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, bankIfsc: e.target.value }))}
+                    placeholder="IFSC Code"
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                  <input
+                    value={signupForm.upiId}
+                    onChange={(e) => setSignupForm((p) => ({ ...p, upiId: e.target.value }))}
+                    placeholder="UPI ID (optional)"
+                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  />
+                </div>
               </div>
 
               {authError && (
@@ -1273,22 +1417,36 @@ export default function HospitalApp() {
           />
         )}
 
-        {activeTab === 'wallet' && (
+        {activeTab === 'wallet' && (() => {
+          const hElig = isHospitalEligibleForBookings(currentHospital, nowMs)
+          return (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 max-w-xl">
+            {!hElig.eligible && (
+              <div className="rounded-xl bg-rose-50 border-2 border-rose-300 p-3 text-xs font-bold text-rose-800">
+                ⛔ New bookings stopped: {hElig.reason}
+              </div>
+            )}
+            {hElig.eligible && hElig.warning && (
+              <div className="rounded-xl bg-amber-50 border-2 border-amber-300 p-3 text-xs font-bold text-amber-900">
+                ⚠ {hElig.reason} {hElig.remainingMs !== null ? `(${formatDeadlineRemaining(hElig.remainingMs)})` : ''}
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="font-display font-bold text-base text-slate-900">
                   Hospital Wallet &amp; Booking Credits
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Keep wallet balance above ₹0 to continue receiving Customer Bed Bookings
+                  Min Required: ₹{Number(currentHospital.minRequiredBalance ?? 0).toLocaleString('en-IN')} • Commission: {currentHospital.commissionPct ?? 5}% + ₹{currentHospital.commissionFixed ?? 0} Fixed
                 </p>
               </div>
               <div className="text-right">
                 <div className="text-[11px] font-bold text-slate-400">Available Balance</div>
                 <div
                   className={`text-2xl font-extrabold ${
-                    Number(currentHospital.walletBalance ?? 0) > 0 ? 'text-emerald-700' : 'text-rose-600'
+                    Number(currentHospital.walletBalance ?? 0) >= Number(currentHospital.minRequiredBalance ?? 0)
+                      ? 'text-emerald-700'
+                      : 'text-rose-600'
                   }`}
                 >
                   ₹{Number(currentHospital.walletBalance ?? 0).toLocaleString('en-IN')}
@@ -1396,7 +1554,8 @@ export default function HospitalApp() {
               </div>
             )}
           </div>
-        )}
+          )
+        })()}
 
         {activeTab === 'accepted' && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">

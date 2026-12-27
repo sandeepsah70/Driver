@@ -266,11 +266,17 @@ export default function CustomerApp() {
           }
           if (!notifiedCancelIdsRef.current.has(activeId)) {
             notifiedCancelIdsRef.current.add(activeId)
+            const reasonText = String(tel?.cancelReason || '').trim()
             playAlertTone('order_cancelled')
-            triggerBrowserNotification('Your Order Cancelled', `Booking ${activeId} was cancelled.`)
+            triggerBrowserNotification(
+              'Your Order Cancelled',
+              `Booking ${activeId} was cancelled${reasonText ? `: ${reasonText}` : '.'}`
+            )
             setCancelledPopup({
               id: activeId,
               driverName: tel?.driverName || row?.driver_name || 'Driver',
+              reason: reasonText,
+              cancelledBy: tel?.cancelledBy || 'driver',
             })
           }
           return {
@@ -1093,14 +1099,22 @@ export default function CustomerApp() {
                   showToast('Offer rejected & reason sent to driver.', 'info')
                 }
               }}
-              onSubmitRating={(bookingId, stars) => {
+              onSubmitRating={(bookingId, stars, feedback = '') => {
                 setState((p) => {
                   const rated = p.bookings.find((b) => b.id === bookingId)
+                  if (rated?.ratingGiven) return p // prevent duplicate ratings for same trip!
                   if (rated) syncCustomerBooking(p.user, { ...rated, ratingGiven: stars })
+                  upsertBookingTelemetry(bookingId, {
+                    customerToDriverRating: Number(stars),
+                    customerToDriverFeedback: String(feedback || '').trim(),
+                    customerRatedAt: Date.now(),
+                  })
                   return {
                     ...p,
                     bookings: p.bookings.map((b) =>
-                      b.id === bookingId ? { ...b, ratingGiven: stars } : b
+                      b.id === bookingId
+                        ? { ...b, ratingGiven: stars, ratingFeedback: String(feedback || '').trim() }
+                        : b
                     ),
                   }
                 })
@@ -1535,6 +1549,16 @@ export default function CustomerApp() {
                 Booking ID: <strong>{cancelledPopup.id}</strong> was cancelled by{' '}
                 {cancelledPopup.driverName}. Please book another ambulance if needed.
               </p>
+              {cancelledPopup.reason && (
+                <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-left text-xs mt-2">
+                  <span className="text-[10px] font-extrabold uppercase text-red-700 block">
+                    Cancellation Reason
+                  </span>
+                  <span className="font-bold text-slate-900 break-words">
+                    {cancelledPopup.reason}
+                  </span>
+                </div>
+              )}
             </div>
             <button
               type="button"

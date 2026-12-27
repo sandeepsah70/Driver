@@ -19,7 +19,6 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Siren,
   Star,
   User,
   X,
@@ -37,9 +36,7 @@ import {
 } from '../lib/supabaseClient'
 import {
   AMBULANCE_CATALOG,
-  getVehicleMedicalSpecs,
   HELPLINE_NUMBER,
-  HOSPITAL_ALL_11_AMBULANCES,
   HOSPITALS_LIST,
   REHAB_CENTERS_LIST,
   SOS_NUMBER,
@@ -983,8 +980,7 @@ export function BedBookingScreen({
   const [docFileDataUrl, setDocFileDataUrl] = useState('')
   const [docFileType, setDocFileType] = useState('')
   const [paymentScheme, setPaymentScheme] = useState('Cash') // 'Cash' | 'Ayushman' | 'Insurance'
-  const [selectedHospitalVehicleId, setSelectedHospitalVehicleId] = useState('bls_eeco')
-  const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | 'book_ambulance' | null
+  const [pendingAction, setPendingAction] = useState(null) // 'reserve_only' | null
 
   const liveHospitals =
     Array.isArray(dynamicHospitals) && dynamicHospitals.length > 0
@@ -1350,91 +1346,7 @@ export function BedBookingScreen({
               </div>
             </div>
 
-            {/* All 11 Hospital Ambulance Categories with Complete Medical Specs */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                <span>Select Ambulance (If Booking Bed + Ambulance Together)</span>
-                <span className="text-[10px] text-emerald-700 font-extrabold">All 11 Types</span>
-              </label>
-              <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
-                {HOSPITAL_ALL_11_AMBULANCES.map((veh) => {
-                  const specs = getVehicleMedicalSpecs(veh)
-                  const isPicked = selectedHospitalVehicleId === veh.id
-                  const isBusy = bookedVehicleNames.includes(String(veh.name || '').toLowerCase())
-                  return (
-                    <button
-                      key={veh.id}
-                      type="button"
-                      onClick={() => setSelectedHospitalVehicleId(veh.id)}
-                      className={`w-full p-2.5 rounded-xl border text-left transition cursor-pointer space-y-1.5 ${
-                        isPicked
-                          ? 'border-2 border-green-600 bg-emerald-50/50'
-                          : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <AmbulanceIllustration className="w-10 h-6 shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-slate-900 truncate">
-                              {veh.name}
-                            </div>
-                            <div className="text-[10px] text-slate-500 truncate">
-                              {specs.model} • {specs.patientCapacity}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-extrabold text-slate-900">
-                            ₹{Number(veh.price).toLocaleString('en-IN')}
-                          </div>
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                              isBusy
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {isBusy ? 'Unavailable' : 'Available'}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-1 text-[9px] font-bold">
-                        <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                          {specs.acType}
-                        </span>
-                        {specs.hasOxygen && (
-                          <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700">O₂</span>
-                        )}
-                        {specs.hasICU && (
-                          <span className="px-1.5 py-0.5 rounded bg-red-50 text-red-700">ICU</span>
-                        )}
-                        {specs.hasVentilator && (
-                          <span className="px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">
-                            Ventilator
-                          </span>
-                        )}
-                        {specs.hasCardiacMonitor && (
-                          <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800">
-                            Cardiac
-                          </span>
-                        )}
-                        {specs.hasNICU && (
-                          <span className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700">
-                            NICU
-                          </span>
-                        )}
-                        <span className="text-slate-500">
-                          • {selectedPlace.distanceKm || veh.distanceKm} km • {specs.driverInfo}
-                        </span>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <div className="pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1448,53 +1360,37 @@ export function BedBookingScreen({
                   }
                   setPendingAction('reserve_only')
                 }}
-                className="py-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+                className="w-full py-3.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm cursor-pointer flex items-center justify-center gap-2 shadow-sm"
               >
-                <ShieldCheck className="w-4 h-4 text-lime-300" />
-                Reserve Bed
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (!patientName.trim()) {
-                    showToast('Please enter Patient Name', 'error')
-                    return
-                  }
-                  if (docMode === 'with_document' && !docFileName) {
-                    showToast('Please upload document or select No Document', 'error')
-                    return
-                  }
-                  setPendingAction('book_ambulance')
-                }}
-                className="py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-bold text-xs sm:text-sm cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-              >
-                <Navigation className="w-4 h-4" />
-                Book Ambulance
+                <ShieldCheck className="w-4 h-4 text-lime-200" />
+                Bed Reserve Booking
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Fare & Booking Notice Popup for Hospital / Ambulance */}
+      {/* Confirmation Popup for Bed Reservation */}
       {pendingAction && selectedPlace && (
         <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center gap-2.5">
-              <span className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <Siren className="w-5 h-5" />
+              <span className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5" />
               </span>
               <div>
                 <h3 className="font-display font-bold text-base text-slate-900">
-                  {pendingAction === 'reserve_only' ? 'Confirm Bed Reservation' : 'Confirm Ambulance Booking'}
+                  Confirm Bed Reserve Booking
                 </h3>
                 <p className="text-[11px] text-slate-500">{selectedPlace.name}</p>
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-950 leading-relaxed">
-              Fare will be changed based on actual time and distance. This amount is not fixed and may change according to time or distance.
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 space-y-1">
+              <div>Patient: <strong className="text-slate-900">{patientName.trim()}</strong></div>
+              <div>Condition: <strong className="text-slate-900">{disease.trim() || 'General Care'}</strong></div>
+              <div>Payment: <strong className="text-slate-900">{paymentScheme}</strong></div>
+              <div>Document: <strong className="text-slate-900">{docFileName || 'No Document'}</strong></div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -1508,10 +1404,6 @@ export function BedBookingScreen({
               <button
                 type="button"
                 onClick={() => {
-                  const action = pendingAction
-                  const chosenAmb =
-                    HOSPITAL_ALL_11_AMBULANCES.find((v) => v.id === selectedHospitalVehicleId) ||
-                    HOSPITAL_ALL_11_AMBULANCES[0]
                   setPendingAction(null)
                   onConfirmBed({
                     hospital: selectedPlace,
@@ -1523,8 +1415,8 @@ export function BedBookingScreen({
                     docFileDataUrl,
                     docFileType,
                     paymentScheme,
-                    goToAmbulance: action === 'book_ambulance',
-                    linkedVehicle: action === 'book_ambulance' ? chosenAmb : null,
+                    goToAmbulance: false,
+                    linkedVehicle: null,
                   })
                   setSelectedPlace(null)
                   setPatientName('')
@@ -1535,7 +1427,7 @@ export function BedBookingScreen({
                 }}
                 className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
               >
-                OK, Proceed
+                OK, Reserve Bed
               </button>
             </div>
           </div>

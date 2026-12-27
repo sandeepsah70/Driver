@@ -402,6 +402,9 @@ export function ActiveNavigationScreen({
   const [dropOtpInput, setDropOtpInput] = useState('')
   const [verifyingDropOtp, setVerifyingDropOtp] = useState(false)
   const [dropOtpError, setDropOtpError] = useState('')
+  const [cancelTripModalOpen, setCancelTripModalOpen] = useState(false)
+  const [driverCancelReason, setDriverCancelReason] = useState('')
+  const [driverCancelError, setDriverCancelError] = useState('')
   const [chatOpen, setChatOpen] = useState(false)
   const [chatText, setChatText] = useState('')
   const [chatMessages, setChatMessages] = useState([])
@@ -923,10 +926,14 @@ export function ActiveNavigationScreen({
               onCancelTrip && (
                 <button
                   type="button"
-                  onClick={() => onCancelTrip(trip)}
+                  onClick={() => {
+                    setDriverCancelReason('')
+                    setDriverCancelError('')
+                    setCancelTripModalOpen(true)
+                  }}
                   className="w-full py-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-bold text-xs cursor-pointer"
                 >
-                  Cancel Booking (Unlock Driver)
+                  Cancel Booking (Reason Required)
                 </button>
               )
             )}
@@ -1002,6 +1009,61 @@ export function ActiveNavigationScreen({
               Complete Trip &amp; Generate Bill
             </button>
           )}
+        </div>
+      )}
+
+      {/* Mandatory Driver Cancellation Reason Modal (Phase 2) */}
+      {cancelTripModalOpen && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900">
+                Driver Cancellation Reason *
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                Reason likhna zaroori hai — ye Customer aur Admin Panel dono mein dikhega.
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={driverCancelReason}
+              onChange={(e) => {
+                setDriverCancelReason(e.target.value)
+                setDriverCancelError('')
+              }}
+              placeholder="e.g. Vehicle breakdown / Traffic block / Tyre puncture..."
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-red-500 resize-none"
+            />
+            {driverCancelError && (
+              <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {driverCancelError}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCancelTripModalOpen(false)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Keep Trip
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const clean = driverCancelReason.trim()
+                  if (clean.length < 3) {
+                    setDriverCancelError('Please enter at least 3 characters.')
+                    return
+                  }
+                  setCancelTripModalOpen(false)
+                  onCancelTrip(trip, clean)
+                }}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer"
+              >
+                Submit &amp; Cancel
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

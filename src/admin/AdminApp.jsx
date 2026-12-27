@@ -29,6 +29,14 @@ import {
 import { AdminDashboardView, AdminDriversSection } from './AdminDashboardAndDrivers'
 import { AdminIncentivesSection } from './AdminIncentivesSection'
 import {
+  AdminCustomerManagementSection,
+  AdminHospitalDocsAndWalletSection,
+  AdminRatingsAuditSection,
+  AdminVehicleMonitorSection,
+  AdminWalletDeadlinesSection,
+} from './AdminMasterOpsSections'
+import { fetchBookingTelemetryMap } from '../lib/supabaseClient'
+import {
   DEFAULT_HOSPITALS,
   fetchHospitalAccounts,
   fetchHospitalRequests,
@@ -75,6 +83,7 @@ export default function AdminApp() {
   const [drivers, setDrivers] = useState([])
   const [customers, setCustomers] = useState([])
   const [customerBookings, setCustomerBookings] = useState([])
+  const [telemetryMap, setTelemetryMap] = useState({})
   const [driverTrips, setDriverTrips] = useState([])
   const [transactions, setTransactions] = useState([])
   const [hospitals, setHospitals] = useState(DEFAULT_HOSPITALS)
@@ -141,6 +150,7 @@ export default function AdminApp() {
       } finally {
         setLoading(false)
       }
+      fetchBookingTelemetryMap().then((m) => setTelemetryMap(m || {})).catch(() => {})
     },
     [showToast]
   )
@@ -800,7 +810,10 @@ export default function AdminApp() {
           { id: 'fleet_drivers', label: 'Assign Gadi / Fleet' },
           { id: 'drivers_blocked', label: 'Blocked' },
           { id: 'drivers_withdrawals', label: 'Withdrawals & Bank' },
+          { id: 'wallet_deadlines', label: 'Wallet Deadlines' },
+          { id: 'vehicle_monitor', label: 'Live Vehicles & GPS' },
           { id: 'incentives_manage', label: 'Incentive Campaigns' },
+          { id: 'ratings_audit', label: 'Dual Ratings Audit' },
           { id: 'drivers_ratings', label: 'Ratings' },
         ],
       },
@@ -839,6 +852,7 @@ export default function AdminApp() {
         icon: Building2,
         tabs: [
           { id: 'hospitals_manage', label: `Hospitals & Wallet (${hospitals.length})` },
+          { id: 'hospitals_wallet_docs', label: 'Docs, Approval & Deadlines' },
           { id: 'geofencing', label: 'Geofencing Zones' },
         ],
       },
@@ -1281,9 +1295,116 @@ export default function AdminApp() {
               />
             )}
 
+            {activeView === 'wallet_deadlines' && (
+              <AdminWalletDeadlinesSection
+                drivers={drivers}
+                config={config}
+                onAdjustDriverWallet={handleAdjustDriverWallet}
+                onSaveDriverDeadline={async (drv, { minRequiredBalance, walletDeadlineIso }) => {
+                  const updatedDocs = {
+                    ...(drv.documents || {}),
+                    _adminMeta: {
+                      ...(drv.documents?._adminMeta || {}),
+                      minRequiredBalance,
+                      walletDeadlineIso,
+                    },
+                  }
+                  const { error } = await supabase
+                    .from('drivers')
+                    .update({ documents: updatedDocs, updated_at: new Date().toISOString() })
+                    .eq('id', drv.id)
+                  if (error) {
+                    showToast('Failed to save driver wallet deadline', 'error')
+                    return
+                  }
+                  setDrivers((prev) =>
+                    prev.map((d) => (d.id === drv.id ? { ...d, documents: updatedDocs } : d))
+                  )
+                  showToast(`Wallet deadline updated for ${drv.name}`, 'success')
+                }}
+                onSendWarningNotification={(drv, minReq) =>
+                  saveAdminConfig(
+                    {
+                      ...config,
+                      customNotifications: [
+                        {
+                          id: `NTF-WARN-${Date.now()}`,
+                          target: drv.name,
+                          title: 'Low Wallet Balance Warning',
+                          message: `Please maintain min ₹${minReq} balance before deadline to avoid auto-stop of new bookings.`,
+                          sentAt: new Date().toLocaleString('en-IN'),
+                        },
+                        ...(config.customNotifications || []),
+                      ],
+                    },
+                    `Warning notification sent to ${drv.name}`
+                  )
+                }
+              />
+            )}
+
+            {activeView === 'vehicle_monitor' && (
+              <AdminVehicleMonitorSection drivers={drivers} config={config} />
+            )}
+
+            {activeView === 'ratings_audit' && (
+              <AdminRatingsAuditSection
+                customerBookings={customerBookings}
+                telemetryMap={telemetryMap}
+              />
+            )}
+
+            {activeView === 'users_list' && (
+              <AdminCustomerManagementSection
+                customers={customers}
+                customerBookings={customerBookings}
+                hospitalRequests={hospitalRequests}
+                telemetryMap={telemetryMap}
+                transactions={transactions}
+                onAdjustCustomerWallet={handleAdjustCustomerWallet}
+              />
+            )}
+
+            {activeView === 'hospitals_wallet_docs' && (
+              <AdminHospitalDocsAndWalletSection
+                hospitals={hospitals}
+                hospitalRequests={hospitalRequests}
+                onUpdateHospital={async (updatedHosp) => {
+                  const updated = await saveHospitalAccounts(
+                    hospitals.map((x) => (x.id === updatedHosp.id ? { ...x, ...updatedHosp } : x))
+                  )
+                  setHospitals(updated)
+                  showToast(`Updated ${updatedHosp.name}`, 'success')
+                }}
+                onApproveHospital={async (h) => {
+                  const updated = await saveHospitalAccounts(
+                    hospitals.map((x) =>
+                      x.id === h.id ? { ...x, approvalStatus: 'Approved', declinedReason: '' } : x
+                    )
+                  )
+                  setHospitals(updated)
+                  showToast(`Hospital ${h.name} Approved!`, 'success')
+                }}
+                onRejectHospital={async (h, reason) => {
+                  const updated = await saveHospitalAccounts(
+                    hospitals.map((x) =>
+                      x.id === h.id ? { ...x, approvalStatus: 'Disapproved', declinedReason: reason } : x
+                    )
+                  )
+                  setHospitals(updated)
+                  showToast(`Hospital ${h.name} Rejected`, 'error')
+                }}
+              />
+            )}
+
             {!activeView.startsWith('dashboard') &&
               !activeView.startsWith('drivers_') &&
               activeView !== 'incentives_manage' &&
+              activeView !== 'wallet_deadlines' &&
+              activeView !== 'vehicle_monitor' &&
+              activeView !== 'ratings_audit' &&
+              activeView !== 'users_list' &&
+              activeView !== 'hospitals_wallet_docs' &&
               !activeView.startsWith('config_') &&
               !activeView.startsWith('master_') && (
                 <AdminTripsAndUsersSection
