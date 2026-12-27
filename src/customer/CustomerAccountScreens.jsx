@@ -178,16 +178,37 @@ export function CustomerBookingsScreen({
               </div>
 
               {liveReq && (
-                <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2 text-[11px]">
+                <div
+                  className={`p-2.5 rounded-xl border space-y-2 text-[11px] ${
+                    liveReq.status === 'Cancelled' || liveReq.status === 'Rejected'
+                      ? 'bg-red-50/80 border-red-200'
+                      : 'bg-blue-50/70 border-blue-200'
+                  }`}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-blue-900">
+                      <span
+                        className={`font-bold ${
+                          liveReq.status === 'Cancelled' || liveReq.status === 'Rejected'
+                            ? 'text-red-800'
+                            : 'text-blue-900'
+                        }`}
+                      >
                         {liveReq.status === 'Admitted' || liveReq.otpVerified
                           ? `Admitted & OTP Verified (${liveReq.acceptedHospitalName || liveReq.targetHospitalName})`
                           : liveReq.status === 'Accepted'
                           ? `Confirmed: ${liveReq.acceptedHospitalName}`
+                          : liveReq.status === 'Cancelled'
+                          ? `Cancelled by Hospital (${liveReq.cancelledHospitalName || liveReq.acceptedHospitalName || liveReq.targetHospitalName})`
+                          : liveReq.status === 'Rejected'
+                          ? `Rejected by Hospital (${liveReq.rejectedHospitalName || liveReq.targetHospitalName})`
                           : `Active Queue: ${liveReq.targetHospitalName}`}
                       </span>
+                      {(liveReq.status === 'Cancelled' || liveReq.status === 'Rejected') && liveReq.cancelReason && (
+                        <span className="block text-red-700 font-semibold mt-0.5">
+                          Reason: {liveReq.cancelReason}
+                        </span>
+                      )}
                       {liveReq.missedHospitals?.length > 0 && (
                         <span className="block text-slate-500">
                           Forwarded after 2 min from {liveReq.missedHospitals.map((m) => m.hospitalName).join(', ')}
@@ -210,7 +231,10 @@ export function CustomerBookingsScreen({
                     )}
                   </div>
 
-                  {(liveReq.admissionOtp || b.otp) && liveReq.kind !== 'Ambulance Order' && (
+                  {(liveReq.admissionOtp || b.otp) &&
+                    liveReq.kind !== 'Ambulance Order' &&
+                    liveReq.status !== 'Cancelled' &&
+                    liveReq.status !== 'Rejected' && (
                     <div
                       className={`px-3 py-2 rounded-lg border space-y-2 ${
                         liveReq.otpVerified || liveReq.status === 'Admitted'

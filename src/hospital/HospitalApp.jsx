@@ -39,6 +39,8 @@ import {
   respondToRentalFareOffer,
   supabase,
   triggerBrowserNotification,
+  updateBookingDispatchState,
+  upsertBookingTelemetry,
 } from '../lib/supabaseClient'
 import { GoogleLiveAmbulanceMap, InAppNavigationModal } from '../components/CityMap'
 import { HELPLINE_NUMBER } from '../customer/customerData'
@@ -163,6 +165,10 @@ export default function HospitalApp() {
   const [hospAmbOrders, setHospAmbOrders] = useState([])
   const [hospAmbTelemetry, setHospAmbTelemetry] = useState({})
   const [hospNavModal, setHospNavModal] = useState(null)
+  const [cancelModal, setCancelModal] = useState(null) // { type: 'hamb' | 'bed', item }
+  const [cancelReasonText, setCancelReasonText] = useState('')
+  const [cancelReasonErr, setCancelReasonErr] = useState('')
+  const [cancelBusy, setCancelBusy] = useState(false)
   const [hospOfferBusy, setHospOfferBusy] = useState(false)
   const [hospRejectMode, setHospRejectMode] = useState(false)
   const [hospRejectReason, setHospRejectReason] = useState('')
@@ -758,16 +764,91 @@ export default function HospitalApp() {
     setRequests(nextReqs)
     await saveHospitalRequests(nextReqs)
     if (req.kind !== 'Ambulance Order') {
-      await supabase
-        .from('customer_bookings')
-        .update({
-          status: 'Rejected',
-          driver_name: `${currentHospital.name} (Rejected)`,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', req.bookingId || req.id)
+      await updateBookingDispatchState(req.bookingId || req.id, {
+        status: 'Rejected',
+        stage: 'cancelled',
+        driver_name: `${currentHospital.name} (Rejected)`,
+      })
     }
     showToast(`Request ${req.id} marked Rejected. Customer notified instantly.`, 'info')
+  }
+
+  const handleConfirmHospitalCancel = async () => {
+    if (!cancelModal?.item || cancelBusy) return
+    const reason = cancelReasonText.trim()
+    if (reason.length < 3) {
+      setCancelReasonErr('Please enter cancellation reason (min 3 characters).')
+      return
+    }
+    setCancelBusy(true)
+    setCancelReasonErr('')
+    syncGuardTsRef.current = Date.now()
+    stopHospitalRingtone()
+    const now = Date.now()
+    const { type, item } = cancelModal
+    try {
+      if (type === 'hamb') {
+        await Promise.all([
+          updateBookingDispatchState(item.id, {
+            status: 'Cancelled',
+            stage: 'cancelled',
+          }),
+          upsertBookingTelemetry(item.id, {
+            cancelReason: reason,
+            cancelledBy: 'hospital',
+            cancelledByName: currentHospital?.name || 'Hospital',
+            cancelledAt: now,
+            bookingTimelineStatus: `Cancelled by Hospital: ${reason}`,
+          }),
+        ])
+        setHospAmbOrders((prev) =>
+          prev.map((o) => (o.id === item.id ? { ...o, status: 'Cancelled', stage: 'cancelled' } : o))
+        )
+        setHospAmbTelemetry((prev) => ({
+          ...prev,
+          [item.id]: { ...(prev[item.id] || {}), cancelReason: reason, cancelledBy: 'hospital' },
+        }))
+        setCancelModal(null)
+        setCancelReasonText('')
+        showToast(`Ambulance Order ${item.id} cancelled. Driver unlocked & notified.`, 'info')
+      } else {
+        markBedHandled(item.id)
+        const nextReqs = requests.map((r) =>
+          r.id === item.id
+            ? {
+                ...r,
+                status: 'Cancelled',
+                cancelledBy: 'hospital',
+                cancelledHospitalId: currentHospital.id,
+                cancelledHospitalName: currentHospital.name,
+                cancelReason: reason,
+                updatedAt: now,
+              }
+            : r
+        )
+        setRequests(nextReqs)
+        await saveHospitalRequests(nextReqs)
+        await Promise.all([
+          updateBookingDispatchState(item.bookingId || item.id, {
+            status: 'Cancelled',
+            stage: 'cancelled',
+            driver_name: `${currentHospital.name} (Cancelled)`,
+          }),
+          upsertBookingTelemetry(item.bookingId || item.id, {
+            cancelReason: reason,
+            cancelledBy: 'hospital',
+            cancelledByName: currentHospital?.name || 'Hospital',
+            cancelledAt: now,
+            bookingTimelineStatus: `Cancelled by Hospital: ${reason}`,
+          }),
+        ])
+        setCancelModal(null)
+        setCancelReasonText('')
+        showToast(`Bed Booking ${item.id} cancelled. Customer notified with reason.`, 'info')
+      }
+    } finally {
+      setCancelBusy(false)
+    }
   }
 
   const handleManualForward = async (req) => {
@@ -1711,33 +1792,52 @@ export default function HospitalApp() {
         {activeTab === 'accepted' && (
           <div className="space-y-4">
             {/* Confirmed / Live Tracked Hospital Ambulance Orders */}
-            {hospAmbOrders.filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || ''))).length > 0 && (
+            {hospAmbOrders.filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Cancelled', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || ''))).length > 0 && (
               <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
                 <h3 className="font-display font-bold text-base text-slate-900">
                   Ambulance Orders &amp; Live Tracking
                 </h3>
                 <div className="space-y-3">
                   {hospAmbOrders
-                    .filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || '')))
+                    .filter((o) => ['Accepted', 'Ongoing', 'Arrived', 'Completed', 'Cancelled', 'Fare Offered', 'Pending Fare Offer'].includes(String(o.status || '')))
                     .map((ord) => {
                       const tel = hospAmbTelemetry[ord.id] || {}
                       const isConfirmed =
                         ['Accepted', 'Ongoing', 'Arrived', 'Completed'].includes(String(ord.status || '')) ||
                         tel.rentalOfferStatus === 'accepted'
-                      const isClosed = ord.status === 'Completed' || ord.status === 'Cancelled'
+                      const isCancelled = ord.status === 'Cancelled'
+                      const isClosed = ord.status === 'Completed' || isCancelled
                       const fareVal = tel.agreedFare ?? ord.fare
                       return (
-                        <div key={ord.id} className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs space-y-2.5">
+                        <div
+                          key={ord.id}
+                          className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
+                            isCancelled
+                              ? 'border-red-200 bg-red-50/40'
+                              : 'border-emerald-200 bg-emerald-50/40'
+                          }`}
+                        >
                           <div className="flex flex-wrap justify-between gap-2">
                             <div>
                               <div className="font-extrabold text-slate-900">
                                 {ord.id} • {ord.category} • {tel.vehicleModel || ord.vehicle_name}
                               </div>
                               <div className="text-[11px] text-slate-600">{ord.pickup} → {ord.drop_location}</div>
+                              {isCancelled && tel.cancelReason && (
+                                <div className="text-[11px] font-bold text-red-700 mt-1">
+                                  Cancel Reason: {tel.cancelReason}
+                                </div>
+                              )}
                             </div>
                             <div className="text-right">
-                              <div className="font-extrabold text-emerald-700 text-sm">₹{Number(fareVal || 0).toLocaleString('en-IN')}</div>
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
+                              <div className={`font-extrabold text-sm ${isCancelled ? 'text-red-700' : 'text-emerald-700'}`}>
+                                ₹{Number(fareVal || 0).toLocaleString('en-IN')}
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-white text-[10px] font-bold ${
+                                  isCancelled ? 'bg-red-600' : 'bg-emerald-600'
+                                }`}
+                              >
                                 {ord.status === 'Accepted' ? 'Booking Confirmed' : ord.status}
                               </span>
                             </div>
@@ -1755,17 +1855,47 @@ export default function HospitalApp() {
                                   heightClass="h-44 sm:h-52"
                                 />
                               </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setHospNavModal({ order: ord, tel })}
+                                  className="w-full py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                                >
+                                  <MapPin className="w-3.5 h-3.5" />
+                                  Navigate to Pickup Location (In-App Map)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCancelReasonText('')
+                                    setCancelReasonErr('')
+                                    setCancelModal({ type: 'hamb', item: ord })
+                                  }}
+                                  className="w-full py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                  Cancel Booking
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          {!isConfirmed && !isClosed && (
+                            <div className="flex justify-end">
                               <button
                                 type="button"
-                                onClick={() => setHospNavModal({ order: ord, tel })}
-                                className="w-full py-2 rounded-xl bg-[#0B5ED7] hover:bg-blue-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                                onClick={() => {
+                                  setCancelReasonText('')
+                                  setCancelReasonErr('')
+                                  setCancelModal({ type: 'hamb', item: ord })
+                                }}
+                                className="px-3.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-extrabold text-xs inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <MapPin className="w-3.5 h-3.5" />
-                                Navigate to Pickup Location (In-App Map)
+                                <X className="w-3.5 h-3.5" />
+                                Cancel Order
                               </button>
                             </div>
                           )}
-                          {isConfirmed && (
+                          {isConfirmed && !isCancelled && (
                             <div className="rounded-lg bg-white border border-emerald-200 p-2.5 grid grid-cols-2 gap-1.5 text-[11px]">
                               <div><span className="text-slate-400 block">Driver Name</span><strong>{tel.driverName || ord.driver_name}</strong></div>
                               <div><span className="text-slate-400 block">Driver Contact</span><strong className="font-mono text-emerald-700">{tel.driverVirtualPhone || ord.driver_phone || maskPhoneToVirtual(HELPLINE_NUMBER)}</strong></div>
@@ -1825,18 +1955,33 @@ export default function HospitalApp() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVirtualCallModal({
-                            number: req.virtualNumber,
-                            name: req.customerProfile?.name || req.patientName,
-                          })
-                        }
-                        className="px-3.5 py-2 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                      >
-                        <PhoneCall className="w-3.5 h-3.5" /> Call Virtual No
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVirtualCallModal({
+                              number: req.virtualNumber,
+                              name: req.customerProfile?.name || req.patientName,
+                            })
+                          }
+                          className="px-3.5 py-2 rounded-lg bg-[#0B4DD8] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5" /> Call Virtual No
+                        </button>
+                        {!isAdmitted && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelReasonText('')
+                              setCancelReasonErr('')
+                              setCancelModal({ type: 'bed', item: req })
+                            }}
+                            className="px-3.5 py-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" /> Cancel Booking
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {/* Customer Uploaded Document Box */}
@@ -2365,10 +2510,27 @@ export default function HospitalApp() {
                         return
                       }
                       playAlertTone('booking_confirmed')
-                      setDismissedHospOfferIds((p) => [...p, activeHospDriverOffer.offer.offerId])
+                      const acceptedOrdId = activeHospDriverOffer.order.id
+                      const acceptedOffer = activeHospDriverOffer.offer
+                      setHospAmbOrders((prev) =>
+                        prev.map((o) =>
+                          o.id === acceptedOrdId
+                            ? {
+                                ...o,
+                                status: 'Accepted',
+                                stage: 'accepted',
+                                fare: res.fare,
+                                driver_id: acceptedOffer.driverId,
+                                driver_name: acceptedOffer.driverName,
+                                vehicle_number: acceptedOffer.vehicleNumber || o.vehicle_number,
+                              }
+                            : o
+                        )
+                      )
+                      setDismissedHospOfferIds((p) => [...p, acceptedOffer.offerId])
                       setActiveTab('accepted')
                       showToast(
-                        `Deal Done (₹${res.fare})! Driver ${activeHospDriverOffer.offer.driverName} confirmed.`,
+                        `Deal Done (₹${res.fare})! Driver ${acceptedOffer.driverName} confirmed.`,
                         'success'
                       )
                     } finally {
@@ -2559,6 +2721,58 @@ export default function HospitalApp() {
             : 0.25
         }
       />
+
+      {/* Hospital Accepted Booking Mandatory Cancel Reason Modal */}
+      {cancelModal && (
+        <div className="fixed inset-0 z-[75] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl border-2 border-red-500 space-y-3.5">
+            <div>
+              <h3 className="font-display text-lg font-extrabold text-slate-900">
+                Cancel {cancelModal.type === 'hamb' ? 'Ambulance Order' : 'Bed Booking'}
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500 mt-0.5">
+                {cancelModal.item.id} • Cancel reason likhna zaroori hai —{' '}
+                {cancelModal.type === 'hamb'
+                  ? 'Driver turant unlock aur notify ho jayega.'
+                  : 'Customer ko instantly notify kiya jayega.'}
+              </p>
+            </div>
+            <textarea
+              rows={3}
+              value={cancelReasonText}
+              onChange={(e) => {
+                setCancelReasonText(e.target.value)
+                setCancelReasonErr('')
+              }}
+              placeholder="e.g. Patient discharged / Bed unavailable / Booking error..."
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-red-500 resize-none"
+            />
+            {cancelReasonErr && (
+              <div className="text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
+                {cancelReasonErr}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => setCancelModal(null)}
+                className="py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs cursor-pointer"
+              >
+                Keep Booking
+              </button>
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={handleConfirmHospitalCancel}
+                className="py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer disabled:opacity-60"
+              >
+                {cancelBusy ? 'Cancelling...' : 'Confirm Cancel'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Virtual Number Call Bridge Modal */}
       {virtualCallModal && (
