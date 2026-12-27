@@ -609,18 +609,22 @@ export default function CustomerApp() {
       shiftingBoys: Number(state.addons.shiftingBoys || 0),
       patientShifting: false,
       bedShifting: false,
-      patientAge: cat === 'ICU' ? state.addons.patientAge : null,
-      freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
+      patientAge: cat === 'ICU' || cat === 'Outstation' ? state.addons.patientAge : null,
+      freezerBox:
+        cat === 'Dead Body' || cat === 'Outstation' ? Boolean(state.addons.freezerBox) : false,
       customerNotes: String(state.addons.customerNotes || '').trim(),
       addons: {
         oxygen: Boolean(state.addons.oxygen),
         ac: Boolean(state.addons.ac),
         shiftingBoys: Number(state.addons.shiftingBoys || 0),
-        freezerBox: cat === 'Dead Body' ? state.addons.freezerBox : false,
-        patientAge: cat === 'ICU' ? state.addons.patientAge : null,
+        freezerBox:
+          cat === 'Dead Body' || cat === 'Outstation' ? Boolean(state.addons.freezerBox) : false,
+        deadBodySupport:
+          cat === 'Outstation' ? Boolean(state.addons.deadBodySupport) : false,
+        patientAge: cat === 'ICU' || cat === 'Outstation' ? state.addons.patientAge : null,
         customerNotes: String(state.addons.customerNotes || '').trim(),
       },
-      deadBodySupport: false,
+      deadBodySupport: cat === 'Outstation' ? Boolean(state.addons.deadBodySupport) : false,
       customerName: opts.patientNameOverride || state.user.name,
       customerPhone: state.user.mobile,
       fare: totalFare,

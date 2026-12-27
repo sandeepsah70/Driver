@@ -72,6 +72,7 @@ export function BookAmbulanceScreen({
   const oxygenPrice = Number(addonPricing.oxygenPrice ?? 250)
   const shiftingBoyPrice = Number(addonPricing.shiftingBoyPrice ?? 300)
   const fridgeBoxPrice = Number(addonPricing.fridgeBoxPrice ?? 500)
+  const deadBodySupportPrice = Number(addonPricing.deadBodySupportPrice ?? 600)
   const swargathPrice = Number(addonPricing.swargathSpecialVanPrice ?? 1800)
   const icuVentPrice = Number(addonPricing.icuVentilatorPrice ?? 3500)
   const nicuPrice = Number(addonPricing.nicuAmbulancePrice ?? 4200)
@@ -135,8 +136,27 @@ export function BookAmbulanceScreen({
   const sizePool = AMBULANCE_SIZE_VEHICLES.map(resolveSizeVehicle).filter(Boolean)
 
   let allModeVehicles = []
-  if (cat === 'BLS' || cat === 'Outstation' || cat === 'Rental') {
+  if (cat === 'BLS' || cat === 'Rental') {
     allModeVehicles = sizePool
+  } else if (cat === 'Outstation') {
+    allModeVehicles = [
+      ...sizePool,
+      {
+        ...SWARGATH_SPECIAL_VAN,
+        price: swargathPrice,
+        perKmRate: 30,
+        maxKm: 0,
+        withinLimit: true,
+      },
+      ...ICU_TWO_VEHICLES.map((v) => ({
+        ...v,
+        subCategory: 'Ventilator',
+        price: v.icuKind === 'nicu' ? nicuPrice : icuVentPrice,
+        perKmRate: v.perKmDefault,
+        maxKm: 0,
+        withinLimit: true,
+      })),
+    ]
   } else if (cat === 'Dead Body') {
     allModeVehicles = [
       ...sizePool,
@@ -158,11 +178,14 @@ export function BookAmbulanceScreen({
     }))
   }
 
-  // Point 3: Patient Age rule for Ventilator / ICU (AUTOMATIC selection — no manual force!)
+  // Patient Age rule for Ventilator / ICU (works inside BOTH ICU and Outstation!)
   const ageStr = String(state.addons.patientAge ?? '').trim()
   const ageNum = ageStr === '' ? null : Number(ageStr)
   const ageRecommendedIcuId =
-    cat === 'ICU' && ageNum !== null && Number.isFinite(ageNum) && ageNum >= 0
+    (cat === 'ICU' || cat === 'Outstation') &&
+    ageNum !== null &&
+    Number.isFinite(ageNum) &&
+    ageNum >= 0
       ? ageNum < 10
         ? 'nicu_amb'
         : 'icu_winger'
@@ -203,7 +226,12 @@ export function BookAmbulanceScreen({
     addonsTotal += oxygenPrice
   }
   if (cat !== 'ICU' && state.addons.ac) addonsTotal += acPrice
-  if (cat === 'Dead Body' && state.addons.freezerBox) addonsTotal += fridgeBoxPrice
+  if ((cat === 'Dead Body' || cat === 'Outstation') && state.addons.freezerBox) {
+    addonsTotal += fridgeBoxPrice
+  }
+  if (cat === 'Outstation' && state.addons.deadBodySupport) {
+    addonsTotal += deadBodySupportPrice
+  }
   const shiftingCount = Number(state.addons.shiftingBoys || 0)
   addonsTotal += shiftingCount * shiftingBoyPrice
 
@@ -469,7 +497,7 @@ export function BookAmbulanceScreen({
               title: 'Big Ambulance',
               subtitle: 'Tempo Traveller / Winger',
             },
-            ...(cat === 'Dead Body'
+            ...(cat === 'Dead Body' || cat === 'Outstation'
               ? [
                   {
                     key: 'Swargath Special Van',
@@ -540,6 +568,82 @@ export function BookAmbulanceScreen({
               </button>
             )
           })}
+
+          {/* Outstation: Ventilator Ambulance (Age < 10 -> N-ICU, Age 10+ -> ICU Ambulance with Ventilator) */}
+          {cat === 'Outstation' && (() => {
+            const icuAutoVeh = ageRecommendedIcuId
+              ? allModeVehicles.find((v) => v.id === ageRecommendedIcuId)
+              : null
+            const isIcuSelected = icuAutoVeh && chosenVehicle?.id === icuAutoVeh.id
+            const icuDisplayPrice = icuAutoVeh ? getVehicleTotalPrice(icuAutoVeh) : icuVentPrice
+            return (
+              <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-display font-extrabold text-[15px] text-slate-900 leading-tight">
+                      Ventilator Ambulance
+                    </div>
+                    <div className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                      Age &lt; 10 → N-ICU • Age 10+ → ICU with Ventilator
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={state.addons.patientAge || ''}
+                    onChange={(e) => {
+                      const raw = e.target.value
+                      onChangeAddonField('patientAge', raw)
+                      const n = Number(raw)
+                      if (raw !== '' && Number.isFinite(n) && n >= 0) {
+                        onSelectVehicle(n < 10 ? 'nicu_amb' : 'icu_winger')
+                      }
+                    }}
+                    placeholder="Age"
+                    className="w-20 px-2.5 py-2 rounded-xl border-2 border-rose-300 bg-white text-center text-sm font-extrabold outline-none focus:border-rose-600 shrink-0"
+                  />
+                </div>
+
+                {icuAutoVeh ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectVehicle(icuAutoVeh.id)}
+                    className={`w-full rounded-xl border-2 px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer transition ${
+                      isIcuSelected
+                        ? 'border-rose-600 bg-white shadow-xs'
+                        : 'border-rose-200 bg-white/80 hover:border-rose-400'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-extrabold text-rose-900 truncate">
+                        {icuAutoVeh.name}
+                      </div>
+                      <div className="text-[10px] font-semibold text-slate-500">
+                        Auto-selected for Age {ageNum} yrs
+                      </div>
+                    </div>
+                    <div className="flex flex-col items-end shrink-0 gap-1">
+                      <span className="font-display font-extrabold text-sm text-slate-950 leading-none">
+                        ₹{icuDisplayPrice.toLocaleString('en-IN')}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-lg text-[10px] font-extrabold ${
+                          isIcuSelected ? 'bg-rose-600 text-white' : 'bg-slate-900 text-white'
+                        }`}
+                      >
+                        {isIcuSelected ? 'Selected ✓' : 'Select'}
+                      </span>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="text-[11px] font-semibold text-rose-800 bg-white/80 border border-rose-200 rounded-xl px-3 py-2">
+                    Enter Patient Age above to auto-select N-ICU or ICU Ambulance with Ventilator.
+                  </div>
+                )}
+              </div>
+            )
+          })()}
         </div>
       )}
 
@@ -571,7 +675,7 @@ export function BookAmbulanceScreen({
             </div>
           )}
 
-          {cat === 'Dead Body' && (
+          {(cat === 'Dead Body' || cat === 'Outstation') && (
             <div className="py-2.5 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center">
@@ -587,6 +691,31 @@ export function BookAmbulanceScreen({
                 onClick={() => onToggleAddon('freezerBox')}
                 className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
                   state.addons.freezerBox
+                    ? 'bg-indigo-700 justify-end'
+                    : 'bg-slate-300 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow" />
+              </button>
+            </div>
+          )}
+
+          {cat === 'Outstation' && (
+            <div className="py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+                  <Box className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">Dead Body</div>
+                  <div className="text-[11px] text-slate-500">+₹{deadBodySupportPrice}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleAddon('deadBodySupport')}
+                className={`w-12 h-7 rounded-full p-1 transition flex items-center cursor-pointer ${
+                  state.addons.deadBodySupport
                     ? 'bg-indigo-700 justify-end'
                     : 'bg-slate-300 justify-start'
                 }`}
