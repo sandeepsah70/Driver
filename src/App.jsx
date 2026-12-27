@@ -2243,8 +2243,8 @@ export function App() {
           )}
         </main>
 
-        {/* Sticky Mobile Bottom Navigation */}
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        {/* Sticky Mobile Bottom Navigation (safe-area & 320px-friendly) */}
+        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
           {bottomNav.map((item) => {
             const Icon = item.icon
             const active = state.activeTab === item.id
@@ -2253,12 +2253,12 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`py-1 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
+                className={`py-1 px-0.5 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
                   active ? 'text-[#16A34A]' : 'text-slate-500'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-bold">{item.label}</span>
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="text-[10px] font-bold truncate max-w-full leading-tight">{item.label}</span>
               </button>
             )
           })}
