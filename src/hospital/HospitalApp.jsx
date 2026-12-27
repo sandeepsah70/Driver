@@ -102,7 +102,11 @@ export default function HospitalApp() {
   }, [hospitals])
   const [currentHospitalId, setCurrentHospitalId] = useState(() => {
     try {
-      return sessionStorage.getItem(HOSPITAL_SESSION_KEY) || ''
+      return (
+        sessionStorage.getItem(HOSPITAL_SESSION_KEY) ||
+        localStorage.getItem(HOSPITAL_SESSION_KEY) ||
+        ''
+      )
     } catch {
       return ''
     }
@@ -471,6 +475,7 @@ export default function HospitalApp() {
     })
     try {
       sessionStorage.setItem(HOSPITAL_SESSION_KEY, hosp.id)
+      localStorage.setItem(HOSPITAL_SESSION_KEY, hosp.id)
     } catch {
       // ignore
     }
@@ -483,18 +488,21 @@ export default function HospitalApp() {
     unlockHospitalAudio()
     const idf = loginIdentifier.trim().toLowerCase()
     const digits = idf.replace(/\D/g, '')
-    const found = hospitals.find(
-      (h) =>
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits
+    const found = hospitals.find((h) => {
+      const hDigits = String(h.mobile || '').replace(/\D/g, '')
+      return (
         String(h.email || '').toLowerCase() === idf ||
-        String(h.mobile || '').replace(/\D/g, '').endsWith(digits || '___') ||
-        String(h.id || '').toLowerCase() === idf
-    )
+        String(h.id || '').toLowerCase() === idf ||
+        (last10.length >= 6 && hDigits.endsWith(last10))
+      )
+    })
     if (!found) {
-      setAuthError('Hospital account not found. Please Sign Up or check Email/Mobile.')
+      setAuthError('Hospital account not found. Please Sign Up or check Email/Mobile/Hospital ID.')
       return
     }
-    if (found.password !== loginPassword) {
-      setAuthError('Incorrect password (Default demo password: Hospital@123)')
+    if (String(found.password || '').trim() !== loginPassword.trim()) {
+      setAuthError('Incorrect password. Please check and try again.')
       return
     }
     if (found.approvalStatus === 'Disapproved') {
@@ -791,6 +799,7 @@ export default function HospitalApp() {
     setCurrentHospitalId('')
     try {
       sessionStorage.removeItem(HOSPITAL_SESSION_KEY)
+      localStorage.removeItem(HOSPITAL_SESSION_KEY)
     } catch {
       // ignore
     }

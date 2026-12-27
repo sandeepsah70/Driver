@@ -210,6 +210,9 @@ export function App() {
   const [cancelReasonPopup, setCancelReasonPopup] = useState(null) // { id, reason }
   const [driverAdminCfg, setDriverAdminCfg] = useState(DEFAULT_ADMIN_CONFIG)
   const [ringingOrderId, setRingingOrderId] = useState(null)
+  const [popupRemainingSec, setPopupRemainingSec] = useState(120)
+  const popupDeadlinesRef = React.useRef({})
+  const [expiredPopupIds, setExpiredPopupIds] = useState([])
   const [notifPerm, setNotifPerm] = useState(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   )
@@ -769,6 +772,49 @@ export function App() {
       stopOrderRingtone()
     }
   }, [activeRingingOrder])
+
+  // 2-Minute (120s) countdown for incoming Driver Booking Popup (always unconditional hook!)
+  const earlyActivePopupId =
+    state.screen === 'app' &&
+    state.isOnline &&
+    !state.activeTrip &&
+    !enterAmountInquiry &&
+    !quoteSuccessModal
+      ? state.availableInquiries.find(
+          (i) =>
+            i.isLiveCustomerOrder &&
+            !dismissedPopupIds.includes(i.id) &&
+            !expiredPopupIds.includes(i.id) &&
+            sentQuotesMap[i.id]?.status !== 'pending_customer_approval'
+        )?.id || null
+      : null
+
+  useEffect(() => {
+    if (!earlyActivePopupId) return
+    if (!popupDeadlinesRef.current[earlyActivePopupId]) {
+      popupDeadlinesRef.current[earlyActivePopupId] = Date.now() + 120 * 1000
+    }
+    const tick = () => {
+      const rem = Math.max(
+        0,
+        Math.ceil((popupDeadlinesRef.current[earlyActivePopupId] - Date.now()) / 1000)
+      )
+      setPopupRemainingSec(rem)
+      if (rem <= 0) {
+        stopOrderRingtone()
+        setRingingOrderId((cur) => (cur === earlyActivePopupId ? null : cur))
+        setExpiredPopupIds((prev) =>
+          prev.includes(earlyActivePopupId) ? prev : [...prev, earlyActivePopupId]
+        )
+      }
+    }
+    const timer = window.setInterval(tick, 1000)
+    const initTimer = window.setTimeout(tick, 0)
+    return () => {
+      window.clearInterval(timer)
+      window.clearTimeout(initTimer)
+    }
+  }, [earlyActivePopupId])
 
   useEffect(() => {
     const unlock = () => {
@@ -1517,9 +1563,14 @@ export function App() {
           (i) =>
             i.isLiveCustomerOrder &&
             !dismissedPopupIds.includes(i.id) &&
+            !expiredPopupIds.includes(i.id) &&
             sentQuotesMap[i.id]?.status !== 'pending_customer_approval'
         )
       : null
+
+  const popupMm = String(Math.floor(popupRemainingSec / 60)).padStart(2, '0')
+  const popupSs = String(popupRemainingSec % 60).padStart(2, '0')
+  const popupPct = Math.max(0, Math.min(100, Math.round((popupRemainingSec / 120) * 100)))
 
   return (
     <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#F3F5F7] text-slate-900 flex">
@@ -2197,6 +2248,17 @@ export function App() {
                 </div>
               </div>
               <div className="text-right shrink-0">
+                <div className="flex items-center justify-end gap-1.5 mb-0.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
+                      popupRemainingSec <= 30
+                        ? 'bg-red-600 text-white animate-pulse'
+                        : 'bg-slate-900 text-lime-300'
+                    }`}
+                  >
+                    ⏱ {popupMm}:{popupSs}
+                  </span>
+                </div>
                 <div className="text-lg sm:text-xl font-extrabold text-green-700 leading-none">
                   ₹{activeIncomingPopup.fare}
                 </div>
@@ -2204,6 +2266,16 @@ export function App() {
                   {activeIncomingPopup.id}
                 </div>
               </div>
+            </div>
+
+            {/* 2-Minute Countdown Progress Bar */}
+            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden shrink-0">
+              <div
+                className={`h-full transition-all duration-1000 ${
+                  popupRemainingSec <= 30 ? 'bg-red-600' : 'bg-[#16A34A]'
+                }`}
+                style={{ width: `${popupPct}%` }}
+              />
             </div>
 
             {/* Compact Details Block (All visible in 1 screen) */}

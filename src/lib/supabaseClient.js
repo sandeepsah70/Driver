@@ -254,7 +254,7 @@ export async function registerDriverWithPassword({ driver, vehicle, docs }) {
     return { ok: false, error: 'Password must be at least 6 characters.' }
   }
 
-  // Enforce unique mobile number & prevent duplicate registration
+  // Enforce unique mobile number within Driver role (Customer & Driver use isolated auth aliases/tables)
   const status = await checkPortalPhoneStatus('driver', p10)
   if (status?.ok && status.exists) {
     return {
@@ -264,12 +264,6 @@ export async function registerDriverWithPassword({ driver, vehicle, docs }) {
         : 'This mobile number is registered but OTP verification is pending. Please verify OTP.',
       needsOtpVerification: !status.verified,
       phone10: p10,
-    }
-  }
-  if (status?.ok && status.exists_in_other_role) {
-    return {
-      ok: false,
-      error: 'This mobile number is already registered as a Customer. Use a separate number for Driver account.',
     }
   }
 
@@ -383,12 +377,6 @@ export async function loginDriverWithPassword(mobile, password) {
   })
   if (authErr || !authData?.user?.id) {
     const st = await checkPortalPhoneStatus('driver', p10)
-    if (st?.ok && st.exists_in_other_role && !st.exists) {
-      return {
-        ok: false,
-        error: 'This number belongs to a Customer account. Drivers must register separately.',
-      }
-    }
     if (st?.ok && !st.exists) {
       return { ok: false, error: 'Mobile number is not registered as a Driver. Please Sign Up first.' }
     }
@@ -481,12 +469,6 @@ export async function registerCustomerWithPassword({ name, mobile, password, ema
       phone10: p10,
     }
   }
-  if (status?.ok && status.exists_in_other_role) {
-    return {
-      ok: false,
-      error: 'This mobile number is registered as a Driver. Use a separate number for Customer account.',
-    }
-  }
 
   const emailAlias = getRoleAuthEmail('customer', p10)
   const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -573,12 +555,6 @@ export async function loginCustomerWithPassword(mobile, password) {
   })
   if (authErr || !authData?.user?.id) {
     const st = await checkPortalPhoneStatus('customer', p10)
-    if (st?.ok && st.exists_in_other_role && !st.exists) {
-      return {
-        ok: false,
-        error: 'This number belongs to a Driver account. Customers must register separately.',
-      }
-    }
     if (st?.ok && !st.exists) {
       return { ok: false, error: 'Mobile number is not registered as a Customer. Please Sign Up first.' }
     }
