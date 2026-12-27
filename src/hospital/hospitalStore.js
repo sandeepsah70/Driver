@@ -212,9 +212,40 @@ export async function fetchHospitalRequests() {
   return merged
 }
 
+function pruneHospitalRequests(requests) {
+  if (!Array.isArray(requests)) return []
+  const now = Date.now()
+  const sorted = [...requests].sort((a, b) => Number(b?.createdAt || 0) - Number(a?.createdAt || 0))
+  const keepActive = sorted.filter((r) =>
+    r && ['Waiting', 'Accepted'].includes(String(r.status || ''))
+  )
+  const keepOther = sorted
+    .filter((r) => r && !['Waiting', 'Accepted'].includes(String(r.status || '')))
+    .slice(0, Math.max(10, 35 - keepActive.length))
+  const mergedMap = new Map()
+  for (const r of [...keepActive, ...keepOther]) {
+    if (!r?.id || mergedMap.has(r.id)) continue
+    const st = String(r.status || '')
+    const isOldOrClosed =
+      ['Escalated', 'Cancelled', 'Rejected', 'Missed'].includes(st) ||
+      now - Number(r.updatedAt || r.createdAt || 0) > 6 * 60 * 60 * 1000
+    // Strip large base64 doc payloads from closed/old requests so Supabase stays fast (<60KB)
+    mergedMap.set(
+      r.id,
+      isOldOrClosed && r.docFileDataUrl
+        ? { ...r, docFileDataUrl: '', docFileStripped: true }
+        : r
+    )
+  }
+  return Array.from(mergedMap.values()).sort(
+    (a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)
+  )
+}
+
 export async function saveHospitalRequests(requests) {
+  const pruned = pruneHospitalRequests(requests)
   try {
-    localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(requests))
+    localStorage.setItem(HOSPITAL_REQUESTS_LOCAL_KEY, JSON.stringify(pruned))
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel('sai_seva_orders_channel')
       ch.postMessage({ type: 'HOSPITAL_REQ_SYNC' })
@@ -226,13 +257,13 @@ export async function saveHospitalRequests(requests) {
   try {
     await supabase.from('admin_settings').upsert({
       key: 'hospital_bed_requests',
-      value: JSON.stringify(requests),
+      value: JSON.stringify(pruned),
       updated_at: new Date().toISOString(),
     })
   } catch {
     // non-blocking
   }
-  return requests
+  return pruned
 }
 
 export function buildHospitalQueue(selectedHospital, allHospitals) {

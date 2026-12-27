@@ -773,11 +773,18 @@ export function App() {
     }
   }, [activeRingingOrder])
 
+  // STRICT 1-AT-A-TIME LOCK: Also pause incoming popups while Driver has an active Price Quote waiting approval
+  const hasPendingQuoteOrder =
+    state.availableInquiries.some(
+      (i) => sentQuotesMap[i.id]?.status === 'pending_customer_approval'
+    )
+
   // 2-Minute (120s) countdown for incoming Driver Booking Popup (always unconditional hook!)
   const earlyActivePopupId =
     state.screen === 'app' &&
     state.isOnline &&
     !state.activeTrip &&
+    !hasPendingQuoteOrder &&
     !enterAmountInquiry &&
     !quoteSuccessModal
       ? state.availableInquiries.find(
@@ -1556,6 +1563,7 @@ export function App() {
     state.screen === 'app' &&
     state.isOnline &&
     !state.activeTrip &&
+    !hasPendingQuoteOrder &&
     walletEligibility.eligible &&
     !enterAmountInquiry &&
     !quoteSuccessModal

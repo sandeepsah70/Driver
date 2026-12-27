@@ -201,64 +201,74 @@ export default function HospitalApp() {
     }, 3000)
   }, [])
 
-  const syncAll = useCallback(async () => {
+  const lastCfgSyncTsRef = React.useRef(0)
+
+  const syncAll = useCallback(async (forceCfg = false) => {
     const startedAt = Date.now()
+    const shouldFetchCfg = forceCfg || startedAt - lastCfgSyncTsRef.current > 30000
     const [accts, reqs, cfgRes] = await Promise.all([
       fetchHospitalAccounts(),
       fetchHospitalRequests(),
-      supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle(),
+      shouldFetchCfg
+        ? supabase.from('admin_settings').select('value').eq('key', 'admin_panel_config').maybeSingle()
+        : Promise.resolve(null),
     ])
     // Ignore stale poll responses if a local accept/OTP/wallet mutation happened after this fetch began
     if (syncGuardTsRef.current > startedAt) return
     setHospitals(accts)
     setRequests(reqs)
-    let rawCfg = cfgRes?.data?.value
-    if (typeof rawCfg === 'string') {
-      try {
-        rawCfg = JSON.parse(rawCfg)
-      } catch {
-        rawCfg = null
+    if (shouldFetchCfg) {
+      lastCfgSyncTsRef.current = startedAt
+      let rawCfg = cfgRes?.data?.value
+      if (typeof rawCfg === 'string') {
+        try {
+          rawCfg = JSON.parse(rawCfg)
+        } catch {
+          rawCfg = null
+        }
       }
-    }
-    if (!rawCfg) {
-      try {
-        const local = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
-        if (local) rawCfg = JSON.parse(local)
-      } catch {
-        // ignore
+      if (!rawCfg) {
+        try {
+          const local = localStorage.getItem(ADMIN_CONFIG_LOCAL_KEY)
+          if (local) rawCfg = JSON.parse(local)
+        } catch {
+          // ignore
+        }
       }
-    }
-    if (rawCfg) {
-      const merged = mergeAdminConfig(rawCfg)
-      setAdminConfig(merged)
-      if (merged?.systemSettings?.mapFirebase?.googleMapsApiKey !== undefined) {
-        saveGoogleMapsApiKey(merged.systemSettings.mapFirebase.googleMapsApiKey)
+      if (rawCfg) {
+        const merged = mergeAdminConfig(rawCfg)
+        setAdminConfig(merged)
+        if (merged?.systemSettings?.mapFirebase?.googleMapsApiKey !== undefined) {
+          saveGoogleMapsApiKey(merged.systemSettings.mapFirebase.googleMapsApiKey)
+        }
       }
     }
   }, [])
 
-  // Initial load + Supabase Realtime + 2s fallback polling
+  // Initial load + filtered Supabase Realtime (ignore noisy GPS telemetry writes) + 3s fallback polling
   useEffect(() => {
     let active = true
     const run = async () => {
       if (!active) return
-      await syncAll()
+      await syncAll(true)
     }
     run()
 
     const channel = supabase
       .channel('hospital-panel-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, () => {
-        syncAll()
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admin_settings' }, (payload) => {
+        const k = payload?.new?.key || payload?.old?.key || ''
+        if (k === 'booking_live_telemetry') return
+        syncAll(k === 'admin_panel_config')
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'customer_bookings' }, () => {
-        syncAll()
+        syncAll(false)
       })
       .subscribe()
 
     const pollTimer = window.setInterval(() => {
-      syncAll()
-    }, 2500)
+      syncAll(false)
+    }, 3000)
 
     let bc = null
     try {
@@ -412,6 +422,14 @@ export default function HospitalApp() {
     }
     return null
   }, [hospAmbOrders, hospAmbTelemetry, dismissedHospOfferIds])
+
+  const activeHambOrder = useMemo(
+    () =>
+      hospAmbOrders.find(
+        (o) => !['Completed', 'Cancelled', 'Rejected'].includes(String(o.status || ''))
+      ) || null,
+    [hospAmbOrders]
+  )
 
   const acceptedByMe = useMemo(
     () =>
@@ -1638,8 +1656,32 @@ export default function HospitalApp() {
           <HospitalAmbulanceDispatchPanel
             currentHospital={currentHospital}
             adminConfig={adminConfig}
+            activeOrder={activeHambOrder}
+            onOpenAcceptTab={() => setActiveTab('accepted')}
             sentOrders={hospSentOrders}
-            onOrderDispatched={(bookingObj) => setHospSentOrders((prev) => [bookingObj, ...prev])}
+            onOrderDispatched={(bookingObj) => {
+              setHospSentOrders((prev) => [bookingObj, ...prev])
+              setHospAmbOrders((prev) => [
+                {
+                  id: bookingObj.id,
+                  status: bookingObj.status || 'Pending Fare Offer',
+                  stage: bookingObj.stage || 'searching',
+                  category: bookingObj.category,
+                  driver_id: bookingObj.driverId || 'PENDING',
+                  driver_name: bookingObj.driverName,
+                  driver_phone: bookingObj.driverPhone,
+                  vehicle_name: bookingObj.vehicleName,
+                  vehicle_number: bookingObj.vehicleNumber,
+                  pickup: bookingObj.pickup,
+                  drop_location: bookingObj.drop,
+                  distance_km: bookingObj.distanceKm,
+                  fare: bookingObj.fare,
+                  otp: bookingObj.otp,
+                  updated_at: new Date().toISOString(),
+                },
+                ...prev.filter((o) => o.id !== bookingObj.id),
+              ])
+            }}
             showToast={showToast}
           />
         )}

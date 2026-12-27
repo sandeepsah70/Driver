@@ -1337,10 +1337,27 @@ export async function upsertBookingTelemetry(bookingId, patch) {
     ...patch,
     updatedAt: Date.now(),
   }
-  // Keep only recent 45 bookings to keep payload fast & compact
+  // Keep up to 80 bookings, always prioritizing Hospital-linked & active offer entries so HAMB-* never evicts
   const entries = Object.entries({ ...map, [bookingId]: nextEntry })
-    .sort((a, b) => Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0))
-    .slice(0, 45)
+    .sort((a, b) => {
+      const aImp =
+        a[1]?.linkedHospitalId ||
+        a[0]?.startsWith('HAMB-') ||
+        a[1]?.rentalOfferStatus === 'pending_customer_approval' ||
+        a[1]?.rentalOfferStatus === 'accepted'
+          ? 1
+          : 0
+      const bImp =
+        b[1]?.linkedHospitalId ||
+        b[0]?.startsWith('HAMB-') ||
+        b[1]?.rentalOfferStatus === 'pending_customer_approval' ||
+        b[1]?.rentalOfferStatus === 'accepted'
+          ? 1
+          : 0
+      if (aImp !== bImp) return bImp - aImp
+      return Number(b[1]?.updatedAt || 0) - Number(a[1]?.updatedAt || 0)
+    })
+    .slice(0, 80)
   const trimmed = Object.fromEntries(entries)
   try {
     localStorage.setItem(BOOKING_TELEMETRY_LOCAL_KEY, JSON.stringify(trimmed))
