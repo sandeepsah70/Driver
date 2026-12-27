@@ -244,12 +244,35 @@ export async function signOutPortalSession() {
   }
 }
 
+async function signInWithPasswordRetry(emailAlias, rawPassword) {
+  const pwd = String(rawPassword || '')
+  let res = await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd })
+  if (res.error && pwd !== pwd.trim() && pwd.trim().length > 0) {
+    res = await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd.trim() })
+  }
+  return res
+}
+
+function classifyAuthError(errMsg) {
+  const m = String(errMsg || '').toLowerCase()
+  if (m.includes('email not confirmed')) {
+    return 'Auth email confirmation pending on server. Please contact Admin or try Forgot Password.'
+  }
+  if (m.includes('too many requests') || m.includes('rate limit')) {
+    return 'Too many login attempts. Please wait 1 minute and try again.'
+  }
+  if (m.includes('failed to fetch') || m.includes('network') || m.includes('timeout')) {
+    return 'Network error — please check your internet connection and retry.'
+  }
+  return ''
+}
+
 export async function registerDriverWithPassword({ driver, vehicle, docs }) {
   const p10 = normalizePhone10(driver?.mobile)
   if (!p10 || p10.length !== 10) {
     return { ok: false, error: 'Please enter a valid 10-digit mobile number.' }
   }
-  const pwd = String(driver?.password || '')
+  const pwd = String(driver?.password || '').trim()
   if (pwd.length < 6) {
     return { ok: false, error: 'Password must be at least 6 characters.' }
   }
@@ -268,38 +291,52 @@ export async function registerDriverWithPassword({ driver, vehicle, docs }) {
   }
 
   const emailAlias = getRoleAuthEmail('driver', p10)
-  const { data: authData, error: authError } = await supabase.auth.signUp({
+  let { data: authData, error: authError } = await supabase.auth.signUp({
     email: emailAlias,
     password: pwd,
   })
+  // Self-heal orphan auth user (earlier partial signup where driver_profiles insert failed)
+  if (authError?.message?.toLowerCase().includes('already registered')) {
+    const retrySignIn = await signInWithPasswordRetry(emailAlias, pwd)
+    if (retrySignIn.data?.user?.id) {
+      authData = retrySignIn.data
+      authError = null
+    }
+  }
   if (authError || !authData?.user?.id) {
+    const netMsg = classifyAuthError(authError?.message)
     return {
       ok: false,
-      error: authError?.message?.includes('already registered')
-        ? 'This mobile number is already registered. Please Login.'
-        : authError?.message || 'Driver registration failed.',
+      error:
+        netMsg ||
+        (authError?.message?.toLowerCase().includes('already registered')
+          ? 'This mobile number is already registered as a Driver. Please Login (or use Forgot Password).'
+          : authError?.message || 'Driver registration failed.'),
     }
   }
 
   // Establish authenticated session immediately for RLS-protected profile insert
   if (!authData.session) {
-    await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd })
+    await signInWithPasswordRetry(emailAlias, pwd)
   }
 
   const driverId = getDriverIdFromPhone(p10)
   const formattedMobile = formatPhoneIN(p10)
   const nowIso = new Date().toISOString()
 
-  const { error: profErr } = await supabase.from('driver_profiles').insert({
-    auth_user_id: authData.user.id,
-    driver_id: driverId,
-    phone10: p10,
-    full_name: driver?.name?.trim() || 'Driver Partner',
-    email: driver?.email?.trim() || '',
-    role: 'driver',
-    phone_verified: false,
-    is_active: false,
-  })
+  const { error: profErr } = await supabase.from('driver_profiles').upsert(
+    {
+      auth_user_id: authData.user.id,
+      driver_id: driverId,
+      phone10: p10,
+      full_name: driver?.name?.trim() || 'Driver Partner',
+      email: driver?.email?.trim() || '',
+      role: 'driver',
+      phone_verified: false,
+      is_active: false,
+    },
+    { onConflict: 'auth_user_id' }
+  )
   if (profErr) {
     return { ok: false, error: profErr.message || 'Could not save driver profile.' }
   }
@@ -371,24 +408,54 @@ export async function loginDriverWithPassword(mobile, password) {
   }
 
   const emailAlias = getRoleAuthEmail('driver', p10)
-  const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-    email: emailAlias,
-    password: pwd,
-  })
+  const { data: authData, error: authErr } = await signInWithPasswordRetry(emailAlias, pwd)
   if (authErr || !authData?.user?.id) {
+    const netMsg = classifyAuthError(authErr?.message)
+    if (netMsg) return { ok: false, error: netMsg }
     const st = await checkPortalPhoneStatus('driver', p10)
+    if (st?.ok && !st.exists && st.exists_in_other_role) {
+      return {
+        ok: false,
+        error: 'Yeh number Customer account mein registered hai. Driver Login ke liye pehle Driver Sign Up karein.',
+      }
+    }
     if (st?.ok && !st.exists) {
       return { ok: false, error: 'Mobile number is not registered as a Driver. Please Sign Up first.' }
     }
-    return { ok: false, error: 'Incorrect password for this registered Driver account.' }
+    return {
+      ok: false,
+      error: 'Incorrect password for this Driver account. Forgot Password (OTP Reset) use karein.',
+    }
   }
 
-  // Strictly enforce Driver Profile table role + OTP verification under RLS
-  const { data: profile, error: profErr } = await supabase
+  // Strictly enforce Driver Profile table role + OTP verification under RLS (auto-heal missing profile!)
+  let { data: profile, error: profErr } = await supabase
     .from('driver_profiles')
     .select('*')
     .eq('auth_user_id', authData.user.id)
     .maybeSingle()
+
+  if (!profile && !profErr) {
+    const driverId = getDriverIdFromPhone(p10)
+    const { data: healed } = await supabase
+      .from('driver_profiles')
+      .upsert(
+        {
+          auth_user_id: authData.user.id,
+          driver_id: driverId,
+          phone10: p10,
+          full_name: 'Driver Partner',
+          email: '',
+          role: 'driver',
+          phone_verified: false,
+          is_active: false,
+        },
+        { onConflict: 'auth_user_id' }
+      )
+      .select('*')
+      .maybeSingle()
+    profile = healed || null
+  }
 
   if (profErr || !profile || profile.role !== 'driver') {
     await signOutPortalSession()
@@ -453,7 +520,7 @@ export async function registerCustomerWithPassword({ name, mobile, password, ema
   if (!p10 || p10.length !== 10) {
     return { ok: false, error: 'Please enter a valid 10-digit mobile number.' }
   }
-  const pwd = String(password || '')
+  const pwd = String(password || '').trim()
   if (pwd.length < 6) {
     return { ok: false, error: 'Password must be at least 6 characters.' }
   }
@@ -471,37 +538,51 @@ export async function registerCustomerWithPassword({ name, mobile, password, ema
   }
 
   const emailAlias = getRoleAuthEmail('customer', p10)
-  const { data: authData, error: authError } = await supabase.auth.signUp({
+  let { data: authData, error: authError } = await supabase.auth.signUp({
     email: emailAlias,
     password: pwd,
   })
+  // Self-heal orphan auth user (earlier partial signup where customer_profiles insert failed)
+  if (authError?.message?.toLowerCase().includes('already registered')) {
+    const retrySignIn = await signInWithPasswordRetry(emailAlias, pwd)
+    if (retrySignIn.data?.user?.id) {
+      authData = retrySignIn.data
+      authError = null
+    }
+  }
   if (authError || !authData?.user?.id) {
+    const netMsg = classifyAuthError(authError?.message)
     return {
       ok: false,
-      error: authError?.message?.includes('already registered')
-        ? 'This mobile number is already registered. Please Login.'
-        : authError?.message || 'Customer registration failed.',
+      error:
+        netMsg ||
+        (authError?.message?.toLowerCase().includes('already registered')
+          ? 'This mobile number is already registered as a Customer. Please Login (or use Forgot Password).'
+          : authError?.message || 'Customer registration failed.'),
     }
   }
 
   if (!authData.session) {
-    await supabase.auth.signInWithPassword({ email: emailAlias, password: pwd })
+    await signInWithPasswordRetry(emailAlias, pwd)
   }
 
   const id = `CUST-${p10}`
   const formattedMobile = formatPhoneIN(p10)
   const nowIso = new Date().toISOString()
 
-  const { error: profErr } = await supabase.from('customer_profiles').insert({
-    auth_user_id: authData.user.id,
-    customer_id: id,
-    phone10: p10,
-    full_name: name.trim(),
-    email: email.trim(),
-    role: 'customer',
-    phone_verified: false,
-    is_active: false,
-  })
+  const { error: profErr } = await supabase.from('customer_profiles').upsert(
+    {
+      auth_user_id: authData.user.id,
+      customer_id: id,
+      phone10: p10,
+      full_name: name.trim(),
+      email: email.trim(),
+      role: 'customer',
+      phone_verified: false,
+      is_active: false,
+    },
+    { onConflict: 'auth_user_id' }
+  )
   if (profErr) {
     return { ok: false, error: profErr.message || 'Could not save customer profile.' }
   }
@@ -549,23 +630,53 @@ export async function loginCustomerWithPassword(mobile, password) {
   }
 
   const emailAlias = getRoleAuthEmail('customer', p10)
-  const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-    email: emailAlias,
-    password: pwd,
-  })
+  const { data: authData, error: authErr } = await signInWithPasswordRetry(emailAlias, pwd)
   if (authErr || !authData?.user?.id) {
+    const netMsg = classifyAuthError(authErr?.message)
+    if (netMsg) return { ok: false, error: netMsg }
     const st = await checkPortalPhoneStatus('customer', p10)
+    if (st?.ok && !st.exists && st.exists_in_other_role) {
+      return {
+        ok: false,
+        error: 'Yeh number Driver account mein registered hai. Customer Login ke liye pehle Customer Sign Up karein.',
+      }
+    }
     if (st?.ok && !st.exists) {
       return { ok: false, error: 'Mobile number is not registered as a Customer. Please Sign Up first.' }
     }
-    return { ok: false, error: 'Incorrect password for this registered Customer account.' }
+    return {
+      ok: false,
+      error: 'Incorrect password for this Customer account. Forgot Password (OTP Reset) use karein.',
+    }
   }
 
-  const { data: profile, error: profErr } = await supabase
+  let { data: profile, error: profErr } = await supabase
     .from('customer_profiles')
     .select('*')
     .eq('auth_user_id', authData.user.id)
     .maybeSingle()
+
+  if (!profile && !profErr) {
+    const id = `CUST-${p10}`
+    const { data: healed } = await supabase
+      .from('customer_profiles')
+      .upsert(
+        {
+          auth_user_id: authData.user.id,
+          customer_id: id,
+          phone10: p10,
+          full_name: 'Customer',
+          email: '',
+          role: 'customer',
+          phone_verified: false,
+          is_active: false,
+        },
+        { onConflict: 'auth_user_id' }
+      )
+      .select('*')
+      .maybeSingle()
+    profile = healed || null
+  }
 
   if (profErr || !profile || profile.role !== 'customer') {
     await signOutPortalSession()

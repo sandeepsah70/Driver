@@ -500,20 +500,28 @@ export default function HospitalApp() {
     showToast(`Signed in as ${hosp.name}`, 'success')
   }
 
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault()
     unlockHospitalAudio()
     const idf = loginIdentifier.trim().toLowerCase()
     const digits = idf.replace(/\D/g, '')
     const last10 = digits.length >= 10 ? digits.slice(-10) : digits
-    const found = hospitals.find((h) => {
-      const hDigits = String(h.mobile || '').replace(/\D/g, '')
-      return (
-        String(h.email || '').toLowerCase() === idf ||
-        String(h.id || '').toLowerCase() === idf ||
-        (last10.length >= 6 && hDigits.endsWith(last10))
-      )
-    })
+    const matchHospital = (list) =>
+      list.find((h) => {
+        const hDigits = String(h.mobile || '').replace(/\D/g, '')
+        return (
+          String(h.email || '').toLowerCase() === idf ||
+          String(h.id || '').toLowerCase() === idf ||
+          (last10.length >= 6 && hDigits.endsWith(last10))
+        )
+      })
+    let found = matchHospital(hospitals)
+    if (!found) {
+      // Fresh fetch from Supabase in case user submitted login before initial sync finished
+      const fresh = await fetchHospitalAccounts()
+      setHospitals(fresh)
+      found = matchHospital(fresh)
+    }
     if (!found) {
       setAuthError('Hospital account not found. Please Sign Up or check Email/Mobile/Hospital ID.')
       return

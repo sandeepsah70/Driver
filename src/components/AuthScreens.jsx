@@ -142,19 +142,25 @@ export function LoginScreen({ onBack, onRegister, onSuccess, showToast }) {
 
   const handleVerifyPendingOtp = async (e) => {
     e.preventDefault()
+    const phoneForLogin = pendingOtpPhone
     setSubmitting(true)
-    const vRes = await verifyPortalOtp('driver', pendingOtpPhone, 'signup', pendingOtpCode)
-    setSubmitting(false)
+    const vRes = await verifyPortalOtp('driver', phoneForLogin, 'signup', pendingOtpCode)
     if (!vRes?.ok) {
+      setSubmitting(false)
       showToast(vRes?.error || 'Invalid OTP', 'error')
       return
     }
-    showToast('Mobile verified! Account activated — logging you in...', 'success')
     setPendingOtpPhone('')
     setPendingOtpCode('')
     setOtpHint('')
-    const loginRes = await loginDriverWithPassword(pendingOtpPhone, password)
-    if (loginRes.ok) onSuccess(loginRes)
+    const loginRes = await loginDriverWithPassword(phoneForLogin, password)
+    setSubmitting(false)
+    if (loginRes.ok) {
+      showToast('Mobile verified! Account activated — Welcome!', 'success')
+      onSuccess(loginRes)
+    } else {
+      showToast(loginRes?.error || 'Mobile verified! Please press Login now.', 'info')
+    }
   }
 
   return (
