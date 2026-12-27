@@ -650,13 +650,18 @@ export function App() {
       if (e.key === 'sai_seva_live_customer_orders_v1') pullCustomerOrders()
     }
     const onNetOnline = () => pullCustomerOrders()
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') pullCustomerOrders()
+    }
     window.addEventListener('storage', onStorage)
     window.addEventListener('online', onNetOnline)
+    document.addEventListener('visibilitychange', onVisibility)
 
     return () => {
       window.clearInterval(poll)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('online', onNetOnline)
+      document.removeEventListener('visibilitychange', onVisibility)
       supabase.removeChannel(channel)
       if (bc) bc.close()
     }
@@ -772,6 +777,10 @@ export function App() {
     }
     setState((prev) => {
       const nextOnline = !prev.isOnline
+      if (!nextOnline) {
+        stopOrderRingtone()
+        setRingingOrderId(null)
+      }
       showToast(
         nextOnline ? 'You are now On Duty & Online' : 'You are now Off Duty',
         nextOnline ? 'success' : 'info'
@@ -780,6 +789,8 @@ export function App() {
         ...prev,
         isOnline: nextOnline,
         dutyMode: nextOnline ? 'ON DUTY' : 'OFF DUTY',
+        // Never revive stale cached inquiries when toggling Duty OFF/ON
+        availableInquiries: nextOnline ? prev.availableInquiries.filter((o) => !closedTripIdsRef.current.has(String(o.id))) : [],
       }
     })
   }
@@ -1974,120 +1985,133 @@ export function App() {
         </div>
       )}
 
-  {/* Live Ola/Uber Incoming Customer Order Popup with Accept & Reject */}
+  {/* POINT 3: Compact One-Screen Driver Booking Notification Popup (Zero Scroll on Mobile!) */}
       {activeIncomingPopup && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border-2 border-green-500 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[95dvh] overflow-hidden p-3.5 sm:p-4 shadow-2xl border-2 border-green-500 flex flex-col justify-between gap-2.5">
+            {/* Compact Header */}
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="w-10 h-10 rounded-2xl bg-red-600 text-white flex items-center justify-center animate-pulse">
-                  <ShieldAlert className="w-5 h-5" />
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center animate-pulse shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
                 </span>
-                <div>
-                  <div className="text-[11px] font-extrabold text-red-600 uppercase tracking-wider">
-                    New Live Ambulance Inquiry
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold text-red-600 uppercase tracking-wider leading-none">
+                    New Booking Alert
                   </div>
-                  <div className="font-display font-extrabold text-base text-slate-900">
-                    {activeIncomingPopup.serviceType} ({activeIncomingPopup.category || 'BLS'})
+                  <div className="font-display font-extrabold text-sm sm:text-base text-slate-900 truncate mt-0.5">
+                    {activeIncomingPopup.serviceType}
                   </div>
                 </div>
               </div>
-              <div className="text-right">
-                <div className="text-xl font-extrabold text-green-700">₹{activeIncomingPopup.fare}</div>
-                <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                  ID: {activeIncomingPopup.id}
+              <div className="text-right shrink-0">
+                <div className="text-lg sm:text-xl font-extrabold text-green-700 leading-none">
+                  ₹{activeIncomingPopup.fare}
+                </div>
+                <div className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full mt-0.5 inline-block">
+                  {activeIncomingPopup.id}
                 </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
-                <span>Customer: {activeIncomingPopup.patientName || 'Patient'}</span>
-                <span className="inline-flex items-center gap-1 text-green-700">
-                  <Phone className="w-3.5 h-3.5" /> {activeIncomingPopup.virtualNumber}
+            {/* Compact Details Block (All visible in 1 screen) */}
+            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-2.5 space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2 font-bold text-slate-700">
+                <span className="truncate">Customer: {activeIncomingPopup.patientName || 'Patient'}</span>
+                <span className="inline-flex items-center gap-1 text-green-700 shrink-0 text-[11px]">
+                  <Phone className="w-3 h-3" /> {activeIncomingPopup.virtualNumber}
                 </span>
               </div>
-              <div className="flex items-start gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-green-600 mt-1.5 shrink-0" />
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Pickup Location</div>
-                  <div className="text-sm font-bold text-slate-900">{activeIncomingPopup.pickup}</div>
+              <div className="flex items-start gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-green-600 mt-1 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-bold text-slate-400 uppercase leading-none">Pickup</div>
+                  <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                    {activeIncomingPopup.pickup}
+                  </div>
                 </div>
               </div>
-              <div className="flex items-start gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
-                <div>
-                  <div className="text-[10px] font-bold text-slate-400 uppercase">Drop Location</div>
-                  <div className="text-sm font-bold text-slate-900">{activeIncomingPopup.drop}</div>
+              <div className="flex items-start gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[9px] font-bold text-slate-400 uppercase leading-none">Drop</div>
+                  <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                    {activeIncomingPopup.drop}
+                  </div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-600 pt-1">
-                <span>{activeIncomingPopup.distanceKm} km • {activeIncomingPopup.etaMin} min</span>
+              <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-700 pt-0.5">
+                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
+                  {activeIncomingPopup.distanceKm} km • {activeIncomingPopup.etaMin} min
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">
+                  {activeIncomingPopup.category || 'BLS'}
+                </span>
                 {Number(activeIncomingPopup.rentalHours || 0) > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold">
-                    Rental: {activeIncomingPopup.rentalHours} Hours • {activeIncomingPopup.distanceKm} km
+                  <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold">
+                    Rental: {activeIncomingPopup.rentalHours}h • {activeIncomingPopup.distanceKm} km
                   </span>
                 )}
                 {activeIncomingPopup.patientAge !== null &&
                   activeIncomingPopup.patientAge !== undefined &&
                   String(activeIncomingPopup.patientAge).trim() !== '' && (
-                    <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-900 font-extrabold">
-                      Patient Age: {activeIncomingPopup.patientAge} yrs •{' '}
-                      {activeIncomingPopup.serviceType}
+                    <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 font-extrabold">
+                      Age: {activeIncomingPopup.patientAge} yrs
                     </span>
                   )}
                 {activeIncomingPopup.paymentMode && (
-                  <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800">
+                  <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">
                     {activeIncomingPopup.paymentMode}
                   </span>
                 )}
                 {Array.isArray(activeIncomingPopup.addonsList) &&
                   activeIncomingPopup.addonsList
                     .filter((a) => a.key !== 'notes')
+                    .slice(0, 4)
                     .map((a) => (
                       <span
                         key={a.key}
-                        className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900"
+                        className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900"
                       >
                         {a.label}
                         {a.qty > 1 ? ` ×${a.qty}` : ''}
-                        {a.price > 0 ? ` (₹${a.price})` : ''}
                       </span>
                     ))}
               </div>
               {String(activeIncomingPopup.customerNotes || '').trim() && (
-                <div className="rounded-xl bg-amber-50 border-2 border-amber-400 px-3 py-2 space-y-0.5">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800">
+                <div className="rounded-xl bg-amber-50 border border-amber-400 px-2.5 py-1.5">
+                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-800 leading-none">
                     Customer Requirement
                   </div>
-                  <div className="text-xs font-bold text-slate-900 break-words">
+                  <div className="text-[11px] font-bold text-slate-900 line-clamp-2 leading-tight mt-0.5">
                     {activeIncomingPopup.customerNotes}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Step 1: Clean Accept / Reject Popup (Accept opens Enter Amount Popup) */}
-            <div className="grid grid-cols-2 gap-2.5">
+            {/* Side-by-Side Accept Booking & Cancel Booking (Always Visible Above the Fold!) */}
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => handleOpenAmountPopup(activeIncomingPopup)}
-                className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer"
               >
-                <Check className="w-5 h-5" />
-                Accept
+                <Check className="w-4 h-4" />
+                Accept Booking
               </button>
               <button
                 type="button"
                 onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                className="py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer"
               >
-                <X className="w-5 h-5" />
-                Reject
+                <X className="w-4 h-4" />
+                Cancel Booking
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-xs font-bold pt-1">
+            {/* Compact Siren Toggle + Home Link */}
+            <div className="flex items-center justify-between text-[11px] font-bold">
               <button
                 type="button"
                 onClick={() => {
@@ -2101,22 +2125,22 @@ export function App() {
                     stopOrderRingtone()
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl cursor-pointer ${
                   driverAudioBlocked || !orderSoundEnabled
                     ? 'bg-amber-400 text-slate-950 font-extrabold animate-pulse'
                     : 'bg-emerald-50 text-green-800 hover:bg-emerald-100'
                 }`}
               >
                 {orderSoundEnabled && !driverAudioBlocked ? (
-                  <Volume2 className="w-4 h-4 text-green-700" />
+                  <Volume2 className="w-3.5 h-3.5 text-green-700" />
                 ) : (
-                  <VolumeX className="w-4 h-4 text-red-700" />
+                  <VolumeX className="w-3.5 h-3.5 text-red-700" />
                 )}
                 {driverAudioBlocked
-                  ? 'TAP FOR LOUD AMBULANCE SIREN'
+                  ? 'Tap for Siren'
                   : orderSoundEnabled
-                  ? 'Ambulance Siren ON (Tap to Mute)'
-                  : 'Siren Muted (Tap to Ring)'}
+                  ? 'Siren ON'
+                  : 'Siren Muted'}
               </button>
               <button
                 type="button"

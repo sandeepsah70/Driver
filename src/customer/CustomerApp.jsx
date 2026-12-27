@@ -627,12 +627,15 @@ export default function CustomerApp() {
       otp,
       status: 'Pending Fare Offer',
       stage: 'searching',
-      driverId: 'PENDING',
+      driverId: opts.selectedDriver?.driverId || 'PENDING',
       driverAssigned: false,
-      driverName: 'Searching Available Driver...',
-      driverRating: 4.9,
+      driverName: opts.selectedDriver?.driverName
+        ? `Requested: ${opts.selectedDriver.driverName}`
+        : 'Searching Available Driver...',
+      driverRating: opts.selectedDriver?.rating || 4.9,
       driverPhone: maskToVirtualPhone(HELPLINE_NUMBER),
-      vehicleNumber: 'Assigning...',
+      vehicleNumber: opts.selectedDriver?.vehicleNumber || 'Assigning...',
+      selectedDriverMeta: opts.selectedDriver || null,
       linkedBedId: opts.linkedBedId || state.pendingLinkedBedId || null,
     }
     setState((p) => ({

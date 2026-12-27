@@ -850,61 +850,51 @@ export function isBookingRowActiveForDriver(r) {
   )
 }
 
-function isPendingAmbulanceOrderRow(r) {
+function isPendingAmbulanceOrderRow(r, telemetry = null) {
   if (!r) return false
   if (r.kind && r.kind !== 'Ambulance' && r.kind !== 'Hospital Ambulance') return false
-  const st = String(r.status || '').trim()
-  const stage = String(r.stage || '').trim()
+  const stRaw = String(r.status || '').trim()
+  const stLow = stRaw.toLowerCase()
+  const stageLow = String(r.stage || '').trim().toLowerCase()
+  const telStageLow = String(telemetry?.stage || '').trim().toLowerCase()
   const drvId = String(r.driver_id || '').trim()
   const payMode = String(r.payment_mode || '').toLowerCase()
-  if (payMode.includes('cancelled')) return false
+  if (payMode.includes('cancelled') || payMode.includes('canceled')) return false
   const rowTs = new Date(r.updated_at || r.created_at || 0).getTime()
   if (rowTs > 0 && Date.now() - rowTs > 4 * 3600 * 1000) return false
+  // Strictly block any cancelled / disapproved / rejected / completed / accepted / ongoing status (case-insensitive!)
+  const blockedWords = [
+    'complet',
+    'cancel',
+    'reject',
+    'disapprov',
+    'declin',
+    'clos',
+    'accept',
+    'assign',
+    'arriv',
+    'reach',
+    'on trip',
+    'ongoing',
+    'ended',
+  ]
+  if (blockedWords.some((w) => stLow.includes(w))) return false
   if (
-    [
-      'Completed',
-      'Cancelled',
-      'Accepted',
-      'Driver Assigned',
-      'Driver Accepted',
-      'Driver Coming',
-      'Arrived',
-      'Reached Pickup',
-      'On Trip',
-      'Ongoing',
-      'Rejected',
-    ].includes(st)
+    ['completed', 'cancelled', 'canceled', 'rejected', 'closed', 'on_way', 'arrived', 'otp_verified', 'in_trip', 'ongoing'].includes(stageLow) ||
+    ['completed', 'cancelled', 'canceled', 'rejected', 'closed', 'on_way', 'arrived', 'otp_verified', 'in_trip', 'ongoing'].includes(telStageLow)
   ) {
     return false
   }
   if (
-    [
-      'completed',
-      'cancelled',
-      'accepted',
-      'on_way',
-      'arrived',
-      'otp_verified',
-      'in_trip',
-      'ongoing',
-    ].includes(stage)
+    drvId &&
+    drvId !== 'PENDING' &&
+    drvId !== 'UNASSIGNED' &&
+    !drvId.startsWith('DEMO-DRV-') &&
+    !drvId.startsWith('hosp-')
   ) {
     return false
   }
-  if (drvId && drvId !== 'PENDING') return false
-  if (
-    st === 'Booked' ||
-    st === 'Pending' ||
-    st === 'Searching Driver' ||
-    st === 'Pending Fare Offer' ||
-    st === 'Fare Offered'
-  ) {
-    return true
-  }
-  return (
-    (r.kind === 'Ambulance' || r.kind === 'Hospital Ambulance') &&
-    (drvId === 'PENDING' || !drvId || stage === 'searching')
-  )
+  return true
 }
 
 /**
@@ -1135,10 +1125,25 @@ export async function fetchPendingCustomerOrders(driverFilter = null) {
   const telMap = await fetchBookingTelemetryMap()
   return mergedAll
     .filter((r) => r?.id && !closedIds.has(String(r.id)))
-    .filter(isPendingAmbulanceOrderRow)
-    .filter((r) =>
-      allowedServices ? isOrderAllowedForDriverServices(r, allowedServices, assignedVehicleName) : true
-    )
+    .filter((r) => isPendingAmbulanceOrderRow(r, telMap?.[r.id] || null))
+    .filter((r) => {
+      const targetDrv = String(r.driver_id || telMap?.[r.id]?.selectedDriverId || '').trim()
+      // If targeted to a real specific driver (not PENDING / not DEMO), route only to that driver
+      if (
+        driverFilter?.driverId &&
+        targetDrv &&
+        targetDrv !== 'PENDING' &&
+        targetDrv !== 'UNASSIGNED' &&
+        !targetDrv.startsWith('DEMO-DRV-') &&
+        !targetDrv.startsWith('hosp-') &&
+        targetDrv !== driverFilter.driverId
+      ) {
+        return false
+      }
+      return allowedServices
+        ? isOrderAllowedForDriverServices(r, allowedServices, assignedVehicleName)
+        : true
+    })
     .sort((a, b) => {
       const ta = new Date(a.updated_at || a.created_at || 0).getTime()
       const tb = new Date(b.updated_at || b.created_at || 0).getTime()

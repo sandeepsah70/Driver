@@ -609,16 +609,51 @@ export default function AdminApp() {
 
   // Bookings & Customers Handlers
   const updateBookingStatus = async (bookingId, nextStatus) => {
+    const low = String(nextStatus || '').toLowerCase()
+    const isCancelOrClose =
+      low.includes('cancel') || low.includes('disapprov') || low.includes('reject')
+    const isComplete = low.includes('complet')
+    const nowIso = new Date().toISOString()
+    const patch = {
+      status: nextStatus,
+      updated_at: nowIso,
+      ...(isCancelOrClose ? { stage: 'cancelled' } : isComplete ? { stage: 'completed' } : {}),
+    }
     const { error } = await supabase
       .from('customer_bookings')
-      .update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .update(patch)
       .eq('id', bookingId)
     if (error) {
       showToast('Failed to update booking status', 'error')
       return
     }
+    // Also mark telemetry stage + local closed list + BroadcastChannel so Driver stops ringing immediately!
+    if (isCancelOrClose || isComplete) {
+      try {
+        await supabase.from('admin_settings').upsert({
+          key: `booking_tel_${bookingId}`,
+          value: JSON.stringify({
+            bookingId,
+            stage: isCancelOrClose ? 'cancelled' : 'completed',
+            updatedAt: nowIso,
+          }),
+          updated_at: nowIso,
+        })
+      } catch {
+        // ignore
+      }
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const bc = new BroadcastChannel('sai_seva_orders_channel')
+          bc.postMessage({ type: 'ORDER_CLOSED', id: bookingId, patch })
+          bc.close()
+        }
+      } catch {
+        // ignore
+      }
+    }
     setCustomerBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status: nextStatus } : b))
+      prev.map((b) => (b.id === bookingId ? { ...b, ...patch } : b))
     )
     showToast(`Booking ${bookingId} updated to ${nextStatus}`, 'success')
   }

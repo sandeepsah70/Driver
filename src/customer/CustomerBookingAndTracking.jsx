@@ -44,6 +44,7 @@ import {
   SOS_NUMBER,
   SWARGATH_SPECIAL_VAN,
 } from './customerData'
+import { buildFilteredDemoDrivers } from './driverChoices'
 
 export function BookAmbulanceScreen({
   state,
@@ -58,6 +59,7 @@ export function BookAmbulanceScreen({
   onConfirmBooking,
 }) {
   const [fareConfirmOpen, setFareConfirmOpen] = useState(false)
+  const [selectedDriverOpt, setSelectedDriverOpt] = useState(null)
   const cat = state.selectedCategory || 'BLS'
   const [subFilter, setSubFilter] = useState(() => {
     const picked = AMBULANCE_SIZE_VEHICLES.find((v) => v.id === state.selectedVehicleId)
@@ -734,44 +736,122 @@ export function BookAmbulanceScreen({
           : `Confirm Booking • ₹${totalFare.toLocaleString('en-IN')}`}
       </button>
 
-      {fareConfirmOpen && (
-        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-xl space-y-4">
-            <div className="flex items-center gap-2.5">
-              <span className="w-10 h-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-5 h-5" />
-              </span>
-              <div>
-                <h3 className="font-display font-bold text-base text-slate-900">
-                  Confirm Booking
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {chosenVehicle?.name} • ₹{totalFare.toLocaleString('en-IN')}
-                </p>
+      {fareConfirmOpen && (() => {
+        const driverOptions = buildFilteredDemoDrivers({
+          vehicle: chosenVehicle,
+          category: cat,
+          acAddonEnabled: Boolean(state.addons.ac),
+          baseTotalFare: totalFare,
+        })
+        const activeDriverOpt =
+          driverOptions.find((d) => d.driverId === selectedDriverOpt?.driverId) || driverOptions[0]
+        return (
+          <div className="fixed inset-0 z-50 bg-black/65 flex items-end sm:items-center justify-center p-2.5 sm:p-4">
+            <div className="bg-white rounded-3xl max-w-md w-full max-h-[92dvh] flex flex-col p-4 shadow-2xl space-y-3 overflow-hidden">
+              <div className="flex items-start justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="font-display font-extrabold text-base text-slate-900">
+                    Select Driver &amp; Fare ({chosenVehicle?.name})
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-500">
+                    {activeDriverOpt?.categoryLabel} • {activeDriverOpt?.acMode} Only • Choose your preferred driver
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFareConfirmOpen(false)}
+                  className="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer shrink-0"
+                >
+                  <Minus className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="overflow-y-auto space-y-2 pr-0.5 flex-1">
+                {driverOptions.map((d) => {
+                  const picked = activeDriverOpt?.driverId === d.driverId
+                  return (
+                    <button
+                      key={d.driverId}
+                      type="button"
+                      onClick={() => setSelectedDriverOpt(d)}
+                      className={`w-full p-3 rounded-2xl border-2 text-left transition flex items-center justify-between gap-2.5 cursor-pointer ${
+                        picked
+                          ? 'border-[#16A34A] bg-emerald-50/70 shadow-xs'
+                          : 'border-slate-200 bg-white hover:border-emerald-300'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-display font-extrabold text-sm text-slate-900">
+                            {d.driverName}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[9px] font-bold">
+                            {d.acMode}
+                          </span>
+                          <span className="text-[10px] font-bold text-amber-600 inline-flex items-center gap-0.5">
+                            <Star className="w-3 h-3 fill-amber-400 text-amber-400" /> {d.rating}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-semibold text-slate-600 mt-0.5 truncate">
+                          {d.vehicleName} • <strong className="font-mono">{d.vehicleNumber}</strong>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-semibold">
+                          {d.trips} trips • ~{d.etaMin} min away
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-display font-extrabold text-base text-green-700">
+                          ₹{d.fare.toLocaleString('en-IN')}
+                        </div>
+                        <span
+                          className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-extrabold ${
+                            picked ? 'bg-[#16A34A] text-white' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {picked ? 'Selected' : 'Select'}
+                        </span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {activeDriverOpt && (
+                <div className="rounded-xl bg-slate-900 text-white px-3 py-2 text-[11px] font-semibold flex items-center justify-between gap-2 shrink-0">
+                  <span className="truncate">
+                    {activeDriverOpt.driverName} • {activeDriverOpt.vehicleNumber} ({activeDriverOpt.acMode})
+                  </span>
+                  <span className="text-lime-300 font-extrabold shrink-0">
+                    ₹{activeDriverOpt.fare.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setFareConfirmOpen(false)}
+                  className="py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFareConfirmOpen(false)
+                    onConfirmBooking(chosenVehicle, activeDriverOpt?.fare ?? totalFare, {
+                      selectedDriver: activeDriverOpt || null,
+                    })
+                  }}
+                  className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Book ₹{(activeDriverOpt?.fare ?? totalFare).toLocaleString('en-IN')}
+                </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => setFareConfirmOpen(false)}
-                className="py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setFareConfirmOpen(false)
-                  onConfirmBooking(chosenVehicle, totalFare)
-                }}
-                className="py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer"
-              >
-                OK, Confirm
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }
