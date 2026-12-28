@@ -316,16 +316,16 @@ export function HomeScreen({
 
       {/* Active Booking Lock Floating Pill */}
       {state.activeTrip && (
-        <div className="bg-slate-950/95 border border-emerald-400/70 text-white rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-2xl">
+        <div className="bg-[#0C7B48] border border-white/30 text-white rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 shadow-2xl">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
-              <Lock className="w-4 h-4 text-lime-300" />
+            <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4 text-white" />
             </span>
             <div className="min-w-0">
-              <div className="text-[11px] font-extrabold text-lime-300 truncate">
+              <div className="text-[11px] font-extrabold text-white truncate">
                 {state.activeTrip.tripStarted ? 'Trip Ongoing • Live GPS' : 'Active Booking Locked'}
               </div>
-              <div className="text-[11px] text-slate-200 truncate">
+              <div className="text-[11px] text-white/85 truncate">
                 {state.activeTrip.pickup} → {state.activeTrip.drop}
               </div>
             </div>
@@ -333,32 +333,32 @@ export function HomeScreen({
           <button
             type="button"
             onClick={() => onNavigate('navigation')}
-            className="px-3 py-1.5 rounded-xl bg-[#16A34A] hover:bg-emerald-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer shadow-sm"
+            className="px-3.5 py-1.5 rounded-xl bg-white text-[#0C7B48] text-[11px] font-extrabold shrink-0 cursor-pointer shadow-sm"
           >
             Continue →
           </button>
         </div>
       )}
 
-      {/* Ola Partner Offline Bottom Sheet Pill (offline_bottom_sheet_layout style) */}
+      {/* Exact Ola Partner offline_bottom_sheet_layout White Card */}
       {!state.isOnline && !state.activeTrip && (
-        <div className="bg-slate-950/92 backdrop-blur-md border border-slate-700 text-white rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
+        <div className="bg-white border border-[#E8EAED] text-[#202124] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 shadow-xl">
           <div className="min-w-0">
-            <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
+            <div className="text-sm font-extrabold text-[#202124] flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#6D7279]" />
               {t.offline || 'You are Off Duty'}
             </div>
-            <div className="text-[10px] text-slate-300 truncate">
-              {t.offDutyMsg || 'Tap Go Online to receive Customer & Hospital orders'}
+            <div className="text-[11px] text-[#5F6368] truncate">
+              {t.offDutyMsg || 'Go On Duty to receive Customer & Hospital orders'}
             </div>
           </div>
           <button
             type="button"
             onClick={onToggleOnline}
-            className="px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-500 text-white text-[11px] font-extrabold shrink-0 cursor-pointer shadow-md flex items-center gap-1"
+            className="px-4 py-2.5 rounded-xl bg-[#129458] hover:bg-[#0C7B48] text-white text-xs font-extrabold shrink-0 cursor-pointer shadow-md flex items-center gap-1"
           >
             <Power className="w-3.5 h-3.5" />
-            GO ONLINE
+            GO ON DUTY
           </button>
         </div>
       )}
@@ -366,9 +366,9 @@ export function HomeScreen({
       {/* Subtle Waiting Indicator when Online & No Order yet */}
       {state.isOnline && !state.activeTrip && !topInquiry && (
         <div className="flex justify-center">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-950/85 backdrop-blur-sm border border-emerald-500/40 text-white text-[11px] font-bold shadow-lg">
-            <span className="w-2 h-2 rounded-full bg-lime-400 animate-ping" />
-            <span>{t.readyRequests || 'Searching for nearby Customer & Hospital orders...'}</span>
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#129458] text-white text-[11px] font-extrabold shadow-lg border border-white/30">
+            <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+            <span>{t.readyRequests || 'Searching for nearby bookings...'}</span>
           </div>
         </div>
       )}

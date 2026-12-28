@@ -1767,7 +1767,7 @@ export function DriverDarkHomeMap({
   onOpenTrips,
   onOpenVehicle,
 }) {
-  const [tileStyle, setTileStyle] = useState('dark') // 'dark' | 'day' | 'gmap'
+  const [tileStyle, setTileStyle] = useState('day') // 'day' | 'dark' | 'gmap' (Ola Partner default is crisp Day map)
   const [tileZoom, setTileZoom] = useState(14)
   const mapRef = useRef(null)
   const gMapObjRef = useRef(null)
@@ -2033,55 +2033,55 @@ export function DriverDarkHomeMap({
         )}
       </div>
 
-      {/* Bottom Floating Sheet Slot + 3 White KPI Summary Cards (Ola Partner style) */}
-      <div className="absolute inset-x-2.5 sm:inset-x-4 bottom-3 z-20 space-y-2.5 pointer-events-none">
+      {/* Authentic Ola Partner Bottom White Sheet Dock (#FFFFFF, #188038 green, #202124 ink, #E8EAED dividers) */}
+      <div className="absolute inset-x-0 bottom-0 z-20 pointer-events-none">
         {bottomOverlay && (
-          <div className="pointer-events-auto max-w-xl mx-auto w-full">
+          <div className="px-2.5 sm:px-4 pb-2 pointer-events-auto max-w-xl mx-auto w-full">
             {bottomOverlay}
           </div>
         )}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl mx-auto w-full pointer-events-auto">
-          <button
-            type="button"
-            onClick={onOpenEarnings}
-            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
-          >
-            <div className="text-[#0B5ED7] font-extrabold text-xs leading-none">₹</div>
-            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
-              ₹{Number(todayEarnings || 0).toLocaleString('en-IN')}
-            </div>
-            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-              Today Earnings
-            </div>
-          </button>
+        <div className="pointer-events-auto bg-white rounded-t-[24px] shadow-[0_-6px_28px_rgba(0,0,0,0.16)] border-t border-[#E8EAED] px-3 pt-2 pb-2.5 max-w-xl mx-auto w-full">
+          <div className="w-10 h-1 rounded-full bg-[#E8EAED] mx-auto mb-2" />
+          <div className="grid grid-cols-3 divide-x divide-[#E8EAED]">
+            <button
+              type="button"
+              onClick={onOpenEarnings}
+              className="px-1.5 py-1 text-center space-y-0.5 hover:bg-[#F3F4F5] rounded-xl transition cursor-pointer"
+            >
+              <div className="font-display font-extrabold text-base sm:text-lg text-[#188038] tabular-nums leading-tight">
+                ₹{Number(todayEarnings || 0).toLocaleString('en-IN')}
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-semibold text-[#5F6368] leading-tight">
+                Today Earnings
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenTrips}
-            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
-          >
-            <Navigation className="w-4 h-4 text-[#0B5ED7] mx-auto" />
-            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
-              {ridesCompleted}
-            </div>
-            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-              Rides Completed
-            </div>
-          </button>
+            <button
+              type="button"
+              onClick={onOpenTrips}
+              className="px-1.5 py-1 text-center space-y-0.5 hover:bg-[#F3F4F5] rounded-xl transition cursor-pointer"
+            >
+              <div className="font-display font-extrabold text-base sm:text-lg text-[#202124] tabular-nums leading-tight">
+                {ridesCompleted}
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-semibold text-[#5F6368] leading-tight">
+                Rides Completed
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={onOpenVehicle}
-            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
-          >
-            <MapPin className="w-4 h-4 text-[#0B5ED7] mx-auto" />
-            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
-              {vehiclesAvailable}
-            </div>
-            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-              Vehicles Available
-            </div>
-          </button>
+            <button
+              type="button"
+              onClick={onOpenVehicle}
+              className="px-1.5 py-1 text-center space-y-0.5 hover:bg-[#F3F4F5] rounded-xl transition cursor-pointer"
+            >
+              <div className="font-display font-extrabold text-base sm:text-lg text-[#129458] tabular-nums leading-tight">
+                {vehiclesAvailable}
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-semibold text-[#5F6368] leading-tight">
+                Vehicles Ready
+              </div>
+            </button>
+          </div>
         </div>
       </div>
     </div>

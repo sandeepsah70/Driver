@@ -1869,77 +1869,96 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 w-full max-w-full overflow-x-clip lg:pl-72 flex flex-col min-h-[100dvh]">
-        {/* Sticky Top Header — Authentic Ola Partner Blue Bar on Home, Crisp White on Sub-Screens */}
+        {/* Sticky Top Header — Exact Ola Partner.apk duty_action_bar_* palette on Home */}
         {state.activeTab === 'home' ? (
-          <header className="sticky top-0 z-20 bg-gradient-to-r from-[#0B5ED7] via-[#1D74E8] to-[#0284C7] text-white px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 shadow-md">
-            <div className="flex items-center gap-2 shrink-0">
+          <header
+            className="sticky top-0 z-20 text-white shadow-md transition-colors duration-200"
+            style={{
+              backgroundColor: !isOnlineNet
+                ? '#C9C9C9'
+                : state.isOnline
+                ? '#17B96E'
+                : '#6D7279',
+            }}
+          >
+            {/* Status Accent Bar matching status_bar_on_duty / status_bar_off_duty / status_bar_no_network */}
+            <div
+              className="h-1 w-full transition-colors duration-200"
+              style={{
+                backgroundColor: !isOnlineNet
+                  ? '#B3B3B3'
+                  : state.isOnline
+                  ? '#129458'
+                  : '#575B60',
+              }}
+            />
+            <div className="px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  className="lg:hidden w-9 h-9 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center text-white cursor-pointer shrink-0"
+                  aria-label="Open menu"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-extrabold text-white tracking-wide">
+                  Sai Seva Partner
+                </span>
+              </div>
+
+              {/* Center Authentic Ola Partner duty_switch_layout Pill */}
               <button
                 type="button"
-                onClick={() => setDrawerOpen(true)}
-                className="lg:hidden w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
-                aria-label="Open menu"
+                onClick={toggleOnline}
+                aria-label="Toggle Online Duty"
+                className="relative h-10 min-w-[144px] sm:min-w-[164px] rounded-full px-1.5 flex items-center justify-between shadow-inner transition-all cursor-pointer border border-white/30"
+                style={{
+                  backgroundColor: state.isOnline ? '#129458' : '#575B60',
+                }}
               >
-                <Menu className="w-5 h-5" />
-              </button>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-lime-200 tracking-wide">
-                Sai Seva Partner
-              </span>
-            </div>
-
-            {/* Center Authentic Ola Partner Pill Duty Switch (duty_switch_layout style) */}
-            <button
-              type="button"
-              onClick={toggleOnline}
-              aria-label="Toggle Online Duty"
-              className={`relative h-10 min-w-[146px] sm:min-w-[168px] rounded-full px-1.5 flex items-center justify-between border shadow-lg transition-all cursor-pointer ${
-                state.isOnline
-                  ? 'bg-slate-950/95 border-emerald-400/80'
-                  : 'bg-slate-900/90 border-white/40'
-              }`}
-            >
-              <span
-                className={`flex-1 text-center text-xs sm:text-sm font-extrabold tracking-wide transition-all ${
-                  state.isOnline ? 'text-lime-300 pr-2' : 'text-slate-200 pl-7'
-                }`}
-              >
-                {state.isOnline ? 'Online' : 'Offline'}
-              </span>
-              <span
-                className={`w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-all shrink-0 ${
-                  state.isOnline
-                    ? 'bg-[#16A34A] text-white order-last'
-                    : 'bg-slate-500 text-white order-first'
-                }`}
-              >
-                <Ambulance className="w-4 h-4" />
-              </span>
-            </button>
-
-            {/* Right Wallet Balance Pill + Notifications Bell */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => navigateTab('wallet')}
-                className="relative w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
-                title="Open Wallet"
-                aria-label="Wallet"
-              >
-                <Wallet className="w-5 h-5" />
-                <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold leading-none shadow-sm tabular-nums whitespace-nowrap">
-                  ₹{Math.round(Number(state.walletBalance || 0)).toLocaleString('en-IN')}
+                <span
+                  className={`flex-1 text-center text-xs sm:text-sm font-extrabold tracking-wide transition-all ${
+                    state.isOnline ? 'text-white pr-2' : 'text-white/90 pl-7'
+                  }`}
+                >
+                  {state.isOnline ? 'On duty' : 'Off duty'}
+                </span>
+                <span
+                  className={`w-7 h-7 rounded-full bg-white flex items-center justify-center shadow-md transition-all shrink-0 ${
+                    state.isOnline ? 'order-last text-[#129458]' : 'order-first text-[#575B60]'
+                  }`}
+                >
+                  <Ambulance className="w-4 h-4" />
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={() => navigateTab('notifications')}
-                className="relative w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
-                aria-label="Notifications"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 border border-blue-800" />
-                )}
-              </button>
+
+              {/* Right Wallet Balance Pill + Notifications Bell */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigateTab('wallet')}
+                  className="relative w-10 h-10 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center text-white cursor-pointer"
+                  title="Open Wallet"
+                  aria-label="Wallet"
+                >
+                  <Wallet className="w-5 h-5" />
+                  <span className="absolute -top-0.5 -right-1 px-1.5 py-0.5 rounded-full bg-[#202124] text-white text-[9px] font-extrabold leading-none shadow-sm tabular-nums whitespace-nowrap border border-white/40">
+                    ₹{Math.round(Number(state.walletBalance || 0)).toLocaleString('en-IN')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTab('notifications')}
+                  className="relative w-9 h-9 rounded-full bg-black/15 hover:bg-black/25 flex items-center justify-center text-white cursor-pointer"
+                  aria-label="Notifications"
+                >
+                  <Bell className="w-4 h-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FACC15] border border-[#129458]" />
+                  )}
+                </button>
+              </div>
             </div>
           </header>
         ) : (
@@ -2473,11 +2492,11 @@ export function App() {
                 type="button"
                 onClick={() => navigateTab(item.id)}
                 className={`relative py-1 px-0.5 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-                  active ? 'text-[#0B5ED7]' : 'text-slate-500'
+                  active ? 'text-[#129458]' : 'text-[#5F6368]'
                 }`}
               >
                 {active && (
-                  <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-8 h-1 rounded-full bg-[#0B5ED7]" />
+                  <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full bg-[#129458]" />
                 )}
                 <span className="relative">
                   <Icon className="w-5 h-5 shrink-0" />
@@ -2553,130 +2572,132 @@ export function App() {
         </div>
       )}
 
-  {/* Ola Partner Bottom-Sheet Incoming Order Popup (booking_p2p_v2 + bidding_bottom_sheet style) */}
+  {/* Authentic Full-Screen Ola Partner.apk Incoming Booking Screen (#12A863 / #0C7B48 palette) */}
       {activeIncomingPopup && (
-        <div className="saiseva-modal-overlay fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
-          <div className="saiseva-modal-scroll bg-white rounded-t-[28px] sm:rounded-3xl max-w-md w-full px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 shadow-2xl border-t-4 sm:border-2 border-[#16A34A] flex flex-col justify-between gap-2.5">
-            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto sm:hidden" />
-            {/* Compact Header */}
+        <div
+          className="saiseva-modal-overlay fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto"
+          style={{ backgroundColor: '#12A863' }}
+        >
+          {/* Darker Green Countdown Header (#0C7B48 — dark_green_booking_screen) */}
+          <div
+            className="w-full px-4 pt-[max(0.9rem,env(safe-area-inset-top))] pb-3 text-white shadow-md shrink-0 space-y-2.5"
+            style={{ backgroundColor: '#0C7B48' }}
+          >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-xl bg-red-600 text-white flex items-center justify-center animate-pulse shrink-0">
-                  <ShieldAlert className="w-4 h-4" />
+                <span className="px-2.5 py-1 rounded-full bg-white/20 text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">
+                  {activeIncomingPopup.isHospitalBooking
+                    ? `HOSPITAL${activeIncomingPopup.linkedHospitalName ? ` • ${activeIncomingPopup.linkedHospitalName}` : ''}`
+                    : 'CUSTOMER ORDER'}
                 </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold text-white uppercase tracking-wider leading-none ${
-                        activeIncomingPopup.isHospitalBooking ? 'bg-blue-700' : 'bg-emerald-700'
-                      }`}
-                    >
-                      {activeIncomingPopup.isHospitalBooking
-                        ? `HOSPITAL ORDER${activeIncomingPopup.linkedHospitalName ? ` • ${activeIncomingPopup.linkedHospitalName}` : ''}`
-                        : 'CUSTOMER ORDER'}
-                    </span>
-                  </div>
-                  <div className="font-display font-extrabold text-sm sm:text-base text-slate-900 truncate mt-0.5">
-                    {activeIncomingPopup.serviceType}
-                  </div>
-                </div>
-              </div>
-              <div className="text-right shrink-0">
-                <div className="flex items-center justify-end gap-1.5 mb-0.5">
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
-                      popupRemainingSec <= 30
-                        ? 'bg-red-600 text-white animate-pulse'
-                        : 'bg-slate-900 text-lime-300'
-                    }`}
-                  >
-                    ⏱ {popupMm}:{popupSs}
-                  </span>
-                </div>
-                <div className="text-lg sm:text-xl font-extrabold text-green-700 leading-none">
-                  ₹{activeIncomingPopup.fare}
-                </div>
-                <div className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full mt-0.5 inline-block">
+                <span className="text-xs font-bold text-white/90 truncate">
                   {activeIncomingPopup.id}
-                </div>
+                </span>
               </div>
+              <span
+                className={`px-3 py-1 rounded-full text-xs font-mono font-extrabold tabular-nums shrink-0 ${
+                  popupRemainingSec <= 30
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-white text-[#0C7B48]'
+                }`}
+              >
+                ⏱ {popupMm}:{popupSs}
+              </span>
             </div>
 
-            {/* 2-Minute Countdown Progress Bar */}
-            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden shrink-0">
+            {/* Horizontal Countdown Progress Bar */}
+            <div className="w-full h-2 rounded-full bg-black/25 overflow-hidden">
               <div
                 className={`h-full transition-all duration-1000 ${
-                  popupRemainingSec <= 30 ? 'bg-red-600' : 'bg-[#16A34A]'
+                  popupRemainingSec <= 30 ? 'bg-red-400' : 'bg-white'
                 }`}
                 style={{ width: `${popupPct}%` }}
               />
             </div>
+          </div>
 
-            {/* Compact Details Block (All visible in 1 screen) */}
-            <div className="rounded-2xl bg-slate-50 border border-slate-200 p-2.5 space-y-1.5 text-xs">
-              <div className="flex items-center justify-between gap-2 font-bold text-slate-700">
-                <span className="truncate">Customer: {activeIncomingPopup.patientName || 'Patient'}</span>
-                <span className="inline-flex items-center gap-1 text-green-700 shrink-0 text-[11px]">
+          {/* Center Hero Fare & White Route Card */}
+          <div className="saiseva-modal-scroll flex-1 w-full max-w-md mx-auto px-4 py-4 flex flex-col justify-center gap-3.5">
+            <div className="text-center text-white space-y-0.5">
+              <div className="text-xs font-bold uppercase tracking-widest text-white/85">
+                {activeIncomingPopup.category || 'BLS'} • {activeIncomingPopup.serviceType}
+              </div>
+              <div className="font-display text-5xl font-extrabold tabular-nums tracking-tight drop-shadow-sm">
+                ₹{activeIncomingPopup.fare}
+              </div>
+              <div className="text-sm font-bold text-white/90">
+                {activeIncomingPopup.distanceKm} km • ~{activeIncomingPopup.etaMin} min
+              </div>
+            </div>
+
+            {/* Crisp White Route & Details Card */}
+            <div className="bg-white rounded-2xl p-4 shadow-xl space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E8EAED]">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase text-[#9AA0A6]">Patient / Customer</div>
+                  <div className="font-extrabold text-sm text-[#202124] truncate">
+                    {activeIncomingPopup.patientName || 'Patient'}
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6F4EA] text-[#188038] text-[11px] font-extrabold shrink-0">
                   <Phone className="w-3 h-3" /> {activeIncomingPopup.virtualNumber}
                 </span>
               </div>
-              <div className="flex items-start gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-green-600 mt-1 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[9px] font-bold text-slate-400 uppercase leading-none">Pickup</div>
-                  <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
-                    {activeIncomingPopup.pickup}
+
+              {/* Vertical Route Line (Ola Partner style) */}
+              <div className="flex gap-3">
+                <div className="flex flex-col items-center pt-1 shrink-0">
+                  <span className="w-3 h-3 rounded-full bg-[#12A863] border-2 border-[#E6F4EA]" />
+                  <span className="w-0.5 flex-1 bg-[#E8EAED] my-1 min-h-[18px]" />
+                  <span className="w-3 h-3 rounded-sm bg-red-600" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-2.5">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-[#9AA0A6]">Pickup Location</div>
+                    <div className="text-[13px] font-extrabold text-[#202124] leading-snug">
+                      {activeIncomingPopup.pickup}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold uppercase text-[#9AA0A6]">Drop Location</div>
+                    <div className="text-[13px] font-bold text-[#4C5054] leading-snug">
+                      {activeIncomingPopup.drop}
+                    </div>
                   </div>
                 </div>
               </div>
-              <div className="flex items-start gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-red-600 mt-1 shrink-0" />
-                <div className="min-w-0">
-                  <div className="text-[9px] font-bold text-slate-400 uppercase leading-none">Drop</div>
-                  <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
-                    {activeIncomingPopup.drop}
-                  </div>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-700 pt-0.5">
-                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200">
-                  {activeIncomingPopup.distanceKm} km • {activeIncomingPopup.etaMin} min
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-800">
-                  {activeIncomingPopup.category || 'BLS'}
-                </span>
+
+              {/* Badges & Add-ons */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold pt-1">
                 {activeIncomingPopup.acMode && (
-                  <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800">
+                  <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200">
                     {activeIncomingPopup.acMode}
                   </span>
                 )}
                 {activeIncomingPopup.selectedDriverName && (
-                  <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 font-extrabold">
-                    Selected: {activeIncomingPopup.selectedDriverName}
-                    {activeIncomingPopup.selectedVehicleNumber
-                      ? ` • ${activeIncomingPopup.selectedVehicleNumber}`
-                      : ''}
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-900 border border-indigo-200 font-extrabold">
+                    Requested: {activeIncomingPopup.selectedDriverName}
                   </span>
                 )}
                 {activeIncomingPopup.deadBodySupport && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-white">
+                  <span className="px-2 py-0.5 rounded-full bg-[#202124] text-white">
                     Dead Body Support
                   </span>
                 )}
                 {Number(activeIncomingPopup.rentalHours || 0) > 0 && (
-                  <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-extrabold">
-                    Rental: {activeIncomingPopup.rentalHours}h • {activeIncomingPopup.distanceKm} km
+                  <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-900 font-extrabold">
+                    Rental: {activeIncomingPopup.rentalHours}h
                   </span>
                 )}
                 {activeIncomingPopup.patientAge !== null &&
                   activeIncomingPopup.patientAge !== undefined &&
                   String(activeIncomingPopup.patientAge).trim() !== '' && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 font-extrabold">
+                    <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-900 font-extrabold">
                       Age: {activeIncomingPopup.patientAge} yrs
                     </span>
                   )}
                 {activeIncomingPopup.paymentMode && (
-                  <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800">
+                  <span className="px-2 py-0.5 rounded-full bg-[#F3F4F5] text-[#4C5054]">
                     {activeIncomingPopup.paymentMode}
                   </span>
                 )}
@@ -2686,7 +2707,7 @@ export function App() {
                     .map((a) => (
                       <span
                         key={a.key}
-                        className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900"
+                        className="px-2 py-0.5 rounded-full bg-[#E6F4EA] text-[#188038]"
                       >
                         {a.label}
                         {a.qty > 1 ? ` ×${a.qty}` : ''}
@@ -2694,114 +2715,111 @@ export function App() {
                       </span>
                     ))}
               </div>
+
               {String(activeIncomingPopup.customerNotes || '').trim() && (
-                <div className="rounded-xl bg-amber-50 border border-amber-400 px-2.5 py-1.5">
-                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-800 leading-none">
+                <div className="rounded-xl bg-amber-50 border border-amber-300 px-3 py-2">
+                  <div className="text-[9px] font-extrabold uppercase tracking-wider text-amber-800">
                     Customer Requirement
                   </div>
-                  <div className="text-[11px] font-bold text-slate-900 break-words leading-tight mt-0.5">
+                  <div className="text-xs font-bold text-[#202124] break-words mt-0.5">
                     {activeIncomingPopup.customerNotes}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Two-Step Clean Driver Flow: Step 1 ACCEPT -> Step 2 Enter Fare Amount & Send Offer */}
-            {!acceptedForQuoteIds.includes(activeIncomingPopup.id) ? (
-              <div className="space-y-2">
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-center text-[11px] font-bold text-emerald-900">
-                  Estimated Fare: <span className="font-extrabold text-sm">₹{activeIncomingPopup.fare}</span> • Accept karke apna final amount bhejein
+            {/* Step 2 White Fare Entry Card (shown after tapping ACCEPT) */}
+            {acceptedForQuoteIds.includes(activeIncomingPopup.id) && (
+              <div className="bg-white rounded-2xl p-4 shadow-xl space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#129458] uppercase">
+                    Step 2: Enter Your Final Fare (₹)
+                  </span>
+                  <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#E6F4EA] text-[#188038]">
+                    Accepted ✓
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopOrderRingtone()
-                      stopNativeOrderAlarm()
-                      setRingingOrderId(null)
-                      soundPlayedOrderIdsRef.current.add(String(activeIncomingPopup.id))
-                      saveSoundPlayedId(activeIncomingPopup.id)
-                      setAcceptedForQuoteIds((prev) =>
-                        prev.includes(activeIncomingPopup.id) ? prev : [...prev, activeIncomingPopup.id]
-                      )
-                    }}
-                    className="py-3.5 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                  >
-                    <Check className="w-4 h-4 stroke-[3]" />
-                    Accept Order
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                    className="py-3.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
-                  >
-                    <X className="w-4 h-4 stroke-[3]" />
-                    Reject
-                  </button>
-                </div>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="100"
+                  autoFocus
+                  value={
+                    incomingAmountDrafts[activeIncomingPopup.id] ??
+                    String(activeIncomingPopup.fare || '')
+                  }
+                  onChange={(e) =>
+                    setIncomingAmountDrafts((p) => ({
+                      ...p,
+                      [activeIncomingPopup.id]: e.target.value,
+                    }))
+                  }
+                  placeholder="Enter ₹ Amount"
+                  className="w-full px-3 py-3 rounded-xl border-2 border-[#12A863] bg-[#F3F4F5] text-center font-display text-2xl font-extrabold text-[#202124] tabular-nums outline-none focus:border-[#0C7B48] focus:bg-white"
+                />
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                <div className="rounded-2xl bg-emerald-50 border-2 border-emerald-400 px-3 py-2.5 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold text-emerald-900 uppercase">
-                      Step 2: Enter Your Fare (₹)
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
-                      Accepted ✓
-                    </span>
-                  </div>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min="100"
-                    autoFocus
-                    value={
-                      incomingAmountDrafts[activeIncomingPopup.id] ??
-                      String(activeIncomingPopup.fare || '')
-                    }
-                    onChange={(e) =>
-                      setIncomingAmountDrafts((p) => ({
-                        ...p,
-                        [activeIncomingPopup.id]: e.target.value,
-                      }))
-                    }
-                    placeholder="Enter ₹ Amount"
-                    className="w-full px-3 py-2.5 rounded-xl border-2 border-emerald-500 bg-white text-center font-display text-xl font-extrabold text-slate-900 outline-none focus:border-green-700"
-                  />
-                </div>
+            )}
+          </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={quoteSendingBusy}
-                    onClick={() => {
-                      const enteredAmt = Number(
-                        incomingAmountDrafts[activeIncomingPopup.id] ??
-                          activeIncomingPopup.fare ??
-                          0
-                      )
-                      handleSendRentalOffer(activeIncomingPopup, enteredAmt)
-                    }}
-                    className="py-3 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer disabled:opacity-60"
-                  >
-                    <Check className="w-4 h-4" />
-                    {quoteSendingBusy ? 'Sending...' : 'Send Offer'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
-                    className="py-3 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1 shadow-md cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                    Reject
-                  </button>
-                </div>
+          {/* Bottom Full-Width CTA Bar (Ola Partner booking_screen_button_background) */}
+          <div className="w-full max-w-md mx-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-2 space-y-2 shrink-0">
+            {!acceptedForQuoteIds.includes(activeIncomingPopup.id) ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopOrderRingtone()
+                    stopNativeOrderAlarm()
+                    setRingingOrderId(null)
+                    soundPlayedOrderIdsRef.current.add(String(activeIncomingPopup.id))
+                    saveSoundPlayedId(activeIncomingPopup.id)
+                    setAcceptedForQuoteIds((prev) =>
+                      prev.includes(activeIncomingPopup.id) ? prev : [...prev, activeIncomingPopup.id]
+                    )
+                  }}
+                  className="w-full py-4 rounded-2xl bg-white hover:bg-[#E6F4EA] text-[#0C7B48] font-display font-extrabold text-lg tracking-wide flex items-center justify-center gap-2 shadow-xl cursor-pointer active:scale-[0.99]"
+                >
+                  <Check className="w-5 h-5 stroke-[3]" />
+                  ACCEPT ORDER
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                  className="w-full py-3 rounded-2xl border-2 border-white/60 text-white font-extrabold text-sm hover:bg-black/15 cursor-pointer"
+                >
+                  REJECT
+                </button>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  disabled={quoteSendingBusy}
+                  onClick={() => {
+                    const enteredAmt = Number(
+                      incomingAmountDrafts[activeIncomingPopup.id] ??
+                        activeIncomingPopup.fare ??
+                        0
+                    )
+                    handleSendRentalOffer(activeIncomingPopup, enteredAmt)
+                  }}
+                  className="py-4 rounded-2xl bg-white hover:bg-[#E6F4EA] text-[#0C7B48] font-display font-extrabold text-sm flex items-center justify-center gap-1.5 shadow-xl cursor-pointer disabled:opacity-60"
+                >
+                  <Check className="w-5 h-5 stroke-[3]" />
+                  {quoteSendingBusy ? 'Sending...' : 'SEND OFFER'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRejectInquiry(activeIncomingPopup.id)}
+                  className="py-4 rounded-2xl border-2 border-white/60 text-white font-extrabold text-sm hover:bg-black/15 cursor-pointer"
+                >
+                  REJECT
+                </button>
               </div>
             )}
 
             {/* Compact Siren Toggle + Home Link */}
-            <div className="flex items-center justify-between text-[11px] font-bold">
+            <div className="flex items-center justify-between text-[11px] font-bold text-white/90 pt-1">
               <button
                 type="button"
                 onClick={() => {

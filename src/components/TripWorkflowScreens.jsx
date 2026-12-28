@@ -70,14 +70,15 @@ function StartTripSlider({ onSlideConfirm, disabled = false }) {
         if (!confirmedRef.current) setDragPct(0)
         draggingRef.current = false
       }}
-      className="relative w-full h-14 rounded-2xl bg-emerald-950 border-2 border-emerald-500 overflow-hidden select-none touch-none shadow-md flex items-center"
+      className="relative w-full h-14 rounded-2xl bg-[#129458] overflow-hidden select-none touch-none shadow-md flex items-center"
     >
       <div
-        className="absolute inset-y-0 left-0 bg-emerald-600/45 transition-all duration-75"
-        style={{ width: `${Math.max(14, dragPct)}%` }}
+        className="absolute inset-y-0 left-0 bg-[#0C7B48] transition-all duration-75"
+        style={{ width: `${Math.max(12, dragPct)}%` }}
       />
-      <div className="relative z-10 w-full text-center font-display font-extrabold text-xs sm:text-sm text-lime-200 tracking-wide pointer-events-none">
-        {confirmed ? 'Starting Trip (Ongoing)...' : 'Slide to Start Trip →'}
+      <div className="relative z-10 w-full flex items-center justify-center gap-2 font-display font-extrabold text-xs sm:text-sm text-white tracking-wide pointer-events-none pl-10">
+        <span>{confirmed ? 'Starting Trip (Ongoing)...' : 'Slide to Start Trip'}</span>
+        {!confirmed && <span className="text-white/60 text-lg leading-none">››</span>}
       </div>
       <button
         type="button"
@@ -102,9 +103,9 @@ function StartTripSlider({ onSlideConfirm, disabled = false }) {
         style={{
           left: `calc(4px + ${(dragPct / 100).toFixed(4)} * (100% - 56px))`,
         }}
-        className="absolute top-1 bottom-1 w-12 rounded-xl bg-[#16A34A] hover:bg-emerald-500 text-white shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing z-20"
+        className="absolute top-1 bottom-1 w-12 rounded-xl bg-white hover:bg-[#E6F4EA] text-[#1E1E1E] shadow-lg flex items-center justify-center cursor-grab active:cursor-grabbing z-20"
       >
-        {confirmed ? <Check className="w-5 h-5 stroke-[3]" /> : <ArrowRight className="w-5 h-5" />}
+        {confirmed ? <Check className="w-5 h-5 stroke-[3] text-[#129458]" /> : <ArrowRight className="w-5 h-5" />}
       </button>
     </div>
   )
@@ -725,23 +726,39 @@ export function ActiveNavigationScreen({
                 </div>
               </div>
 
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={otpInput}
-                  onChange={(e) => {
-                    setOtpError('')
-                    setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
-                  }}
-                  placeholder="Enter 4-digit OTP"
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-green-600"
-                />
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <div className="grid grid-cols-4 gap-2 pointer-events-none">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className={`h-12 rounded-xl border-2 flex items-center justify-center font-display text-xl font-extrabold tabular-nums transition ${
+                          otpInput[idx]
+                            ? 'bg-white border-[#129458] text-[#202124]'
+                            : 'bg-white border-[#E8EAED] text-[#9AA0A6]'
+                        }`}
+                      >
+                        {otpInput[idx] || '•'}
+                      </div>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    aria-label="Enter 4-digit Pickup OTP"
+                    value={otpInput}
+                    onChange={(e) => {
+                      setOtpError('')
+                      setOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-text"
+                  />
+                </div>
                 <button
                   type="submit"
                   disabled={verifyingOtp}
-                  className="px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0"
+                  className="px-5 h-12 rounded-xl bg-[#129458] hover:bg-[#0C7B48] text-white font-extrabold text-xs sm:text-sm shadow-sm cursor-pointer shrink-0"
                 >
                   {verifyingOtp ? 'Checking...' : 'Verify OTP'}
                 </button>
@@ -786,23 +803,39 @@ export function ActiveNavigationScreen({
                 </div>
               </div>
 
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={dropOtpInput}
-                  onChange={(e) => {
-                    setDropOtpError('')
-                    setDropOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
-                  }}
-                  placeholder="Enter Drop OTP"
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-blue-300 bg-white text-center tracking-[0.35em] font-extrabold text-base text-slate-900 outline-none focus:border-blue-600"
-                />
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <div className="grid grid-cols-4 gap-2 pointer-events-none">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <div
+                        key={idx}
+                        className={`h-12 rounded-xl border-2 flex items-center justify-center font-display text-xl font-extrabold tabular-nums transition ${
+                          dropOtpInput[idx]
+                            ? 'bg-white border-blue-600 text-[#202124]'
+                            : 'bg-white border-[#E8EAED] text-[#9AA0A6]'
+                        }`}
+                      >
+                        {dropOtpInput[idx] || '•'}
+                      </div>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    aria-label="Enter 4-digit Drop OTP"
+                    value={dropOtpInput}
+                    onChange={(e) => {
+                      setDropOtpError('')
+                      setDropOtpInput(e.target.value.replace(/\D/g, '').slice(0, 4))
+                    }}
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-text"
+                  />
+                </div>
                 <button
                   type="submit"
                   disabled={verifyingDropOtp}
-                  className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-xs cursor-pointer shrink-0 disabled:opacity-60"
+                  className="px-5 h-12 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-sm cursor-pointer shrink-0 disabled:opacity-60"
                 >
                   {verifyingDropOtp ? 'Checking...' : 'Verify Drop OTP'}
                 </button>
@@ -1204,61 +1237,64 @@ export function TripCompletedScreen({ trip, onRateCustomer, onViewHistory, onBac
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center shadow-sm space-y-5">
-        <div className="flex justify-center">
-          <div className="w-20 h-20 rounded-full bg-green-600 text-white flex items-center justify-center shadow-lg">
-            <Check className="w-11 h-11 stroke-[3]" />
+      <div className="bg-white rounded-3xl border border-[#E8EAED] overflow-hidden shadow-md">
+        {/* Authentic Ola Partner.apk layout_ride_end_green_patch.xml (#1E812C) */}
+        <div
+          className="px-5 py-6 text-white text-center space-y-2"
+          style={{ backgroundColor: '#1E812C' }}
+        >
+          <div className="flex justify-center">
+            <div className="w-16 h-16 rounded-full bg-white text-[#1E812C] flex items-center justify-center shadow-lg">
+              <Check className="w-9 h-9 stroke-[3]" />
+            </div>
           </div>
-        </div>
-
-        <div className="space-y-1">
-          <h2 className="font-display text-2xl font-extrabold text-slate-900">
-            Trip Completed!
-          </h2>
-          <p className="text-sm text-slate-500">
-            Your Trip has been successfully completed & credited to your wallet.
-          </p>
-        </div>
-
-        <div className="py-4 px-6 rounded-2xl bg-emerald-50 border border-emerald-200 inline-block">
-          <div className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-            Trip Earnings
+          <div className="text-xs font-extrabold uppercase tracking-widest text-white/85">
+            Trip Completed
           </div>
-          <div className="font-display text-4xl font-extrabold text-green-700 mt-1">
+          <div className="font-display text-5xl font-extrabold tabular-nums tracking-tight">
             ₹{trip.fare}
           </div>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-[11px] font-bold">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            Added to your Sai Seva Wallet
+          </div>
           {trip.startOdometer != null && trip.endOdometer != null && (
-            <div className="text-xs font-bold text-emerald-800 mt-1.5">
-              Odometer: {trip.startOdometer} → {trip.endOdometer} km ({trip.endOdometer - trip.startOdometer} km driven)
+            <div className="text-xs font-bold text-white/90 pt-1">
+              Odometer: {trip.startOdometer} → {trip.endOdometer} km ({trip.endOdometer - trip.startOdometer} km)
             </div>
           )}
         </div>
 
+        <div className="p-4 sm:p-5 space-y-4">
+        <div className="rounded-xl bg-[#E6F4EA] px-3.5 py-2.5 text-center text-xs font-extrabold text-[#188038]">
+          Your trip has been completed successfully &amp; settled securely.
+        </div>
+
         {showReceipt && (
-          <div className="text-left bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-2 text-xs">
-            <div className="flex justify-between font-semibold text-slate-700">
-              <span>Trip ID</span>
-              <span>{trip.id}</span>
+          <div className="text-left bg-[#F5F9FF] rounded-2xl p-4 border border-[#E8EAED] divide-y divide-[#E8EAED] text-xs">
+            <div className="flex justify-between py-2 font-semibold text-[#202124]">
+              <span className="text-[#5F6368]">Trip ID</span>
+              <span className="tabular-nums">{trip.id}</span>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between py-2 text-[#5F6368]">
               <span>Booking Type</span>
-              <span className="font-bold text-slate-900">{trip.bookingType || 'Local'}</span>
+              <span className="font-bold text-[#202124]">{trip.bookingType || 'Local'}</span>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between py-2 text-[#5F6368]">
               <span>Route</span>
-              <span className="font-medium text-slate-900">{trip.routeShort}</span>
+              <span className="font-medium text-[#202124] text-right max-w-[60%]">{trip.routeShort}</span>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between py-2 text-[#5F6368]">
               <span>Service Type</span>
-              <span>{trip.serviceType}</span>
+              <span className="text-[#202124] font-semibold">{trip.serviceType}</span>
             </div>
-            <div className="flex justify-between text-slate-600">
+            <div className="flex justify-between py-2 text-[#5F6368]">
               <span>Verified OTP</span>
-              <span>{trip.otp}</span>
+              <span className="tabular-nums">{trip.otp}</span>
             </div>
-            <div className="flex justify-between font-bold text-green-700 pt-1.5 border-t border-slate-200">
+            <div className="flex justify-between pt-2.5 font-extrabold text-sm text-[#188038]">
               <span>Credited to Wallet</span>
-              <span>+₹{trip.fare}</span>
+              <span className="tabular-nums">+₹{trip.fare}</span>
             </div>
           </div>
         )}
@@ -1410,11 +1446,12 @@ export function TripCompletedScreen({ trip, onRateCustomer, onViewHistory, onBac
             <button
               type="button"
               onClick={onBackHome}
-              className="py-3 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-black cursor-pointer"
+              className="py-3 rounded-xl bg-[#202124] text-white font-bold text-xs hover:bg-black cursor-pointer"
             >
               Back to Home
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>
