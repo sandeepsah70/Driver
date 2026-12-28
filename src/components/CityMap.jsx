@@ -1759,6 +1759,9 @@ export function DriverDarkHomeMap({
   todayEarnings = 0,
   ridesCompleted = 0,
   vehiclesAvailable = 1,
+  fullBleed = false,
+  topOverlay = null,
+  bottomOverlay = null,
   onDetectGps,
   onOpenEarnings,
   onOpenTrips,
@@ -1871,7 +1874,13 @@ export function DriverDarkHomeMap({
   }, [center.lat, center.lng])
 
   return (
-    <div className="relative w-full h-[430px] sm:h-[470px] rounded-3xl overflow-hidden border border-slate-800 bg-[#1b2838] shadow-xl select-none">
+    <div
+      className={
+        fullBleed
+          ? 'relative w-full h-[calc(100dvh-7.35rem)] lg:h-[calc(100dvh-4rem)] min-h-[500px] overflow-hidden bg-[#1b2838] select-none'
+          : 'relative w-full h-[430px] sm:h-[470px] rounded-3xl overflow-hidden border border-slate-800 bg-[#1b2838] shadow-xl select-none'
+      }
+    >
       {/* Official Google Dark Map Canvas (hidden cleanly if auth fails) */}
       <div
         ref={mapRef}
@@ -1986,6 +1995,7 @@ export function DriverDarkHomeMap({
             ))}
           </div>
         )}
+        {topOverlay}
       </div>
 
       {/* Top-Right Recenter GPS + Zoom +/- Controls (Ola Partner Map UX) */}
@@ -2023,49 +2033,56 @@ export function DriverDarkHomeMap({
         )}
       </div>
 
-      {/* Bottom 3 White Floating Summary Cards (Matching Screenshot 1) */}
-      <div className="absolute inset-x-3 bottom-4 z-20 grid grid-cols-3 gap-2.5">
-        <button
-          type="button"
-          onClick={onOpenEarnings}
-          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
-        >
-          <div className="text-blue-600 font-extrabold text-xs">₹</div>
-          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
-            ₹{Number(todayEarnings || 0).toLocaleString('en-IN')}
+      {/* Bottom Floating Sheet Slot + 3 White KPI Summary Cards (Ola Partner style) */}
+      <div className="absolute inset-x-2.5 sm:inset-x-4 bottom-3 z-20 space-y-2.5 pointer-events-none">
+        {bottomOverlay && (
+          <div className="pointer-events-auto max-w-xl mx-auto w-full">
+            {bottomOverlay}
           </div>
-          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-            Today Earnings
-          </div>
-        </button>
+        )}
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl mx-auto w-full pointer-events-auto">
+          <button
+            type="button"
+            onClick={onOpenEarnings}
+            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
+          >
+            <div className="text-[#0B5ED7] font-extrabold text-xs leading-none">₹</div>
+            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
+              ₹{Number(todayEarnings || 0).toLocaleString('en-IN')}
+            </div>
+            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+              Today Earnings
+            </div>
+          </button>
 
-        <button
-          type="button"
-          onClick={onOpenTrips}
-          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
-        >
-          <Navigation className="w-4 h-4 text-[#0B5ED7] mx-auto" />
-          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
-            {ridesCompleted}
-          </div>
-          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-            Rides Completed
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={onOpenTrips}
+            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
+          >
+            <Navigation className="w-4 h-4 text-[#0B5ED7] mx-auto" />
+            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
+              {ridesCompleted}
+            </div>
+            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+              Rides Completed
+            </div>
+          </button>
 
-        <button
-          type="button"
-          onClick={onOpenVehicle}
-          className="bg-white rounded-2xl py-3.5 px-2 shadow-lg border border-slate-100 text-center space-y-1 hover:border-blue-400 transition cursor-pointer"
-        >
-          <MapPin className="w-4 h-4 text-[#0B5ED7] mx-auto" />
-          <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7]">
-            {vehiclesAvailable}
-          </div>
-          <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
-            Vehicles Available
-          </div>
-        </button>
+          <button
+            type="button"
+            onClick={onOpenVehicle}
+            className="bg-white/95 backdrop-blur-sm rounded-2xl py-3 px-2 shadow-[0_6px_24px_rgba(15,23,42,0.22)] border border-white text-center space-y-0.5 hover:border-blue-400 active:scale-[0.98] transition cursor-pointer"
+          >
+            <MapPin className="w-4 h-4 text-[#0B5ED7] mx-auto" />
+            <div className="font-display font-extrabold text-base sm:text-lg text-[#0B5ED7] tabular-nums leading-tight">
+              {vehiclesAvailable}
+            </div>
+            <div className="text-[10px] sm:text-[11px] font-semibold text-slate-700 leading-tight">
+              Vehicles Available
+            </div>
+          </button>
+        </div>
       </div>
     </div>
   )

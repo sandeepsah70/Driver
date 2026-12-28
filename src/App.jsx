@@ -1869,50 +1869,106 @@ export function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 w-full max-w-full overflow-x-clip lg:pl-72 flex flex-col min-h-[100dvh]">
-        {/* Sticky Top Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-            {state.activeTab !== 'home' ? (
-              <button
-                type="button"
-                onClick={goBackInApp}
-                className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-900 cursor-pointer shrink-0"
-                aria-label="Back"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-            ) : (
+        {/* Sticky Top Header — Authentic Ola Partner Blue Bar on Home, Crisp White on Sub-Screens */}
+        {state.activeTab === 'home' ? (
+          <header className="sticky top-0 z-20 bg-gradient-to-r from-[#0B5ED7] via-[#1D74E8] to-[#0284C7] text-white px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 shadow-md">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setDrawerOpen(true)}
-                className="lg:hidden w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-800 cursor-pointer shrink-0"
+                className="lg:hidden w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
                 aria-label="Open menu"
               >
                 <Menu className="w-5 h-5" />
               </button>
-            )}
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-extrabold text-lime-200 tracking-wide">
+                Sai Seva Partner
+              </span>
+            </div>
+
+            {/* Center Authentic Ola Partner Pill Duty Switch (duty_switch_layout style) */}
+            <button
+              type="button"
+              onClick={toggleOnline}
+              aria-label="Toggle Online Duty"
+              className={`relative h-10 min-w-[146px] sm:min-w-[168px] rounded-full px-1.5 flex items-center justify-between border shadow-lg transition-all cursor-pointer ${
+                state.isOnline
+                  ? 'bg-slate-950/95 border-emerald-400/80'
+                  : 'bg-slate-900/90 border-white/40'
+              }`}
+            >
+              <span
+                className={`flex-1 text-center text-xs sm:text-sm font-extrabold tracking-wide transition-all ${
+                  state.isOnline ? 'text-lime-300 pr-2' : 'text-slate-200 pl-7'
+                }`}
+              >
+                {state.isOnline ? 'Online' : 'Offline'}
+              </span>
+              <span
+                className={`w-7 h-7 rounded-full flex items-center justify-center shadow-md transition-all shrink-0 ${
+                  state.isOnline
+                    ? 'bg-[#16A34A] text-white order-last'
+                    : 'bg-slate-500 text-white order-first'
+                }`}
+              >
+                <Ambulance className="w-4 h-4" />
+              </span>
+            </button>
+
+            {/* Right Wallet Balance Pill + Notifications Bell */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateTab('wallet')}
+                className="relative w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
+                title="Open Wallet"
+                aria-label="Wallet"
+              >
+                <Wallet className="w-5 h-5" />
+                <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold leading-none shadow-sm tabular-nums whitespace-nowrap">
+                  ₹{Math.round(Number(state.walletBalance || 0)).toLocaleString('en-IN')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateTab('notifications')}
+                className="relative w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white cursor-pointer"
+                aria-label="Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400 border border-blue-800" />
+                )}
+              </button>
+            </div>
+          </header>
+        ) : (
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={goBackInApp}
+              className="lg:hidden w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-900 cursor-pointer shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
 
             <div className="lg:hidden min-w-0">
-              {state.activeTab !== 'home' ? (
-                <div className="font-display font-extrabold text-sm text-slate-900 truncate">
-                  {pageTitles[state.activeTab] || 'Driver'}
-                </div>
-              ) : (
-                <BrandLogo size="sm" />
-              )}
+              <div className="font-display font-extrabold text-sm text-slate-900 truncate">
+                {pageTitles[state.activeTab] || 'Driver'}
+              </div>
             </div>
 
             <div className="hidden lg:flex items-center gap-2.5">
-              {state.activeTab !== 'home' && (
-                <button
-                  type="button"
-                  onClick={goBackInApp}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
-                  aria-label="Back"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={goBackInApp}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                aria-label="Back"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
               <h1 className="font-display font-bold text-lg text-slate-900">
                 {pageTitles[state.activeTab] || 'Dashboard'}
               </h1>
@@ -1992,8 +2048,16 @@ export function App() {
             </button>
           </div>
         </header>
+        )}
 
-        <main className="flex-1 w-full max-w-2xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-10">
+        <main
+          className={
+            state.activeTab === 'home'
+              ? 'relative flex-1 w-full p-0 pb-[3.85rem] lg:pb-0'
+              : 'saiseva-main-pad flex-1 w-full max-w-2xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-10'
+          }
+        >
+          <div className={state.activeTab === 'home' ? 'fixed top-16 inset-x-3 z-30 pointer-events-none lg:left-72 [&>*]:pointer-events-auto' : ''}>
           {!isOnlineNet && (
             <div className="mb-3 p-3 rounded-2xl bg-rose-600 text-white text-xs font-extrabold text-center shadow-sm">
               Internet Disconnected — Waiting to reconnect &amp; auto-sync pending orders...
@@ -2071,6 +2135,7 @@ export function App() {
               </button>
             </div>
           )}
+          </div>
           {state.activeTab === 'home' && (
             <HomeScreen
               state={state}
@@ -2078,6 +2143,20 @@ export function App() {
               liveCoords={liveCoords}
               sentQuotesMap={sentQuotesMap}
               quoteSendingBusy={quoteSendingBusy}
+              orderSoundEnabled={orderSoundEnabled}
+              onToggleSound={() => {
+                const next = !orderSoundEnabled
+                setOrderSoundEnabled(next)
+                if (next) unlockOrderAudio()
+                else stopOrderRingtone()
+              }}
+              onToggleLanguage={() =>
+                setState((p) => ({
+                  ...p,
+                  language: p.language === 'en' ? 'hi' : 'en',
+                }))
+              }
+              onOpenSos={() => setSosModalOpen(true)}
               onUpdateCoords={setLiveCoords}
               onToggleOnline={toggleOnline}
               onSetDutyMode={handleSetDutyMode}
@@ -2379,22 +2458,38 @@ export function App() {
           )}
         </main>
 
-        {/* Sticky Mobile Bottom Navigation (safe-area & 320px-friendly) */}
-        <nav className="saiseva-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur border-t border-slate-200 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        {/* Sticky Mobile Bottom Navigation (Ola Partner clean bar, safe-area & 320px-friendly) */}
+        <nav className="saiseva-bottom-nav lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-1 pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 shadow-[0_-6px_24px_rgba(15,23,42,0.12)]">
           {bottomNav.map((item) => {
             const Icon = item.icon
             const active = state.activeTab === item.id
+            const pendingCount =
+              item.id === 'trips' && !state.activeTrip && state.isOnline
+                ? state.availableInquiries.filter((i) => i.isLiveCustomerOrder).length
+                : 0
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`py-1 px-0.5 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
-                  active ? 'text-[#16A34A]' : 'text-slate-500'
+                className={`relative py-1 px-0.5 min-w-0 flex flex-col items-center justify-center gap-0.5 rounded-xl transition cursor-pointer ${
+                  active ? 'text-[#0B5ED7]' : 'text-slate-500'
                 }`}
               >
-                <Icon className="w-5 h-5 shrink-0" />
-                <span className="text-[10px] font-bold truncate max-w-full leading-tight">{item.label}</span>
+                {active && (
+                  <span className="absolute -top-1 left-1/2 -translate-x-1/2 w-8 h-1 rounded-full bg-[#0B5ED7]" />
+                )}
+                <span className="relative">
+                  <Icon className="w-5 h-5 shrink-0" />
+                  {pendingCount > 0 && (
+                    <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center leading-none">
+                      {pendingCount}
+                    </span>
+                  )}
+                </span>
+                <span className={`text-[10px] truncate max-w-full leading-tight ${active ? 'font-extrabold' : 'font-bold'}`}>
+                  {item.label}
+                </span>
               </button>
             )
           })}
@@ -2458,10 +2553,11 @@ export function App() {
         </div>
       )}
 
-  {/* POINT 3: Compact One-Screen Driver Booking Notification Popup (Zero Scroll on Mobile!) */}
+  {/* Ola Partner Bottom-Sheet Incoming Order Popup (booking_p2p_v2 + bidding_bottom_sheet style) */}
       {activeIncomingPopup && (
-        <div className="saiseva-modal-overlay fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
-          <div className="saiseva-modal-scroll bg-white rounded-3xl max-w-md w-full p-3.5 sm:p-4 shadow-2xl border-2 border-green-500 flex flex-col justify-between gap-2.5">
+        <div className="saiseva-modal-overlay fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+          <div className="saiseva-modal-scroll bg-white rounded-t-[28px] sm:rounded-3xl max-w-md w-full px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 shadow-2xl border-t-4 sm:border-2 border-[#16A34A] flex flex-col justify-between gap-2.5">
+            <div className="w-10 h-1 rounded-full bg-slate-300 mx-auto sm:hidden" />
             {/* Compact Header */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
